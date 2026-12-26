@@ -87,6 +87,8 @@ def dispatch():
             p.add_argument("--step", type=int, default=0)
         if name == "submit":
             p.add_argument("--queue-only", action="store_true")
+        if name == "remote":
+            p.add_argument("--dry-run", action="store_true")
         if name == "lineage":
             p.add_argument("--publish", action="store_true")
     a = parser.parse_args()
@@ -243,7 +245,11 @@ def dispatch():
     elif c == "remote":
         from .transfer import remote
 
-        remote(a.host, Path(a.file))
+        result = remote(a.host, Path(a.file), dry_run=a.dry_run)
+        if a.dry_run:
+            show(result)
+        else:
+            print(result)
     elif c == "lineage":
         from .lineage import bridge
 
