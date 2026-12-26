@@ -3,12 +3,15 @@
 import hashlib
 import json
 import os
+import zipfile
+import zlib
+from collections import Counter
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import numpy as np
 
-from .util import sha, write
+from .util import file_stamp, sha, write
 
 MARKER = "__robotops_signals_v1__"
 CLOCKS = {"index", "nominal", "derived", "capture", "recorded", "presentation"}
@@ -47,7 +50,32 @@ def check_unmarked(path):
         raise ValueError("Missing RobotOps signals marker")
 
 
-def export_signals(e, out):
+def _duration(value):
+    if type(value) not in (int, float):
+        raise ValueError("Invalid media duration")
+    try:
+        seconds = float(value)
+    except OverflowError as exc:
+        raise ValueError("Invalid media duration") from exc
+    if not np.isfinite(seconds) or seconds <= 0:
+        raise ValueError("Invalid media duration")
+    return seconds
+
+
+def _portable_meta(meta):
+    """Keep numeric fields needed to interpret the recording, never source paths."""
+    result = {}
+    if "duration_s" in meta:
+        result["duration_s"] = _duration(meta["duration_s"])
+    if "K" in meta:
+        intrinsic = np.asarray(meta["K"])
+        if intrinsic.dtype.kind not in "iuf" or not np.isfinite(intrinsic).all():
+            raise ValueError("Expected a numeric camera matrix")
+        result["K"] = intrinsic.tolist()
+    return result
+
+
+def export_signals(e, out, *, portable=False, omit_labels=False):
     out = Path(out)
     if out.exists() or out.is_symlink():
         raise FileExistsError(out)
@@ -85,10 +113,10 @@ def export_signals(e, out):
                 integrity={k: _identity(v) for k, v in arrays.items()},
                 id=e.src.id,
                 clock=e.clock,
-                cameras=list(e.cameras),
-                labels=e.labels,
-                source=e.src.path,
-                meta=e.meta,
+                cameras=list(e.cameras) or e.meta.get("original_cameras", []),
+                labels=[] if omit_labels else e.labels,
+                meta=_portable_meta(e.meta) if portable else e.meta,
+                **({} if portable else {"source": e.src.path}),
             ),
         )
         arrays[MARKER] = np.frombuffer(bytes.fromhex(sha(meta)), dtype=np.uint8)
@@ -99,6 +127,10 @@ def export_signals(e, out):
 
 
 def restore_signals(src, z):
+    return _decode_signals(src, z)[0]
+
+
+def _decode_signals(src, z):
     from .data import Episode
 
     side = src.path.with_name("metadata.json")
@@ -129,6 +161,8 @@ def restore_signals(src, z):
         or not isinstance(m.get("meta"), dict)
         or not isinstance(m.get("labels"), list)
         or not isinstance(m.get("cameras"), list)
+        or not all(isinstance(camera, str) for camera in m["cameras"])
+        or len(set(m["cameras"])) != len(m["cameras"])
         or not isinstance(m.get("id"), str)
         or len(z.files) != len(names) + 2
         or axis in names
@@ -166,10 +200,60 @@ def restore_signals(src, z):
         "original_cameras": m["cameras"],
     }
     if "duration_s" in m["meta"]:
-        duration = float(m["meta"]["duration_s"])
-        if not np.isfinite(duration) or duration <= 0:
-            raise ValueError("Invalid media duration")
-        meta["duration_s"] = duration
+        meta["duration_s"] = _duration(m["meta"]["duration_s"])
     if "K" in m["meta"]:
         meta["K"] = m["meta"]["K"]
-    return Episode(src, t, m["clock"], arrays, labels=m["labels"], meta=meta)
+    return Episode(
+        src, t, m["clock"], arrays, labels=m["labels"], meta=meta
+    ), "integrity" in m
+
+
+def verify_signals(path):
+    """Check an exported pair directly. Do not register data or open source media."""
+    from .checks import validate
+    from .data import Source
+
+    path = Path(path).expanduser()
+    if path.is_dir():
+        path = path / "signals.npz"
+    if path.suffix.lower() != ".npz" or not path.is_file():
+        raise ValueError("Expected a RobotOps export directory or signals.npz")
+    side = path.with_name("metadata.json")
+    before = (file_stamp(path), file_stamp(side))
+    try:
+        archive = np.load(path, allow_pickle=False)
+        if not isinstance(archive, np.lib.npyio.NpzFile):
+            raise ValueError("Expected a NumPy archive")
+        with archive:
+            if MARKER not in archive.files:
+                raise ValueError("Missing RobotOps signals marker")
+            e, verified = _decode_signals(
+                Source("signals", "Local", path.name, path), archive
+            )
+    except (zipfile.BadZipFile, zlib.error, EOFError, OverflowError, TypeError) as exc:
+        raise ValueError(f"Invalid RobotOps signals archive: {exc}") from exc
+    checks = validate(e)
+    if before != (file_stamp(path), file_stamp(side)):
+        raise ValueError("Signals export changed during verification")
+    return dict(
+        consistent=True,
+        metadata_verified=True,
+        arrays_verified=verified,
+        id=e.meta["export_id"],
+        clock=e.clock,
+        rows=len(e),
+        channels=len(e.arrays),
+        labels=len(e.labels),
+        original_cameras=e.meta["original_cameras"],
+        checks=dict(Counter(c["status"] for c in checks)),
+        issues=[
+            dict(
+                key=c["key"],
+                status=c["status"],
+                count=c["count"],
+                frames=c["frames"][:12],
+            )
+            for c in checks
+            if c["status"] in ("FAIL", "WARN")
+        ],
+    )

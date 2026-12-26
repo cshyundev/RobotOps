@@ -71,6 +71,17 @@ def dispatch():
             p.add_argument(key)
         if name in ("check", "audit", "issues"):
             p.add_argument("--deep", action="store_true")
+        if name == "export":
+            p.add_argument(
+                "--portable",
+                action="store_true",
+                help="Omit local source paths and keep only duration and camera intrinsics from extra metadata",
+            )
+            p.add_argument(
+                "--omit-labels",
+                action="store_true",
+                help="Exclude annotation segments from the exported metadata",
+            )
         if name == "report":
             p.add_argument(
                 "--omit-notes",
@@ -153,6 +164,11 @@ def dispatch():
         if name == "verify":
             target = p.add_mutually_exclusive_group(required=True)
             target.add_argument("id", nargs="?")
+            target.add_argument(
+                "--signals",
+                metavar="PATH",
+                help="Verify a signals export directory or NPZ without registering it",
+            )
             target.add_argument(
                 "--search",
                 metavar="DIR",
@@ -391,6 +407,17 @@ def dispatch():
             sys.exit(2)
     elif c == "verify" and a.root is not None:
         parser.error("--root requires --index")
+    elif c == "verify" and a.signals is not None:
+        from .signals import verify_signals
+
+        if a.sources or a.inputs:
+            parser.error(
+                "--signals checks the exported pair only. Omit --sources and --inputs"
+            )
+        result = verify_signals(a.signals)
+        show(result)
+        if result["checks"].get("FAIL"):
+            sys.exit(2)
     elif c == "verify" and a.search is not None:
         from .search_records import verify_search
 
@@ -439,7 +466,9 @@ def dispatch():
     elif c == "export":
         from .signals import export_signals
 
-        export_signals(load(a.id), a.out)
+        export_signals(
+            load(a.id), a.out, portable=a.portable, omit_labels=a.omit_labels
+        )
     elif c == "lookup":
         from .research import lookup
 
