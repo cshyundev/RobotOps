@@ -99,3 +99,19 @@ def test_concurrent_playback(tmp_path):
     assert result == [ref[i] for _, i in indices]
     assert len(player.cursors) <= 2
     player.close()
+
+
+def test_presentation_clock_and_override(tmp_path):
+    from robotops.data import load_dataset
+    from robotops.util import write
+
+    p = tmp_path / "timed.mp4"
+    stamps = [i + (15 if i >= 30 else 0) + 3 for i in range(60)]
+    movie(p, stamps)
+    e = load_dataset(p)[0]
+    assert e.clock == "presentation"
+    np.testing.assert_allclose(e.t, (np.asarray(stamps) - 3) / 30, atol=1e-6)
+    assert e.t[30] - e.t[29] > 0.5
+    write(p.with_suffix(".json"), dict(timestamp=(np.arange(60) * 0.02).tolist()))
+    e = load_dataset(p)[0]
+    assert e.clock == "recorded" and e.t[30] == pytest.approx(0.6)

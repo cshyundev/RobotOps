@@ -130,11 +130,12 @@ def validate(e, deep=False, checks=()):
             test(
                 "interval",
                 np.abs(dt / med - 1) > 0.25,
-                f"간격 중앙값 {med * 1000:.2f} ms 대비 ±25%",
+                ("영상 표시 시각 · " if e.clock == "presentation" else "")
+                + f"간격 중앙값 {med * 1000:.2f} ms 대비 ±25%",
                 "WARN",
                 1,
             )
-        if e.clock == "derived":
+        if e.clock in ("derived", "presentation"):
             skip("capture.jitter", "촬영 원시각 미제공")
     if o.get("sha256") and deep:
         add(
@@ -270,6 +271,8 @@ def validate(e, deep=False, checks=()):
         else:
             start, end = spans.T
             upper = (t[-1] + (np.median(np.diff(t)) if n > 1 else 0)) * 1000
+            if e.clock == "presentation" and e.meta.get("duration_s"):
+                upper = e.meta["duration_s"] * 1000
             invalid = (start < 0) | (end <= start) | (end > upper + 1)
             add(
                 "annotation.bounds",

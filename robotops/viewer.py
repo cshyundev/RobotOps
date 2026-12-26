@@ -21,8 +21,8 @@ from .review import neighbors, overview
 WEB = Path(__file__).with_name("web")
 
 
-def clean(a):
-    x = np.asarray(a).astype(float).round(6)
+def clean(a, precision=6):
+    x = np.asarray(a).astype(float).round(precision)
     if np.isfinite(x).all():
         return x.tolist()
     return np.where(np.isfinite(x), x, None).tolist()
@@ -54,7 +54,7 @@ def payload(e):
         id=e.src.id,
         family=e.src.family,
         title=e.src.title,
-        t=clean(e.t),
+        t=clean(e.t, 9),
         clock=e.clock,
         cameras=list(e.cameras),
         paths={k: clean(x) for k, x in e.paths.items()},

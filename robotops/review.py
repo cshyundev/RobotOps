@@ -22,6 +22,7 @@ def _report(folder, available):
         return None
     summary = read(header)
     result = {k: summary[k] for k in ("completed", "total", "rows", "deep", "checks")}
+    result["presentation_episodes"] = summary.get("presentation_episodes")
     result["updated"] = header.stat().st_mtime
     result["issues"] = []
     result["unreadable"] = 0

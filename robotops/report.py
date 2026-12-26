@@ -46,6 +46,9 @@ def summary(items, path, expected, deep):
         )
     data = dict(
         total=expected,
+        presentation_episodes=sum(
+            item.get("clock") == "presentation" for item in items
+        ),
         completed=len(items),
         deep=deep,
         rows=sum(i["n"] for i in items),
@@ -72,6 +75,7 @@ def summary(items, path, expected, deep):
  <p>총 {data["rows"]:,}행　 ·　검사 {totals.total():,}건　 ·　실패 {totals["FAIL"]}건　 ·　경고 {totals["WARN"]}건</p>
  <section><table><tr><th>데이터셋</th><th>시연</th><th>행</th><th>실패 시연</th><th>경고 시연</th><th>통과 항목</th><th>건너뜀</th></tr>{table}</table></section>
  <p>실패와 경고는 한 시연에 함께 나타날 수 있습니다. 항목 수는 프레임 수와 다릅니다. 영상은 {"전체 디코딩과 제공된 참조 해시 비교를 시도했습니다" if deep else "메타데이터 중심으로 검사했습니다"}. 경고는 검토 후보이며 작업 성공 여부와 충돌은 판정하지 않습니다.</p>
+ <p>영상 표시 시각으로 검사한 시연 {data["presentation_episodes"]}편 · 표시 간격이 달라져도 촬영 장치의 결함을 의미하지는 않습니다.</p>
  <h2>에피소드별 결과</h2><input placeholder="ID 검색" oninput="document.querySelectorAll('details').forEach(d=>d.hidden=!d.textContent.toLowerCase().includes(this.value.toLowerCase()))"><p>클릭하면 경고와 실패 항목별 첫 12개 행 번호가 표시됩니다. 번호는 0부터 시작합니다.</p>"""
         + "".join(x[2] for x in sorted(details, reverse=True))
         + "</html>"

@@ -9,7 +9,7 @@ import numpy as np
 from .util import read, sha, write
 
 MARKER = "__robotops_signals_v1__"
-CLOCKS = {"index", "nominal", "derived", "capture", "recorded"}
+CLOCKS = {"index", "nominal", "derived", "capture", "recorded", "presentation"}
 
 
 def export_signals(e, out):
@@ -101,6 +101,11 @@ def restore_signals(src, z):
         "export_id": m["id"],
         "original_cameras": m["cameras"],
     }
+    if "duration_s" in m["meta"]:
+        duration = float(m["meta"]["duration_s"])
+        if not np.isfinite(duration) or duration <= 0:
+            raise ValueError("Invalid media duration")
+        meta["duration_s"] = duration
     if "K" in m["meta"]:
         meta["K"] = m["meta"]["K"]
     return Episode(src, t, m["clock"], arrays, labels=m["labels"], meta=meta)

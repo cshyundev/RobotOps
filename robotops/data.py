@@ -429,6 +429,13 @@ def load(src):
             v = f.streams.video[0]
             n = v.frames or sum(1 for _ in f.decode(v))
             fps = float(v.average_rate or o.get("fps", 0))
+            time_base = float(v.time_base or 0)
+            duration = float(v.duration or 0) * time_base
+            variable = (
+                not v.average_rate
+                or v.average_rate != v.base_rate
+                or v.average_rate != v.guessed_rate
+            )
         e = nominal(n, fps) if fps else Episode(src, np.arange(n), "index")
         e.cameras["video"] = p
         side = o.get("annotation", p.with_suffix(".json"))
@@ -440,6 +447,21 @@ def load(src):
                 e.t = np.array(meta["timestamp"], float)
                 e.clock = "recorded"
             e.arrays = {k: np.asarray(v) for k, v in meta.get("signals", {}).items()}
+        # Local standalone MP4s use the packet clock when available. For bulk
+        # manifest scans only demux when rate estimates disagree.
+        if e.clock != "recorded" and time_base and n and (variable or fam == "Local"):
+            try:
+                key = p.resolve()
+                st = key.stat()
+                with _INDEX_LOCKS[hash(key) % len(_INDEX_LOCKS)]:
+                    pts = _presentation_times(key, st.st_mtime_ns, st.st_size)
+                if pts is not None and len(pts) == n:
+                    e.t = (pts - pts[0]) * time_base
+                    e.clock = "presentation"
+                    if duration > e.t[-1]:
+                        e.meta["duration_s"] = duration
+            except av.error.FFmpegError:
+                pass
         return e
     if ext == ".parquet":
         a = table(p, o.get("ep"))

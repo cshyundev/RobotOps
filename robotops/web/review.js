@@ -21,6 +21,7 @@ function renderReview(obj){
     let tile=el('div');tile.append(el('small',label),el('b',num));stats.append(tile)
   }
   area.append(stats,el('p','저장된 결과 · '+new Date(item.updated*1000).toLocaleString('ko-KR')+'　 각 항목에서 처음 12개 프레임까지 이동할 수 있습니다.'));
+  area.append(el('p',item.presentation_episodes==null?'이전 검사 기록입니다. 영상 표시 시각 검사가 추가되기 전 결과일 수 있습니다.':'영상 표시 시각으로 검사한 시연 '+item.presentation_episodes+'편'));
   if(item.unreadable)area.append(el('p','읽기 실패 '+item.unreadable+'편','FAIL'));
   if(!item.issues.length)area.append(el('p','현재 기록에 실패나 경고가 없습니다.'));
   for(const r of item.issues){
