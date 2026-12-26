@@ -72,6 +72,14 @@ def validate_record(item, *, selected, strict=True):
     name = item["id"]
     if "result_sha256" in item and item["result_sha256"] != _digest(item):
         raise ValueError(f"Changed audit record: {name}")
+    if "input_fingerprint" in item or "rules_fingerprint" in item:
+        from .audit_inputs import combined
+
+        inputs, rules = item.get("input_fingerprint"), item.get("rules_fingerprint")
+        if not all(
+            isinstance(token, str) and len(token) == 64 for token in (inputs, rules)
+        ) or item.get("fingerprint") != combined(inputs, rules):
+            raise ValueError(f"Invalid audit fingerprint: {name}")
     seen = set()
     for c in item["checks"]:
         if (
@@ -165,7 +173,7 @@ def audit_running(path):
     return False
 
 
-def load_complete(path):
+def load_complete(path, *, with_fingerprints=False):
     path = Path(path)
     if audit_running(path):
         raise ValueError(f"Audit still running: {path}")
@@ -196,6 +204,9 @@ def load_complete(path):
         stats.add(item)
         missing_hashes += int("result_sha256" not in item)
         items[name] = {k: item.get(k) for k in ("family", "n", "clock")}
+        if with_fingerprints:
+            for key in ("fingerprint", "input_fingerprint", "rules_fingerprint"):
+                items[name][key] = item.get(key)
         for c in item["checks"]:
             checks[name, c["key"]] = c
     if selection is not None and selection != items.keys():

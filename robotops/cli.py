@@ -134,6 +134,11 @@ def dispatch():
                 help="Read a completed job directory without changing local state",
             )
             p.add_argument(
+                "--sources",
+                action="store_true",
+                help="Compare saved audit fingerprints with current sources and validation code",
+            )
+            p.add_argument(
                 "--inputs",
                 action="store_true",
                 help="Check current inference frames and timestamps against the submitted plan",
@@ -299,9 +304,17 @@ def dispatch():
 
         if a.inputs:
             parser.error("--inputs is for inference jobs, not --audit")
-        info, _, _ = load_complete(a.audit)
+        info, records, _ = load_complete(a.audit, with_fingerprints=a.sources)
+        if a.sources:
+            from .audit_inputs import compare_sources
+
+            info["sources"] = compare_sources(records, catalog(), info["deep"])
         show(dict(consistent=True, **info))
+        if a.sources and info["sources"]["differences"]:
+            sys.exit(2)
     elif c == "verify":
+        if a.sources:
+            parser.error("--sources requires --audit")
         show(
             jobs.verify_folder(a.folder, inputs=a.inputs)
             if a.folder is not None

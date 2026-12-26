@@ -4,11 +4,12 @@ import hashlib
 import tempfile
 from pathlib import Path
 
+from .audit_inputs import combined, input_fingerprint, rules_fingerprint
 from .audit_view import render
 from .checks import validate
 from .data import catalog, load
 from .records import AuditTotals, _digest, read_selection, validate_record
-from .util import file_stamp, publish_files, read, sha, write
+from .util import publish_files, read, write
 
 
 def summary(items, path, expected, deep, selection_sha256=None):
@@ -29,38 +30,7 @@ def summary(items, path, expected, deep, selection_sha256=None):
 
 
 def fingerprint(e, deep):
-    files = {e.src.path, *[v for v in e.cameras.values() if isinstance(v, Path)]}
-    files.update(
-        x
-        for x in (
-            e.robot.get("path"),
-            e.src.options.get("info"),
-            e.src.options.get("annotation"),
-            e.meta.get("derived"),
-            e.meta.get("sidecar"),
-        )
-        if x
-    )
-    stamps = []
-    for x in sorted(map(Path, files)):
-        if x.is_dir():
-            xs = [x, *sorted(x.rglob("*"))]
-        else:
-            xs = [x]
-        stamps.extend(file_stamp(f) for f in xs)
-    return hashlib.sha256(
-        repr(
-            (
-                e.src.options,
-                stamps,
-                deep,
-                [
-                    sha(Path(__file__).with_name(k + ".py"))
-                    for k in ["checks", "data", "geometry", "signals"]
-                ],
-            )
-        ).encode()
-    ).hexdigest()
+    return combined(input_fingerprint(e.src), rules_fingerprint(deep))
 
 
 def audit(path, ids=None, deep=False, resume=False):
@@ -76,7 +46,7 @@ def audit(path, ids=None, deep=False, resume=False):
         return _audit(path, ids, deep, resume)
 
 
-def _episode_result(src, id, deep, dest, resume):
+def _episode_result(src, id, deep, dest, resume, rules):
     cached = {}
     if resume and dest.exists():
         try:
@@ -89,10 +59,14 @@ def _episode_result(src, id, deep, dest, resume):
         except ValueError:
             pass
     try:
-        e = load(src)
-        key = fingerprint(e, deep)
-        if cached.get("fingerprint") == key:
+        inputs = input_fingerprint(src)
+        key = combined(inputs, rules)
+        if (
+            cached.get("input_fingerprint") == inputs
+            and cached.get("rules_fingerprint") == rules
+        ):
             return cached
+        e = load(src)
         item = dict(
             id=id,
             family=src.family,
@@ -100,7 +74,12 @@ def _episode_result(src, id, deep, dest, resume):
             clock=e.clock,
             checks=validate(e, deep),
             fingerprint=key,
+            input_fingerprint=inputs,
+            rules_fingerprint=rules,
         )
+        if input_fingerprint(src) != inputs:
+            raise ValueError("Source changed during audit. Retry with --resume")
+        validate_record(item, selected=False)
     except Exception as ex:
         item = dict(
             id=id,
@@ -167,8 +146,9 @@ def _audit(path, ids, deep, resume):
         write(selection_path, selection)
         stored = selection
     items = []
+    rules = rules_fingerprint(deep)
     for i, id in enumerate(ids):
-        item = _episode_result(rows[id], id, deep, paths[id], resume)
+        item = _episode_result(rows[id], id, deep, paths[id], resume, rules)
         items.append(item)
         print(
             f"{i + 1}/{len(ids)} {id} "
