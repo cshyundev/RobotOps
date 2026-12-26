@@ -65,6 +65,11 @@ def test_verify_current_inputs_is_opt_in(clip):
     change(file, 1)
     jobs.worker()
     assert jobs.verify(job, inputs=True)["input_frames"] == 2
+    predictions = jobs.job(job) / "step-00/predictions.json"
+    result = read(predictions)[0]
+    assert result["file"] == "flow.npy"
+    assert (predictions.parent / result["file"]).is_file()
+    assert str(file.parent) not in predictions.read_text()
     change(file, 3)
     with pytest.raises(ValueError, match="frame 3"):
         jobs.verify(job, inputs=True)

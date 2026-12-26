@@ -473,7 +473,8 @@ def _run_inference(cfg, path, images, idx, camera, observed):
             np.save(file, arr)
         del arr
         row = dict(
-            **hub.last,
+            hub.last,
+            file=file.name,
             episode=cfg["id"],
             camera=camera,
             rgb_bytes=images.nbytes,
