@@ -3,13 +3,18 @@
 import fcntl
 import gc
 import hashlib
+import json
 import os
+import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
 import numpy as np
 from PIL import Image
 
+from .arrays import finite, samples
+from .frames import FrameStore
 from .util import STATE, read, sha, write
 
 MODELS = {
@@ -85,59 +90,63 @@ def validate_disks(disks, box, count):
 
 
 def classical(task, ims, box=None, foreground_disks=None):
-    import cv2 as cv
+    from .motion import generate
 
-    cv.setNumThreads(1)
-    rgb = [np.asarray(im) for im in ims]
-    gray = [cv.cvtColor(x, cv.COLOR_RGB2GRAY) for x in rgb]
-    if task == "segment":
-        if not box:
-            raise ValueError("Provide box x,y,w,h")
-        out = []
-        for j, img in enumerate(rgb):
-            mask = np.zeros(img.shape[:2], np.uint8)
-            if foreground_disks:
-                x, y, w, h = box
-                roi = mask[y : y + h, x : x + w]
-                roi[:] = cv.GC_PR_BGD
-                cx, cy, r = foreground_disks[j]
-                cv.circle(roi, (cx - x, cy - y), 2 * r, cv.GC_PR_FGD, -1)
-                cv.circle(roi, (cx - x, cy - y), r, cv.GC_FGD, -1)
-                cv.grabCut(img, mask, None, None, None, 4, cv.GC_INIT_WITH_MASK)
-            else:
-                cv.grabCut(img, mask, tuple(box), None, None, 4, cv.GC_INIT_WITH_RECT)
-            out.append(np.isin(mask, [1, 3]))
-        return np.array(out)
-    if len(ims) < 2:
+    if task in ("track", "flow") and len(ims) < 2:
         raise ValueError("At least two frames")
-    if task == "flow":
-        return np.array(
-            [
-                cv.calcOpticalFlowFarneback(a, b, None, 0.5, 3, 15, 3, 5, 1.2, 0)
-                for a, b in zip(gray, gray[1:])
-            ]
+    return np.stack(list(generate(task, ims, box, foreground_disks)))
+
+
+def _stream_classical(dest, task, images, box, disks):
+    w, h = images[0].size
+    args = json.dumps([w, h, len(images), box, disks])
+    tmp = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=dest.parent, delete=False) as target:
+            tmp = Path(target.name)
+            with tempfile.TemporaryFile() as errors:
+                with subprocess.Popen(
+                    [sys.executable, "-m", "robotops.motion", task, args],
+                    stdin=subprocess.PIPE,
+                    stdout=target,
+                    stderr=errors,
+                ) as proc:
+                    try:
+                        with proc.stdin:
+                            for image in images:
+                                proc.stdin.write(image.tobytes())
+                    except BrokenPipeError:
+                        pass
+                    if proc.wait():
+                        errors.seek(0)
+                        reason = (
+                            errors.read().decode(errors="replace").strip().splitlines()
+                        )
+                        raise RuntimeError(
+                            f"{task}: "
+                            + (
+                                reason[-1]
+                                if reason
+                                else f"worker exited {proc.returncode}"
+                            )
+                        )
+        data = np.load(tmp, mmap_mode="r", allow_pickle=False)
+        if len(data) != len(images) - (task == "flow"):
+            raise ValueError("Truncated worker output")
+        os.replace(tmp, dest)
+        write(
+            dest.with_suffix(".json"),
+            dict(
+                key=dest.stem,
+                shape=list(data.shape),
+                dtype=data.dtype.str,
+                sha256=sha(dest),
+            ),
         )
-    if task != "track":
-        raise ValueError(task)
-    pts = cv.goodFeaturesToTrack(gray[0], 128, 0.01, 8)
-    if pts is None:
-        raise ValueError("No corners")
-    ok = np.ones(len(pts), bool)
-    out = [np.c_[pts[:, 0], ok]]
-    for a, b in zip(gray, gray[1:]):
-        pts, status, _ = cv.calcOpticalFlowPyrLK(a, b, pts, None)
-        # LK can report a successful fit when the patch still overlaps an
-        # edge but its center has left the image. Never revive a lost point.
-        x, y = pts[:, 0].T
-        ok &= (
-            (status.ravel() > 0)
-            & (x >= 0)
-            & (y >= 0)
-            & (x < b.shape[1])
-            & (y < b.shape[0])
-        )
-        out.append(np.c_[pts[:, 0], ok])
-    return np.array(out)
+        return np.load(dest, mmap_mode="r", allow_pickle=False)
+    finally:
+        if tmp:
+            tmp.unlink(missing_ok=True)
 
 
 class Hub:
@@ -181,14 +190,29 @@ class Hub:
         self.active = key
 
     def run(
-        self, task, images, batch=4, revision=None, box=None, foreground_disks=None
+        self,
+        task,
+        images,
+        batch=4,
+        revision=None,
+        box=None,
+        foreground_disks=None,
+        *,
+        mmap_output=False,
     ):
-        if not isinstance(images, (list, tuple)):
-            images = [images]
-        ims = [
-            (im if isinstance(im, Image.Image) else Image.fromarray(im)).convert("RGB")
-            for im in images
-        ]
+        if isinstance(images, FrameStore):
+            ims = images
+            sizes = images.sizes
+        else:
+            if not isinstance(images, (list, tuple)):
+                images = [images]
+            ims = [
+                (im if isinstance(im, Image.Image) else Image.fromarray(im)).convert(
+                    "RGB"
+                )
+                for im in images
+            ]
+            sizes = [im.size for im in ims]
         if type(batch) is not int or batch < 1 or not ims:
             raise ValueError("empty batch")
         if task not in MODELS and task not in CLASSIC:
@@ -204,17 +228,15 @@ class Hub:
                 min(x, y) < 0
                 or min(w, h) < 1
                 or any(
-                    x + w > im.width or y + h > im.height or (w, h) == im.size
-                    for im in ims
+                    x + w > width or y + h > height or (w, h) == (width, height)
+                    for width, height in sizes
                 )
             ):
                 raise ValueError("Invalid segmentation box")
         validate_disks(foreground_disks, box, len(ims))
-        if task == "segment" and len({im.size for im in ims}) > 1:
+        if task == "segment" and len(set(sizes)) > 1:
             raise ValueError("Segmentation requires equal image sizes")
-        if task in ("track", "flow") and (
-            len(ims) < 2 or len({im.size for im in ims}) != 1
-        ):
+        if task in ("track", "flow") and (len(ims) < 2 or len(set(sizes)) != 1):
             raise ValueError("Tracking requires two or more equal-size images")
         path = snapshot(task, revision) if task in MODELS else None
         if path and self.device == "auto":
@@ -249,25 +271,7 @@ class Hub:
             hit = y is not None
             if not hit:
                 if not path:
-                    # AVFoundation symbols in macOS FFmpeg wheels can collide. Isolate OpenCV.
-                    import subprocess
-                    import sys
-
-                    with tempfile.TemporaryDirectory() as tmp:
-                        f = Path(tmp) / "data.npz"
-                        target = Path(tmp) / "result.npy"
-                        np.savez(
-                            f,
-                            frames=np.stack([np.asarray(x) for x in ims]),
-                            box=box or [],
-                            disks=foreground_disks or [],
-                        )
-                        script = "from robotops.hub import classical;import sys,numpy as np;d=np.load(sys.argv[1]);np.save(sys.argv[2],classical(sys.argv[3],d['frames'],d['box'].tolist(),d['disks'].tolist()))"
-                        subprocess.run(
-                            [sys.executable, "-c", script, str(f), str(target), task],
-                            check=True,
-                        )
-                        y = np.load(target)
+                    y = _stream_classical(dest, task, ims, box, foreground_disks)
                 else:
                     self._init(task, path)
                     import torch
@@ -303,7 +307,7 @@ class Hub:
                     y = np.concatenate(
                         [infer(ims[i : i + batch]) for i in range(0, len(ims), batch)]
                     )
-                _save_cache(dest, y, batches if path else None)
+                    _save_cache(dest, y, batches)
         self.last = dict(
             task=task,
             provider=MODELS.get(task),
@@ -328,8 +332,10 @@ class Hub:
             self.last.update(
                 box=box,
                 foreground_disks=foreground_disks,
-                foreground_pixels=y.sum(axis=(1, 2)).tolist(),
+                foreground_pixels=[int(np.count_nonzero(x)) for x in samples(y)],
             )
+        if isinstance(y, np.memmap) and not mmap_output:
+            return np.array(y)
         return y
 
 
@@ -345,12 +351,14 @@ def _read_cache(dest, batches=None, count=None, limit=None):
         info = read(dest.with_suffix(".json"))
         if info["key"] != dest.stem or sha(dest) != info["sha256"]:
             return None
-        data = np.load(dest, allow_pickle=False)
+        data = np.load(
+            dest, allow_pickle=False, mmap_mode="r" if batches is None else None
+        )
         if not isinstance(data, np.ndarray) or data.dtype.kind not in "biuf":
             return None
         if list(data.shape) != info["shape"] or data.dtype.str != info["dtype"]:
             return None
-        if not np.isfinite(data).all():
+        if not data.ndim or not data.size or not finite(data):
             return None
         if batches is not None:
             saved = info.get("batch_sizes")

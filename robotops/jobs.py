@@ -311,18 +311,30 @@ def step(id, j):
 
 
 def infer(cfg, path):
-    import numpy as np
-
     from .data import load
-    from .hub import Hub
-    from .preview import image_digest, render
+    from .frames import FrameStore
 
     cfg = dict(cfg)
     e = load(cfg["id"])
     idx = cfg.get("frames", [0])
     if not idx or len(idx) > 512:
         raise ValueError("1..512 frames per inference step")
-    images = [e.frame(int(i), cfg.get("camera")) for i in idx]
+
+    camera = cfg.get("camera") or next(iter(e.cameras))
+    with FrameStore(path) as images:
+        images.read(e, idx, camera)
+        del e
+        return _run_inference(cfg, path, images, idx, camera)
+
+
+def _run_inference(cfg, path, images, idx, camera):
+    import numpy as np
+
+    from .arrays import samples
+    from .hub import Hub
+    from .motion import write_results
+    from .preview import image_digest, render
+
     hashes = [image_digest(im) for im in images]
     hub = Hub(cfg.get("device", "auto"))
     r = []
@@ -334,13 +346,21 @@ def infer(cfg, path):
             box=cfg.get("box"),
             foreground_disks=cfg.get("foreground_disks"),
             revision=cfg.get("revisions", {}).get(task),
+            mmap_output=True,
         )
         file = path / (task + ".npy")
-        np.save(file, arr)
+        if isinstance(arr, np.memmap):
+            with file.open("wb") as target:
+                write_results(target, samples(arr), len(arr))
+        else:
+            np.save(file, arr)
+        del arr
         row = dict(
             **hub.last,
-            episode=e.src.id,
-            camera=cfg.get("camera") or next(iter(e.cameras)),
+            episode=cfg["id"],
+            camera=camera,
+            rgb_bytes=images.nbytes,
+            rgb_spilled=images.spilled,
             frames=idx,
             sha256=sha(file),
             images_sha256=hashes,

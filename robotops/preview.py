@@ -11,6 +11,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
 
+from .arrays import finite, samples
 from .data import load
 from .util import read, sha
 
@@ -80,7 +81,7 @@ def predictions(folder):
             or (task == "flow" and x.shape[-1] != 2)
             or (task == "track" and x.shape[-1] != 3)
             or x.dtype.kind not in "biuf"
-            or any(not np.isfinite(part).all() for part in x)
+            or not finite(x)
         ):
             raise ValueError(f"Invalid prediction shape or values: {task}")
         if task == "track":
@@ -95,9 +96,11 @@ def predictions(folder):
             ):
                 raise ValueError("Inconsistent track count")
         if task == "segment":
-            if any(not np.all((part == 0) | (part == 1)) for part in x):
+            if x.dtype.kind != "b" and any(
+                not np.all((part == 0) | (part == 1)) for part in samples(x)
+            ):
                 raise ValueError("Expected binary segmentation masks")
-            counts = [int(np.count_nonzero(part)) for part in x]
+            counts = [int(np.count_nonzero(part)) for part in samples(x)]
             if row.get("foreground_pixels", counts) != counts:
                 raise ValueError("Inconsistent segmentation pixel count")
             row["foreground_pixels"] = counts
