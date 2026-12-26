@@ -120,6 +120,8 @@ uv run --all-extras robotctl view
 
 `added`, `kept`, `removed`는 현재 열 수 있는 목록과 저장된 ID를 합쳐 비교한 결과다. `previous_status`가 unavailable이면 과거 등록 정보만으로 비교하므로 나중에 추가된 파일은 누락될 수 있다. 파일 내용까지 비교하려면 저장된 검사에 `verify --audit DIR --sources`를 사용한다. 일반 폴더의 최초 고정 ID와 단일 파일의 ID는 원본이 일시적으로 사라져도 다른 등록에 재사용하지 않는다. 새 LeRobot 등록은 등록 시점의 시연 ID도 저장한다.
 
+새 등록은 경로의 종류도 확인한다. 같은 위치에 파일 대신 폴더가 생기거나 일반 폴더가 LeRobot 데이터셋으로 바뀌면 새 시연을 자동으로 연결하지 않는다. `relocate NAME PATH --dry-run`의 `previous_kind`와 `kind`에서 단일 데이터(`file`, Zarr 그룹 포함)·일반 폴더(`folder`)·LeRobot 루트(`lerobot`)를 확인한다. 변경을 반영하려면 같은 경로라도 `relocate NAME PATH`를 실행한다. 종류 정보가 없는 이전 등록은 `previous_kind`가 null이다. 파일 내용이나 같은 종류의 폴더 교체까지 감지하는 기능은 아니다.
+
 여러 사용자 등록에서 같은 시연 ID가 발견되면 이미 등록 시점에 저장한 ID를 우선한다. 예를 들어 `lab-1`을 따로 등록한 뒤 `lab` 폴더에 1번 시연이 도착해도 `lab-1`은 처음 등록한 파일에 연결된다. 그 파일이 이동했을 때는 `relocate`로 연결을 복구할 때까지 ID를 비워 둔다. 같은 ID를 두 곳에 명시적으로 고정한 잘못된 등록은 어느 쪽도 임의로 선택하지 않는다. 다른 시연은 계속 사용할 수 있다. 충돌 ID는 `sources`의 `conflicts`와 `doctor`에 표시된다.
 
 등록을 지우거나 경로를 옮기기 전 `--dry-run`의 `reassigned`를 확인한다. 이 목록은 현재 등록에서 빠진 뒤 다른 데이터로 연결될 수 있는 ID다. 같은 ID로 실행했던 작업은 `verify ID --sources` 또는 `verify ID --inputs`로 해당 단계의 원본을 대조한다. 계획을 확인한 뒤 파일이 추가되거나 이동하면 실제 결과가 달라질 수 있다.

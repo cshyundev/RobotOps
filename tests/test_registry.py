@@ -300,3 +300,63 @@ def test_do_not_register_over_invalid_alias_map(isolated):
             registry.change("new", isolated, dry_run=preview)
     assert registry.change("broken", dry_run=True)["previous_status"] == "unavailable"
     assert cfg.read_bytes() == original
+
+
+@pytest.mark.parametrize(
+    "before,after",
+    [
+        ("file", "folder"),
+        ("folder", "file"),
+        ("file", "lerobot"),
+        ("lerobot", "file"),
+        ("lerobot", "folder"),
+        ("folder", "lerobot"),
+    ],
+)
+def test_changed_layout_needs_an_explicit_relocation(isolated, before, after):
+    from robotops.util import write
+
+    target = isolated.parent / "changed.npz"
+
+    def make(kind):
+        if kind == "file":
+            np.savez(target, t=np.arange(3))
+        elif kind == "folder":
+            target.mkdir()
+            np.savez(target / "child.npz", t=np.arange(4))
+        else:
+            write(target / "meta/info.json", dict(features={}, total_episodes=1))
+            p = target / "data/chunk-000/episode_000000.parquet"
+            p.parent.mkdir(parents=True)
+            p.touch()
+
+    make(before)
+    registry.change("x", target)
+    registry.change("other", isolated)
+    old = target.rename(isolated.parent / "old.npz")
+    make(after)
+    cfg = registry.STATE / "sources.json"
+    original = cfg.read_bytes()
+    diagnostics = []
+    assert list(catalog(diagnostics=diagnostics)) == ["other-0"]
+    assert (
+        diagnostics[0]["status"] == "unavailable"
+        and "relocate" in diagnostics[0]["error"]
+    )
+    preview = registry.change("x", target, replace=True, dry_run=True)
+    assert preview["previous_kind"] == before and preview["kind"] == after
+    assert cfg.read_bytes() == original
+    assert registry.change("x", target, replace=True) == preview["ids"]
+    assert len(catalog()) == 2
+    assert old.exists()
+
+
+def test_legacy_relocate_keeps_hashed_names_and_persists_layout(isolated):
+    from robotops.util import write
+
+    write(registry.STATE / "sources.json", {"old": str(isolated)})
+    original = list(catalog())
+    new = isolated.rename(isolated.parent / "archive")
+    assert registry.change("old", new, replace=True) == original
+    assert registry.registrations()["old"]["files"] == {}
+    assert list(catalog()) == original

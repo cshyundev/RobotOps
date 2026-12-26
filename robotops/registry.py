@@ -75,6 +75,33 @@ def _reserved(name, entry):
     return set(values)
 
 
+def _saved_kind(name, config):
+    """Recover the registered layout from existing pin maps, even if offline."""
+    if not isinstance(config, dict):
+        return None
+    if "files" in config:
+        return "folder"
+    ids = config.get("ids")
+    if ids == [name]:
+        return "file"
+    if (
+        isinstance(ids, list)
+        and ids
+        and all(
+            isinstance(key, str) and re.fullmatch(re.escape(name) + r"-[0-9]+", key)
+            for key in ids
+        )
+    ):
+        return "lerobot"
+    return None
+
+
+def _kind(path):
+    if (path / "meta/info.json").is_file():
+        return "lerobot"
+    return "folder" if _directory(path) else "file"
+
+
 def _parse(name, config):
     from .data import discover
 
@@ -82,6 +109,12 @@ def _parse(name, config):
         config = {"path": config}
     _reserved(name, config)
     p = Path(config["path"])
+    expected = _saved_kind(name, config)
+    if expected and p.exists() and _kind(p) != expected:
+        raise ValueError(
+            f"Expected {expected} registration. Check the layout with "
+            f"robotctl relocate {name} PATH --dry-run"
+        )
     items = discover(p, name)
     if not items:
         raise ValueError("No supported episodes")
@@ -219,6 +252,8 @@ def _preview(name, cfg, action, ids=(), path=None, *, entry=None, occupied=None)
         name=name,
         path=str(path) if path else None,
         previous_status=old_status,
+        previous_kind=_saved_kind(name, cfg.get(name)),
+        kind=_saved_kind(name, entry),
         ids=sorted(previous) if action == "remove" else list(ids),
         added=sorted(after - previous),
         removed=sorted(removed),
@@ -255,8 +290,9 @@ def change(name, path=None, *, replace=False, dry_run=False):
             # Pin initial numeric aliases. Later files use the filename, independent of order.
             if not replace:
                 entry["files"] = {s.path.name: s.id for s in discover(p, name)}
-            elif isinstance(old, dict) and isinstance(old.get("files", {}), dict):
-                entry["files"] = old.get("files", {})
+            else:
+                pins = old.get("files") if isinstance(old, dict) else None
+                entry["files"] = pins if isinstance(pins, dict) else {}
         items = _parse(name, entry)
         occupied = _occupied(name, cfg)
         ids = [s.id for s in items]
