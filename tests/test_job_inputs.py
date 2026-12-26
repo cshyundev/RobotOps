@@ -112,3 +112,59 @@ def test_preview_detects_clock_change(clip, tmp_path, monkeypatch):
     )
     with pytest.raises(ValueError, match="time"):
         preview.render(jobs.job(job) / "step-00", tmp_path / "later.html")
+
+
+def test_rebuild_preview_verifies_evidence_and_preserves_queue(
+    clip, tmp_path, monkeypatch
+):
+    from robotops import preview
+
+    _, spec = clip
+    job = jobs.submit(spec)
+    jobs.worker()
+    step = jobs.job(job) / "step-00"
+    out = tmp_path / "new folder/view.html"
+    jobs.export_preview(job, 0, out)
+    assert out.read_bytes() == (step / "preview.html").read_bytes()
+    with pytest.raises(FileExistsError):
+        jobs.export_preview(job, 0, out)
+
+    link = tmp_path / "alias"
+    link.symlink_to(step, target_is_directory=True)
+    with pytest.raises(ValueError, match="queue"):
+        jobs.export_preview(job, 0, link / "changed.html")
+    assert jobs.verify(job)["verified"]
+
+    race = tmp_path / "concurrent.html"
+    with monkeypatch.context() as m:
+
+        def other_writer(folder, new):
+            race.write_text("first writer")
+            new.write_text("second writer")
+
+        m.setattr(preview, "render", other_writer)
+        with pytest.raises(FileExistsError):
+            jobs.export_preview(job, 0, race)
+        assert race.read_text() == "first writer"
+
+    manifest = step / "predictions.json"
+    rows = read(manifest)
+    rows[0]["device"] = "new device"
+    write(manifest, rows)
+    dest = tmp_path / "changed.html"
+    with pytest.raises(ValueError, match="changed"):
+        jobs.export_preview(job, 0, dest)
+    assert not dest.exists()
+
+
+def test_completed_inference_preview_after_later_failure(clip, tmp_path):
+    import sys
+
+    _, spec = clip
+    spec["steps"].append(dict(task="command", argv=[sys.executable, "-c", "exit(1)"]))
+    job = jobs.submit(spec)
+    jobs.worker()
+    assert jobs.status(job)["status"] == "failed"
+    jobs.export_preview(job, 0, tmp_path / "ok.html")
+    with pytest.raises(ValueError, match="completed inference"):
+        jobs.export_preview(job, 1, tmp_path / "not-ok.html")

@@ -169,14 +169,39 @@ def verify_folder(path, *, inputs=False):
     return summary
 
 
-def export_job(id, out):
-    """Stage on the destination volume. Publish only after independent verification."""
-    folder = job(id)
+def _destination(out):
     out = Path(out).expanduser()
     if out.resolve().is_relative_to(ROOT.resolve()):
         raise ValueError("Choose a destination outside the queue")
     if out.exists() or out.is_symlink():
         raise FileExistsError(out)
+    return out
+
+
+def export_preview(id, index, out):
+    """Render only recorded inference results, without touching queue contents."""
+    from .preview import render
+
+    out = _destination(out)
+    folder = job(id)
+    state = status(id)
+    if type(index) is not int or not 0 <= index < state["step"]:
+        raise ValueError("Choose a completed inference step")
+    spec, _ = evidence.check(folder, state)
+    if spec["steps"][index]["task"] != "infer":
+        raise ValueError("Choose a completed inference step")
+    out.parent.mkdir(exist_ok=True, parents=True)
+    with tempfile.TemporaryDirectory(dir=out.parent, prefix=".preview-") as tmp:
+        pending = Path(tmp) / "preview.html"
+        render(folder / f"step-{index:02}", pending)
+        os.link(pending, out)
+    return out
+
+
+def export_job(id, out):
+    """Stage on the destination volume. Publish only after independent verification."""
+    folder = job(id)
+    out = _destination(out)
     with _transition(id) as state:
         _, results = _verify(folder, state)
         files = evidence.delivery_files(folder, state, results)

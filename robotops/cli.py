@@ -285,18 +285,7 @@ def dispatch():
     elif c == "logs":
         print((jobs.job(a.id) / "run.log").read_text()[-16000:])
     elif c == "preview":
-        from .preview import render
-
-        dest = Path(a.out)
-        if dest.exists() or dest.is_symlink():
-            raise FileExistsError(dest)
-        if a.step < 0:
-            raise ValueError("Step index must be non-negative")
-        folder = jobs.job(a.id) / f"step-{a.step:02}"
-        if jobs.status(a.id)["step"] <= a.step:
-            raise ValueError("Choose a completed inference step")
-        render(folder, dest)
-        print(dest)
+        print(jobs.export_preview(a.id, a.step, a.out))
     elif c == "results":
         show([str(p) for p in jobs.job(a.id).glob("step-*/*")])
     elif c == "verify" and a.audit is not None:
