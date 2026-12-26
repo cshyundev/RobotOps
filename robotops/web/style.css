@@ -64,3 +64,14 @@ aside.empty #family,aside.empty #filter,aside.empty #list{display:none}
 
 .similar button:disabled{opacity:1;cursor:default;border-color:var(--line);color:var(--muted)}
 .similar button:disabled strong{color:var(--amber)}
+
+#retryFrame{white-space:nowrap;flex:none;color:#ffbd72}
+
+.cameraPanel{container-type:inline-size;position:relative}
+#photos img:not([src]){display:none}
+#region{white-space:nowrap}
+#cameraStatus:empty{display:none}
+@container(max-width:410px){
+ .cameraPanel .bar{gap:5px;padding:0 8px}
+ #cameraStatus{position:absolute;bottom:6px;left:6px;z-index:1;max-width:calc(100% - 12px);padding:4px 7px;background:#0b111aeb;border-radius:4px;pointer-events:none}
+}

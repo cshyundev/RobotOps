@@ -25,7 +25,7 @@ function list(){
 async function choose(id,at=null,camName=null,reference=null){
  const tag=++request;stop();clearTimeout(timer);
  $('region').hidden=true;
- e=null;photos=[];drag=null;
+ cancelPhotos();e=null;photos=[];drag=null;
  const main=document.querySelector('main');
  main.classList.add('loading');main.setAttribute('aria-busy','true');
  delete $('photos').dataset.frame;
@@ -75,6 +75,7 @@ async function choose(id,at=null,camName=null,reference=null){
  }catch(err){if(tag===request){main.setAttribute('aria-busy','false');$('error').textContent=String(err);if(e?.id!==id){e=null;photos=[];$('title').textContent=id;$('crumb').textContent='불러오기 실패';$('facts').replaceChildren()}}}
 }
 function cameras(){
+ cancelPhotos();
  const names=$('camera').value==='*'?e.cameras:[$('camera').value].filter(Boolean);
  $('cameraStatus').textContent='';
  delete $('photos').dataset.frame;
@@ -82,26 +83,61 @@ function cameras(){
  photos=names.map(name=>{let box=el('div'),im=el('img'),lab=el('span',name);box.append(im,lab);$('photos').append(box);return {name,im,lab,id:e.id,revision:e.revision}});
  if(!photos.length)$('photos').textContent='연결된 카메라 없음';
 }
-function requestPhotos(index){
+function cancelPhotos(){
+ const job=photos.job;
+ if(job){
+  photos.job=null;
+  clearTimeout(job.replace);clearTimeout(job.slow);
+  for(const cancel of job.cancel)cancel()
+ }
+ $('retryFrame').hidden=true;
+ $('cameraStatus').title=''
+}
+function queueLatest(){
+ const group=photos,job=group.job;
+ if(!job||anim||job.index===group.want||job.replace)return;
+ // Once scrubbing or playback stops, a stalled earlier row must not block the final row.
+ job.replace=setTimeout(()=>{
+  job.replace=0;
+  if(group===photos&&job===group.job&&!anim&&job.index!==group.want)requestPhotos(group.want,true)
+ },120)
+}
+function cameraImage(p,job,retry){
+ return new Promise(resolve=>{
+  const img=new Image();
+  img.alt=p.name+' · '+job.index;
+  let done=false;
+  function finish(ok){
+   if(done)return;
+   done=true;clearTimeout(timeout);
+   img.onload=img.onerror=null;
+   if(!ok)img.removeAttribute('src');
+   resolve(ok?img:null)
+  }
+  const timeout=setTimeout(()=>finish(false),15000);
+  job.cancel.push(()=>finish(false));
+  img.onload=()=>finish(true);
+  img.onerror=()=>finish(false);
+  img.src=uri('frame',p.id)+'&rev='+p.revision+retry+'&cam='+encodeURIComponent(p.name)+'&i='+job.index
+ })
+}
+function requestPhotos(index,replace=false){
  const group=photos;
  if(!group.length)return;
  group.want=index;
  $('cameraStatus').textContent='행 '+index+' 불러오는 중';
- if(group.busy)return;
- group.busy=true;
- const serial=++photoBatch;
- // Hold the old group until all cameras for this row have loaded or failed.
- Promise.all(group.map(p=>new Promise(resolve=>{
-  const img=new Image();
-  img.alt=p.name+' · '+index;
-  img.onload=()=>resolve(img);
-  img.onerror=()=>resolve(null);
-  img.src=uri('frame',p.id)+'&rev='+p.revision+'&cam='+encodeURIComponent(p.name)+'&i='+index;
- }))).then(images=>{
-  if(photos!==group||serial!==photoBatch)return;
-  group.busy=false;
-  // A paused scrub must never paint a stale row. During playback show complete
-  // groups even when the wall clock has passed the requested frame.
+ if(group.job&&!replace){queueLatest();return}
+ cancelPhotos();
+ const job=group.job={index,cancel:[]};
+ const retry=replace?'&retry='+(++photoBatch):'';
+ job.slow=setTimeout(()=>{
+  if(photos===group&&group.job===job)$('retryFrame').hidden=false
+ },1500);
+ // Only complete camera groups can replace the currently visible row.
+ Promise.all(group.map(p=>cameraImage(p,job,retry))).then(images=>{
+  if(photos!==group||group.job!==job)return;
+  clearTimeout(job.replace);clearTimeout(job.slow);
+  group.job=null;
   if(anim||group.want===index){
    group.forEach((p,k)=>{
     const im=images[k]||new Image();
@@ -112,10 +148,12 @@ function requestPhotos(index){
    const missing=images.filter(x=>!x).length;
    $('cameraStatus').textContent=missing?missing+'개 읽기 실패':'';
    $('cameraStatus').title=missing?'원본이 바뀌었다면 새로고침하세요.':'';
+   $('retryFrame').hidden=!missing
   }
-  if(group.want!==index)requestPhotos(group.want);
- });
+  if(group.want!==index)requestPhotos(group.want)
+ })
 }
+$('retryFrame').onclick=()=>{if(e){stop();requestPhotos(i,true)}};
 function checklist(){
  const order=['FAIL','WARN','PASS','SKIP'];
  $('counts').replaceChildren(...order.map(k=>el('em',k+' '+e.checks.filter(c=>c.status===k).length,k)));
@@ -279,7 +317,7 @@ function setFrame(k,scrubbing=false){
  if($('detail')&&!e.labels.length)$('detail').innerText=Object.entries(e.signals).slice(0,8).map(([k])=>k+'\n'+rowText(k,i,6)).join('\n\n')||'연결된 상태 없음';
  requestPhotos(i);render();graph()
 }
-function stop(){if(anim)rememberFrame();cancelAnimationFrame(anim);anim=0;$('play').textContent='▶'}
+function stop(){if(anim)rememberFrame();cancelAnimationFrame(anim);anim=0;queueLatest();$('play').textContent='▶'}
 function play(){
  if(!e||!clockOK||n<2||$('drawer').open)return;if(anim)return stop();if(i===n-1)setFrame(0);
  let start=performance.now(),base=i;$('play').textContent='Ⅱ';

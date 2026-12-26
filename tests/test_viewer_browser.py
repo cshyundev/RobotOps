@@ -155,16 +155,25 @@ def test_real_browser(tmp_path):
                 for s in page.locator("#photos span").all_text_contents()
             )
             page.evaluate("setFrame(5)")
+            # A stalled earlier camera must not block the latest row.
+            sync.expect(page.locator("#photos")).to_have_attribute(
+                "data-frame", "5", timeout=1800
+            )
             pending.pop().continue_()
             sync.expect(page.locator("#photos")).to_have_attribute("data-frame", "5")
             assert all(
                 s.endswith("  5")
                 for s in page.locator("#photos span").all_text_contents()
             )
-            page.route("**/frame?*cam=right&i=7", lambda route: route.abort())
+            page.route("**/frame?*cam=right&i=7", lambda route: route.abort(), times=1)
             page.evaluate("setFrame(7)")
             sync.expect(page.locator("#cameraStatus")).to_have_text("1개 읽기 실패")
             assert page.locator("#photos img[src]").count() == 1
+            page.click("#retryFrame")
+            sync.expect(page.locator("#cameraStatus")).to_have_text("")
+            sync.expect(page.locator("#retryFrame")).to_be_hidden()
+            assert page.locator("#photos img[src]").count() == 2
+            assert page.locator("#idx").input_value() == "7"
             page.select_option("#camera", "rgb")
             sync.expect(page.locator("#photos")).to_have_attribute("data-frame", "7")
             assert page.locator("#photos img").count() == 1
