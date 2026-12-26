@@ -147,6 +147,11 @@ def dispatch():
             p.add_argument("--ids", nargs="+")
             p.add_argument("--resume", action="store_true")
             p.add_argument(
+                "--json",
+                action="store_true",
+                help="Write the final summary alone to stdout and send progress to stderr",
+            )
+            p.add_argument(
                 "--selection-sha256",
                 help="With --resume, require the saved selection digest before scanning",
             )
@@ -400,9 +405,12 @@ def dispatch():
         from .report import audit
 
         try:
-            report = audit(
-                a.out, a.ids, a.deep, a.resume, selection_sha256=a.selection_sha256
-            )
+            from contextlib import redirect_stdout
+
+            with redirect_stdout(sys.stderr if a.json else sys.stdout):
+                report = audit(
+                    a.out, a.ids, a.deep, a.resume, selection_sha256=a.selection_sha256
+                )
         except KeyboardInterrupt:
             print("검사를 중단했습니다.", file=sys.stderr)
             if (Path(a.out) / "selection.json").is_file():
@@ -410,6 +418,8 @@ def dispatch():
                 if a.deep:
                     args.append("--deep")
                 args.append("--resume")
+                if a.json:
+                    args.append("--json")
                 from .records import _digest, read_selection
 
                 token = a.selection_sha256

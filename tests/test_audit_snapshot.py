@@ -155,3 +155,31 @@ def test_keyboard_interrupt_explains_how_to_continue(
         assert "--once" in out.err and "별도" in out.err
     else:
         assert shlex.join([*args, "--resume"]) in out.err
+
+
+@pytest.mark.parametrize("fail", [False, True])
+def test_audit_stdout_summary_only(tmp_path, monkeypatch, capsys, fail):
+    src = tmp_path / "one.npz"
+    np.savez(src, timestamp=[0.0, 0.0 if fail else 1.0, 2.0])
+    monkeypatch.setattr(
+        report,
+        "catalog",
+        lambda: {"trial": data.Source("trial", "Local", "trial", src)},
+    )
+    folder = tmp_path / "folder"
+    args = ["robotctl", "audit", str(folder), "--json"]
+    for flags in ([], ["--resume"]):
+        monkeypatch.setattr(sys, "argv", args + flags)
+        if fail:
+            with pytest.raises(SystemExit) as err:
+                cli.main()
+            assert err.value.code == 2
+        else:
+            cli.main()
+        out = capsys.readouterr()
+        assert json.loads(out.out) == read(folder / "summary.json")
+        assert "1/1 trial" in out.err
+    monkeypatch.setattr(sys, "argv", args)
+    with pytest.raises(SystemExit) as err:
+        cli.main()
+    assert err.value.code == 2 and capsys.readouterr().out == ""
