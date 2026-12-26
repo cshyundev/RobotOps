@@ -111,6 +111,12 @@ def normalized(matrix, *, checked=False):
         if not np.allclose(norms, 1, atol=1e-5, rtol=0):
             raise ValueError("검색 특징 배열에 단위 벡터가 아닌 행이 있습니다.")
         return matrix
+    if matrix.dtype == np.float32:
+        # Keep normal model outputs bit-identical to previously built indexes.
+        with np.errstate(over="ignore", under="ignore"):
+            norm = np.linalg.norm(matrix, axis=1, keepdims=True)
+        if np.isfinite(norm).all() and (norm >= 1.0e-10).all():
+            return matrix / norm
     # Old exports may be unnormalized. Scale before squaring to avoid overflow.
     x = matrix.astype(np.float64)
     peak = np.max(np.abs(x), axis=1, keepdims=True)

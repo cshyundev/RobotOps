@@ -198,3 +198,14 @@ def test_signed_invalid_norm(setup):
     write(folder / "frames.json", dict(**manifest, digest=search._hash(manifest)))
     with pytest.raises(ValueError):
         review.neighbors(catalog, "a", 0)
+
+
+def test_float32_normalization_preserves_existing_search_artifacts():
+    from robotops.search_records import normalized
+
+    values = np.random.default_rng(17).normal(size=(7, 768)).astype(np.float32)
+    expected = values / np.linalg.norm(values, axis=1, keepdims=True)
+    np.testing.assert_array_equal(normalized(values), expected)
+    for scale in [1.0e-30, 1.0e30]:
+        x = normalized(values * np.float32(scale))
+        np.testing.assert_allclose(np.linalg.norm(x, axis=1), 1, rtol=1.0e-6)
