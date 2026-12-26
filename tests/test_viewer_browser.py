@@ -93,6 +93,7 @@ def test_real_browser(tmp_path):
             )
             page.evaluate("setFrame(5)")
             assert page.evaluate("dots[0][0].visible")
+            check_graph_cache(page)
             held = []
             page.route("**/episode?id=b*", lambda route: held.append(route), times=1)
             page.click("#review")
@@ -260,3 +261,34 @@ def check_region(page, tmp_path, sync, base):
     assert not (tmp_path / "state/inference").exists()
     page.keyboard.press("Escape")
     sync.expect(page.locator("#idx")).to_have_value("2")
+
+
+def check_graph_cache(page):
+    # Count line segments instead of relying on a machine-specific timing limit.
+    result = page.evaluate("""() => {
+        const context=CanvasRenderingContext2D.prototype,original=context.lineTo;
+        const chart=document.getElementById("plot"),dim=document.getElementById("dim");
+        const snapshot=()=>chart.toDataURL();
+        const before=snapshot(), savedWidth=chart.style.width;
+        let lines=0;
+        context.lineTo=function(...args){lines++;return original.apply(this,args)};
+        try{
+            setFrame(2);
+            const moved=snapshot()!==before;
+            setFrame(5);
+            const restored=snapshot()===before;
+            const reused=lines===0;
+            lines=0;
+            dim.value='0';dim.dispatchEvent(new Event('change'));
+            const changed=lines>0&&snapshot()!==before;
+            lines=0;
+            chart.style.width='173px';graph();
+            const resized=lines>0&&chart.width===346;
+            chart.style.width=savedWidth;
+            dim.value='2';dim.dispatchEvent(new Event('change'));
+            return {moved,restored,reused,changed,resized,redrawn:snapshot()===before}
+        } finally {
+            context.lineTo=original;
+        }
+    }""")
+    assert all(result.values()), result

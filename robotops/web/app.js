@@ -50,6 +50,7 @@ async function choose(id,at=null,camName=null,reference=null){
  $('title').textContent=e.title;$('crumb').textContent=e.family.toUpperCase()+'  /  '+e.id;
  $('facts').replaceChildren(...[n+' frames',e.clock,e.cameras.length+' cam'].map(v=>el('span',v)));
  $('range').max=$('idx').max=n-1;$('end').textContent='/ '+(n-1);
+ markerLayer=null;
  issues=Array.from(new Set(e.checks.flatMap(x=>x.frames))).filter(k=>k<n).sort((a,b)=>a-b);
  $('jump').disabled=!issues.length;
  opts('camera',[...(e.cameras.length>1?[['*','모든 카메라']]:[]),...e.cameras.map(x=>[x,x])]);
@@ -191,6 +192,7 @@ function rowText(key,row,count){
 }
 let plotMin,plotMax,rangeText,exactColumn;
 function plotData(){
+ plotLayer=null;
  const key=$('channel').value,a=e.signals[key],dim=+$('dim').value,exact=exactRows(key);
  plotMin=Infinity;plotMax=-Infinity;exactColumn=null;
  if(exact){
@@ -211,24 +213,48 @@ function plotData(){
   rangeText='MIN '+numberText(plotMin,4)+'   MAX '+numberText(plotMax,4)
  }
 }
+// Only the playhead moves between samples. Rasterize each full-resolution trace
+// once at the current size and discard it when the channel or axis changes.
+let plotLayer=null,markerLayer=null;
 function canvas(id){
- let c=$(id),w=c.clientWidth,h=c.clientHeight;c.width=w*2;c.height=h*2;let ctx=c.getContext('2d');ctx.scale(2,2);return [ctx,w,h]
+ const c=$(id),w=c.clientWidth,h=c.clientHeight;
+ if(c.width!==w*2||c.height!==h*2){c.width=w*2;c.height=h*2}
+ const ctx=c.getContext('2d');
+ ctx.setTransform(2,0,0,2,0,0);
+ ctx.clearRect(0,0,w,h);
+ return [ctx,w,h]
+}
+function paintLayer(target,layer,paint){
+ const {width,height}=target.canvas;
+ if(!width||!height)return null;
+ if(!layer||layer.width!==width||layer.height!==height){
+  layer=document.createElement('canvas');
+  layer.width=width;layer.height=height;
+  const context=layer.getContext('2d');
+  context.scale(2,2);paint(context)
+ }
+ target.drawImage(layer,0,0,width/2,height/2);
+ return layer
 }
 function graph(){
- const [s,w,h]=canvas('strip'),x=k=>2+(w-4)*k/Math.max(n-1,1);
+ const [s,w]=canvas('strip'),x=k=>2+(w-4)*k/Math.max(n-1,1);
  s.fillStyle='#334049';s.fillRect(2,9,w-4,11);s.fillStyle='#3f967e';s.fillRect(2,9,x(i)-2,11);
- s.fillStyle='#89aaf5';for(const k of labelFrames)if(k>=0)s.fillRect(x(k),4,2,19);
- s.fillStyle='#ffb966';for(let k of issues)s.fillRect(x(k)-1,6,3,17);
+ markerLayer=paintLayer(s,markerLayer,ctx=>{
+  ctx.fillStyle='#89aaf5';for(const k of labelFrames)if(k>=0)ctx.fillRect(x(k),4,2,19);
+  ctx.fillStyle='#ffb966';for(const k of issues)ctx.fillRect(x(k)-1,6,3,17)
+ });
  const [c,W,H]=canvas('plot'),a=plots;
  if(!a.length){$('value').textContent='수치 채널 없음';$('readout').textContent='영상과 구간 정보만 제공';return}
  const lo=plotMin,hi=plotMax;
  if(!Number.isFinite(lo)){$('value').textContent='—';$('readout').textContent='선택한 축에 유효한 값이 없습니다.';return}
  const scale=Number.isFinite(hi-lo)?1:0.5;
  const px=k=>16+(W-32)*k/Math.max(n-1,1),py=v=>H-12-(v*scale-lo*scale)/(hi*scale-lo*scale||1)*(H-26);
- c.strokeStyle='#303c45';for(let k=0;k<=4;k++){c.beginPath();c.moveTo(16,12+k*(H-24)/4);c.lineTo(W-16,12+k*(H-24)/4);c.stroke()}
- c.strokeStyle='#6be2bd';c.lineWidth=1.5;c.beginPath();let on=false;
- a.forEach((v,k)=>{if(v===null){on=false;return}c[on?'lineTo':'moveTo'](px(k),py(v));on=true});c.stroke();
- c.fillStyle='#ffb966';for(let k of issues)if(Number.isFinite(a[k]))c.fillRect(px(k)-1,py(a[k])-2,4,4);
+ plotLayer=paintLayer(c,plotLayer,ctx=>{
+  ctx.strokeStyle='#303c45';for(let k=0;k<=4;k++){ctx.beginPath();ctx.moveTo(16,12+k*(H-24)/4);ctx.lineTo(W-16,12+k*(H-24)/4);ctx.stroke()}
+  ctx.strokeStyle='#6be2bd';ctx.lineWidth=1.5;ctx.beginPath();let on=false;
+  a.forEach((v,k)=>{if(v===null){on=false;return}ctx[on?'lineTo':'moveTo'](px(k),py(v));on=true});ctx.stroke();
+  ctx.fillStyle='#ffb966';for(const k of issues)if(Number.isFinite(a[k]))ctx.fillRect(px(k)-1,py(a[k])-2,4,4)
+ });
  c.fillStyle='#e1f5ef';c.fillRect(px(i),6,1,H-12);if(Number.isFinite(a[i])){c.beginPath();c.arc(px(i),py(a[i]),4,0,Math.PI*2);c.fill()}
  $('value').textContent=exactColumn?exactColumn[i]:numberText(a[i],5);
  $('readout').textContent=rangeText+'    ·    '+rowText($('channel').value,i,8)
