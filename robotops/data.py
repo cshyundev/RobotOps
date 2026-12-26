@@ -222,17 +222,23 @@ def _annotations(e, side):
         e.arrays[key] = arr
 
 
+def _numeric_channel(key, array):
+    if key == "timestamp" and (not array.ndim or array.dtype.kind not in "iuf"):
+        raise ValueError("Expected a numeric timestamp vector")
+    if key == "frame_index" and (not array.ndim or array.dtype.kind not in "biuf"):
+        raise ValueError("Expected a numeric frame_index vector")
+    return array.ndim and array.dtype.kind in "biuf"
+
+
 def _add_numeric(arrays, key, value):
-    if key == "timestamp":
-        _timestamp(value)
-    if value.ndim and value.dtype.kind in "biuf":
+    if _numeric_channel(key, value):
+        if key == "timestamp":
+            _timestamp(value)
         arrays[key] = value
 
 
 def _stored_numeric(arrays, key, dataset):
-    if key == "timestamp" and (not dataset.ndim or dataset.dtype.kind not in "iuf"):
-        raise ValueError("Expected a numeric timestamp vector")
-    if dataset.ndim and dataset.dtype.kind in "biuf":
+    if _numeric_channel(key, dataset):
         _add_numeric(arrays, key, dataset[:])
 
 
@@ -816,7 +822,7 @@ def load(src):
     else:
         raise ValueError(ext)
     for k, v in list(a.items()):
-        if v.ndim == 4 and v.shape[-1] == 3:
+        if k != "frame_index" and v.ndim == 4 and v.shape[-1] == 3:
             c[k] = a.pop(k)
     if p.with_suffix(".mp4").exists():
         name = "video"

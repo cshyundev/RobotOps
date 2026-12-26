@@ -11,10 +11,10 @@ from robotops import load_dataset, validate
 
 
 @pytest.fixture(params=["npz", "h5", "zarr", "parquet"])
-def timestamp_log(tmp_path, request):
-    def save(t):
+def numeric_log(tmp_path, request):
+    def save(**fields):
         path = tmp_path / ("example." + request.param)
-        fields = dict(timestamp=t, grip=np.arange(3))
+        fields.setdefault("grip", np.arange(3))
         if request.param == "npz":
             np.savez(path, **fields)
         elif request.param == "h5":
@@ -30,6 +30,29 @@ def timestamp_log(tmp_path, request):
         return load_dataset(path)[0]
 
     return save
+
+
+@pytest.fixture
+def timestamp_log(numeric_log):
+    return lambda t: numeric_log(timestamp=t)
+
+
+def test_nonnumeric_frame_index_is_not_silently_ignored(numeric_log):
+    with pytest.raises(ValueError, match="frame_index"):
+        numeric_log(frame_index=np.asarray([b"0", b"1", b"2"]))
+
+
+def test_image_shaped_frame_index_is_not_a_camera(numeric_log):
+    ep = numeric_log(frame_index=np.zeros((3, 2, 2, 3), dtype=np.uint8))
+    assert "frame_index" not in ep.cameras
+    assert any(
+        r["key"] == "frame_index" and r["status"] == "FAIL" for r in validate(ep)
+    )
+
+
+def test_frame_index_column_keeps_frame_numbers(numeric_log):
+    ep = numeric_log(frame_index=np.asarray([[100], [101], [103]]))
+    assert next(r for r in validate(ep) if r["key"] == "frame_index")["frames"] == [2]
 
 
 def test_column_timestamp_is_not_lost(timestamp_log):
