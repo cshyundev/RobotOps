@@ -241,9 +241,22 @@ def dispatch():
         if any(x["status"] == "FAIL" for x in r):
             sys.exit(2)
     elif c in ("view", "demo"):
+        import signal
+        import threading
+
         from .viewer import serve
 
-        serve(a.port, not a.no_open, demo=c == "demo")
+        if threading.current_thread() is not threading.main_thread():
+            return serve(a.port, not a.no_open, demo=c == "demo")
+        # Allow the viewer's finally block and process resource cleanup to run
+        # when a launcher stops the local server.
+        previous = signal.signal(signal.SIGTERM, signal.default_int_handler)
+        try:
+            serve(a.port, not a.no_open, demo=c == "demo")
+        except KeyboardInterrupt:
+            return
+        finally:
+            signal.signal(signal.SIGTERM, previous)
     elif c == "report":
         from .audit_view import export
 

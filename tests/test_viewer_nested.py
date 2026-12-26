@@ -98,6 +98,7 @@ def test_in_place_camera_edits_reject_previous_revision(tmp_path):
     finally:
         proc.terminate()
         proc.wait(timeout=8)
+    assert proc.returncode == 0
 
 
 def test_change_inside_load_rejects_snapshot(tmp_path, monkeypatch):
