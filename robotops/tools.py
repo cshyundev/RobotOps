@@ -6,7 +6,7 @@ from pydantic import StrictInt
 from .checks import validate
 from .data import catalog, load
 from .hub import MODELS
-from .jobs import list_jobs, status, submit
+from .jobs import list_jobs, select_jobs, status, submit
 from .planning import missing_model_packages
 from .review import issues, neighbors
 
@@ -79,20 +79,7 @@ def jobs_status(
         if state is not None or offset:
             raise ValueError("Use job_id by itself")
         return [status(job_id)]
-    if state is not None and state not in {
-        "queued",
-        "running",
-        "completed",
-        "failed",
-        "cancelled",
-        "interrupted",
-        "unreadable",
-    }:
-        raise ValueError("Unknown job state")
-    rows = list_jobs()
-    if state is not None:
-        rows = [row for row in rows if row["status"] == state]
-    return rows[offset : offset + 10]
+    return select_jobs(list_jobs(), state=state, offset=offset, limit=10)
 
 
 @m.tool()

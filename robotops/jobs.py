@@ -11,6 +11,7 @@ import sys
 import tempfile
 import time
 import uuid
+from collections import Counter
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -22,6 +23,7 @@ from .planning import config, missing_model_packages, plan, requires_models
 from .util import STATE, read, sha, write
 
 ROOT = STATE / "jobs"
+JOB_STATES = ("queued", "running", "failed", "completed", "cancelled", "interrupted")
 
 
 def now():
@@ -46,6 +48,71 @@ def list_jobs():
     return sorted(result, key=lambda item: item.get("created", ""), reverse=True)
 
 
+def select_jobs(rows, *, state=None, offset=0, limit=None):
+    if (
+        type(offset) is not int
+        or offset < 0
+        or (limit is not None and (type(limit) is not int or limit < 1))
+    ):
+        raise ValueError("Use a non-negative offset and positive limit")
+    if state is not None:
+        if state not in (*JOB_STATES, "unreadable"):
+            raise ValueError("Unknown job state")
+        rows = [row for row in rows if row["status"] == state]
+    return rows[offset : None if limit is None else offset + limit]
+
+
+def queue_summary():
+    rows = list_jobs()
+    missing = missing_model_packages()
+    waiting = [
+        row["id"]
+        for row in reversed(rows)
+        if missing and row["status"] == "queued" and _needs_runtime(row)
+    ]
+    return dict(
+        total=len(rows),
+        states=dict(Counter(row["status"] for row in rows)),
+        missing_model_packages=missing,
+        waiting_for_models=waiting,
+    )
+
+
+def log_tail(id, *, lines=None):
+    """Read a bounded suffix of a possibly still growing or non-UTF-8 log."""
+    if lines is not None and (type(lines) is not int or not 1 <= lines <= 10000):
+        raise ValueError("Use --lines 1..10000")
+    path = job(id) / "run.log"
+    if path.is_symlink() or (path.exists() and not path.is_file()):
+        raise ValueError(f"Expected a regular run.log for {id}")
+    if not path.exists():
+        item = status(id)
+        msg = f"{id} · {item['status']} · 기록된 로그가 없습니다."
+        if item.get("error"):
+            msg += f" {item['error']}"
+        return msg, False
+    # Four bytes per Unicode character plus space for a split code point.
+    budget = 65536 if lines is None else 1024 * 1024
+    with path.open("rb") as f:
+        size = f.seek(0, os.SEEK_END)
+        start = max(0, size - budget)
+        f.seek(start)
+        raw = f.read(min(size, budget))
+    if start:
+        for _ in range(3):
+            if not raw or raw[0] & 0xC0 != 0x80:
+                break
+            raw = raw[1:]
+    text = (
+        raw.decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
+    )
+    if lines is None:
+        return text[-16000:], False
+    tail = text.removesuffix("\n").rsplit("\n", lines)
+    clipped = bool(start and len(tail) <= lines)
+    return "\n".join(tail[-lines:]) + ("\n" if text.endswith("\n") else ""), clipped
+
+
 def status(id):
     return _read_state(job(id), id)
 
@@ -66,8 +133,7 @@ def _read_state(folder, expected=None):
         or type(item.get("total")) is not int
         or not 0 <= item["step"] <= item["total"]
         or not isinstance(item.get("status"), str)
-        or item.get("status")
-        not in {"queued", "running", "failed", "completed", "cancelled", "interrupted"}
+        or item.get("status") not in JOB_STATES
     ):
         raise ValueError(f"Invalid job state in {folder.name}")
     return item

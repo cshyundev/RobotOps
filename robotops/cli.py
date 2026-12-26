@@ -164,6 +164,22 @@ def dispatch():
             p.add_argument("--ids", nargs="+")
             p.add_argument("--allow-partial", action="store_true")
             p.add_argument("--force", action="store_true")
+        if name == "status":
+            p.add_argument("id", nargs="?", help="Read this job only")
+            p.add_argument(
+                "--summary",
+                action="store_true",
+                help="Count states and identify jobs waiting for model packages in this environment",
+            )
+            p.add_argument("--state", choices=(*jobs.JOB_STATES, "unreadable"))
+            p.add_argument("--offset", type=int)
+            p.add_argument("--limit", type=int)
+        if name == "logs":
+            p.add_argument(
+                "--lines",
+                type=int,
+                help="Last 1..10000 lines within the final 1 MiB. Default is the last 16000 characters.",
+            )
         if name == "catalog":
             p.add_argument("--family")
         if name == "demo":
@@ -424,9 +440,26 @@ def dispatch():
     elif c == "_step":
         jobs.step(a.id, int(a.index))
     elif c == "status":
-        show(jobs.list_jobs())
+        if a.summary or a.id is not None:
+            if (a.summary and a.id is not None) or any(
+                x is not None for x in (a.state, a.offset, a.limit)
+            ):
+                parser.error("Use status ID or status --summary without other filters")
+            show(jobs.queue_summary() if a.summary else jobs.status(a.id))
+        else:
+            show(
+                jobs.select_jobs(
+                    jobs.list_jobs(), state=a.state, offset=a.offset or 0, limit=a.limit
+                )
+            )
     elif c == "logs":
-        print((jobs.job(a.id) / "run.log").read_text()[-16000:])
+        text, clipped = jobs.log_tail(a.id, lines=a.lines)
+        if clipped:
+            print(
+                "요청한 줄이 마지막 1 MiB를 넘어 로그 앞부분을 생략했습니다.",
+                file=sys.stderr,
+            )
+        print(text, end="" if text.endswith("\n") else "\n")
     elif c == "preview":
         print(jobs.export_preview(a.id, a.step, a.out))
     elif c == "results":
