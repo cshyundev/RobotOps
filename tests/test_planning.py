@@ -141,3 +141,53 @@ def test_refuse_bad_foreground_disks(bad):
                 ]
             )
         )
+
+
+def test_storage_planning(source):
+    _, info = plan(
+        dict(
+            steps=[
+                dict(
+                    task="infer",
+                    id="demo",
+                    frames=[0, 1, 2],
+                    models=["track", "flow", "segment", "embedding"],
+                    box=[0, 0, 4, 4],
+                )
+            ]
+        )
+    )
+    s = info[0]["storage"]
+    assert s["sampled_size_wh"] == [8, 8] and s["rgb_bytes"] == 576
+    assert s["dense_output_bytes"] == {"flow": 1024, "segment": 192}
+    assert s["temporary_rgb_bytes"] == 0
+    assert s["track_max_bytes"] == 128 * 12 * 3
+    assert s["unestimated_models"] == ["embedding"]
+
+
+def test_storage_pressure_is_advisory(monkeypatch):
+    from types import SimpleNamespace
+
+    from robotops import planning
+
+    monkeypatch.setattr(
+        planning.shutil, "disk_usage", lambda p: SimpleNamespace(free=500000000)
+    )
+    s = planning._storage(1920, 1200, 64, ["flow", "track"])
+    assert s["warning"] and s["temporary_rgb_bytes"] == 442368000
+    assert s["dense_output_bytes"]["flow"] == 1161216000
+    assert s["cold_storage_estimate_bytes"] == 442368000 + 2 * (
+        1161216000 + 64 * 128 * 12
+    )
+    assert not planning._storage(32, 32, 2, ["flow"])["warning"]
+
+
+def test_unreadable_first_frame(source, monkeypatch):
+    def fail(*args):
+        raise OSError("missing image")
+
+    monkeypatch.setattr(data.Episode, "frame", fail)
+    with pytest.raises(ValueError, match="cannot read rgb frame 1"):
+        plan(
+            dict(steps=[dict(task="infer", id="demo", frames=[1, 2], models=["flow"])])
+        )

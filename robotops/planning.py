@@ -3,9 +3,12 @@
 import copy
 import math
 import re
+import shutil
 from pathlib import Path
 
+from .frames import RGB_MEMORY_LIMIT
 from .hub import CLASSIC, MODELS, validate_disks
+from .util import STATE
 
 
 def _strings(items):
@@ -143,6 +146,41 @@ def config(spec):
     return spec
 
 
+def _storage(width, height, count, models):
+    """Estimate dense CPU payloads, excluding NPY headers and model-specific shapes."""
+    pixels = width * height
+    rgb = pixels * count * 3
+    sizes = {}
+    if "flow" in models:
+        sizes["flow"] = pixels * max(0, count - 1) * 2 * 4
+    if "segment" in models:
+        sizes["segment"] = pixels * count
+    # At most 128 Shi–Tomasi corners, each stored as float32 x,y,visibility.
+    track = 128 * 3 * 4 * count if "track" in models else 0
+    spill = rgb if rgb > RGB_MEMORY_LIMIT else 0
+    path = STATE
+    while not path.exists() and path != path.parent:
+        path = path.parent
+    try:
+        free = shutil.disk_usage(path).free
+    except OSError:
+        free = None
+    cold = spill + 2 * (sum(sizes.values()) + track)
+    return dict(
+        sampled_size_wh=[width, height],
+        rgb_bytes=rgb,
+        temporary_rgb_bytes=spill,
+        dense_output_bytes=sizes,
+        track_max_bytes=track,
+        cold_storage_estimate_bytes=cold,
+        unestimated_models=[k for k in models if k in MODELS],
+        state_free_bytes=free,
+        warning="Estimated CPU outputs, cache and temporary RGB exceed free disk space"
+        if free is not None and cold > free
+        else None,
+    )
+
+
 def plan(spec, *, verify_assets=False):
     from .data import catalog, load
     from .hub import snapshot
@@ -176,9 +214,15 @@ def plan(spec, *, verify_assets=False):
                     )
                 if max(idx) >= len(ep):
                     raise ValueError(f"steps[{i}]: frame outside 0..{len(ep) - 1}")
+                try:
+                    width, height = ep.frame(idx[0], cam).size
+                except (OSError, IndexError, KeyError, ValueError) as ex:
+                    raise ValueError(
+                        f"steps[{i}]: cannot read {cam} frame {idx[0]}: {ex}"
+                    ) from ex
+                row["storage"] = _storage(width, height, len(idx), step["models"])
                 if "box" in step:
                     x, y, w, h = step["box"]
-                    width, height = ep.frame(idx[0], cam).size
                     if x + w > width or y + h > height or (w, h) == (width, height):
                         raise ValueError(
                             f"steps[{i}]: box must fit inside {width}x{height} and leave some background"
