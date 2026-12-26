@@ -1,10 +1,12 @@
 """Read-only projections of locally generated reports for the episode inspector."""
 
 import os
+from collections import Counter
 from pathlib import Path
 
 import numpy as np
 
+from .report import _digest
 from .util import STATE, read
 
 
@@ -22,18 +24,54 @@ def _report(folder, available):
         return None
     summary = read(header)
     result = {k: summary[k] for k in ("completed", "total", "rows", "deep", "checks")}
+    if (
+        type(result["deep"]) is not bool
+        or result["deep"] != (folder.name == "Deep")
+        or any(
+            type(result[k]) is not int or result[k] < 0
+            for k in ("completed", "total", "rows")
+        )
+        or result["completed"] > result["total"]
+        or not isinstance(result["checks"], dict)
+        or any(
+            k not in ("WARN", "FAIL", "PASS", "SKIP") or type(v) is not int or v < 0
+            for k, v in result["checks"].items()
+        )
+    ):
+        raise ValueError("Invalid audit summary")
     result["presentation_episodes"] = summary.get("presentation_episodes")
     result["updated"] = header.stat().st_mtime
     result["issues"] = []
     result["unreadable"] = 0
+    counts = Counter()
+    seen = set()
+    row_count = 0
+    result["without_digest"] = 0
     for file in sorted((folder / "episodes").glob("*.json")):
         try:
             item = read(file)
             key = item["id"]
+            if (
+                not isinstance(key, str)
+                or not key
+                or key in seen
+                or not isinstance(item["checks"], list)
+                or not item["checks"]
+            ):
+                raise ValueError("Invalid audit episode")
+            if "result_sha256" in item and item["result_sha256"] != _digest(item):
+                raise ValueError("Audit result digest mismatch")
+            pending = []
             for c in item["checks"]:
+                if c["status"] not in ("WARN", "FAIL", "PASS", "SKIP"):
+                    raise ValueError("Invalid check status")
                 if c["status"] not in ("WARN", "FAIL"):
                     continue
-                result["issues"].append(
+                if not isinstance(c.get("frames", []), list) or any(
+                    type(i) is not int or i < 0 for i in c.get("frames", [])
+                ):
+                    raise ValueError("Invalid frame number")
+                pending.append(
                     dict(
                         id=key,
                         available=key in available,
@@ -45,8 +83,19 @@ def _report(folder, available):
                         frames=c.get("frames", [])[:12],
                     )
                 )
-        except (OSError, ValueError, KeyError, TypeError):
+            row_count += item.get("n", 0)
+            result["without_digest"] += int("result_sha256" not in item)
+            result["issues"].extend(pending)
+            counts.update(c["status"] for c in item["checks"])
+            seen.add(key)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
             result["unreadable"] += 1
+    result["consistent"] = (
+        not result["unreadable"]
+        and len(seen) == result["completed"]
+        and row_count == result["rows"]
+        and counts == Counter(result["checks"])
+    )
     result["issues"].sort(
         key=lambda x: (x["status"] != "FAIL", x["key"] == "annotation.bounds", x["id"])
     )
@@ -62,26 +111,45 @@ def overview(rows):
                 result["reports"][folder] = report
         except (OSError, ValueError, KeyError, TypeError) as err:
             result["errors"].append(f"{folder} · {err}")
+    recent = []
     for file in (STATE / "jobs").glob("*/state.json"):
         try:
             item = read(file)
-            summary = {
-                key: item.get(key)
-                for key in (
-                    "id",
-                    "created",
-                    "title",
-                    "status",
-                    "step",
-                    "total",
-                    "rss_mb",
-                    "error",
-                )
-            }
-            summary["outputs"] = []
-            for pred in sorted(file.parent.glob("step-*/predictions.json")):
+            if item["id"] != file.parent.name or not isinstance(item["created"], str):
+                raise ValueError("Invalid job record")
+            recent.append((file.parent, item))
+        except (OSError, ValueError, KeyError, TypeError):
+            result["errors"].append("작업 기록 읽기 실패 · " + file.parent.name)
+    for folder, item in sorted(
+        recent, key=lambda pair: pair[1]["created"], reverse=True
+    )[:30]:
+        summary = {
+            key: item.get(key)
+            for key in (
+                "id",
+                "created",
+                "title",
+                "status",
+                "step",
+                "total",
+                "rss_mb",
+                "error",
+            )
+        }
+        summary["outputs"] = []
+        for pred in sorted(folder.glob("step-*/predictions.json")):
+            try:
+                outputs = []
                 for p in read(pred):
-                    summary["outputs"].append(
+                    if (
+                        not isinstance(p, dict)
+                        or not isinstance(p.get("episode"), str)
+                        or not isinstance(p.get("frames"), list)
+                        or not p["frames"]
+                        or any(type(k) is not int or k < 0 for k in p["frames"])
+                    ):
+                        raise ValueError("Invalid prediction inputs")
+                    outputs.append(
                         {
                             k: p.get(k)
                             for k in (
@@ -95,12 +163,12 @@ def overview(rows):
                             )
                         }
                     )
-            result["jobs"].append(summary)
-        except (OSError, ValueError, KeyError, TypeError, AttributeError):
-            result["errors"].append("작업 기록 읽기 실패 · " + file.parent.name)
-    result["jobs"] = sorted(
-        result["jobs"], key=lambda x: x.get("created") or "", reverse=True
-    )[:30]
+                summary["outputs"].extend(outputs)
+            except (OSError, ValueError, KeyError, TypeError):
+                result["errors"].append(
+                    "추론 기록 읽기 실패 · " + folder.name + " / " + pred.parent.name
+                )
+        result["jobs"].append(summary)
     return result
 
 

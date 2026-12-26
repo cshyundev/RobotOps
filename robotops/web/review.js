@@ -23,7 +23,10 @@ function renderReview(obj){
   area.append(stats,el('p','저장된 결과 · '+new Date(item.updated*1000).toLocaleString('ko-KR')+'　 각 항목에서 처음 12개 프레임까지 이동할 수 있습니다.'));
   area.append(el('p',item.presentation_episodes==null?'이전 검사 기록입니다. 영상 표시 시각 검사가 추가되기 전 결과일 수 있습니다.':'영상 표시 시각으로 검사한 시연 '+item.presentation_episodes+'편'));
   if(item.unreadable)area.append(el('p','읽기 실패 '+item.unreadable+'편','FAIL'));
-  if(!item.issues.length)area.append(el('p','현재 기록에 실패나 경고가 없습니다.'));
+  if(item.consistent===false)area.append(el('p','세부 결과와 요약이 일치하지 않습니다. 검사 진행 상태와 결과 파일을 확인하세요.','FAIL'));
+  if(item.completed<item.total)area.append(el('p','아직 완료되지 않은 검사입니다.','WARN'));
+  if(item.without_digest)area.append(el('p','저장된 결과 해시가 없는 시연 '+item.without_digest+'편','WARN'));
+  if(!item.issues.length&&item.consistent!==false&&item.completed===item.total)area.append(el('p','현재 기록에 실패나 경고가 없습니다.'));
   for(const r of item.issues){
    const row=el('div',undefined,'result'),detail=el('div'),buttons=el('div',undefined,'chips');
    detail.append(el('em',r.status,r.status),el('strong',' '+r.title),el('p',r.key+' · '+r.note),el('small',r.id));
