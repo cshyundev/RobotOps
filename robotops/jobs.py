@@ -136,28 +136,34 @@ def wake():
         )
 
 
-def _verify(folder, state, *, inputs=False, packaged=False):
+def _verify(folder, state, *, inputs=False, sources=False, packaged=False):
     if state["status"] != "completed":
         raise ValueError("Verification requires a completed job")
     spec, files = evidence.check(folder, state, detached=packaged)
     if packaged:
         evidence.check_package(folder, state, files)
     summary = dict(id=state["id"], verified=True, steps=state["step"], files=len(files))
+    if inputs or sources:
+        plan = evidence.checked_plan(folder, state)
+    if sources:
+        from .inputs import verify_audits
+
+        summary["sources"] = verify_audits(folder, spec, plan)
+        summary["artifacts_verified"] = True
+        summary["verified"] = not summary["sources"]["differences"]
     if inputs:
         from .inputs import verify_current
 
-        summary["input_frames"] = verify_current(
-            spec, evidence.checked_plan(folder, state)
-        )
+        summary["input_frames"] = verify_current(spec, plan)
     return summary, files
 
 
-def verify(id, *, inputs=False):
+def verify(id, *, inputs=False, sources=False):
     with _transition(id) as state:
-        return _verify(job(id), state, inputs=inputs)[0]
+        return _verify(job(id), state, inputs=inputs, sources=sources)[0]
 
 
-def verify_folder(path, *, inputs=False):
+def verify_folder(path, *, inputs=False, sources=False):
     """Read a delivered job or a raw ID directory without locking or importing it."""
     folder = Path(path).expanduser()
     if folder.is_symlink() or not folder.is_dir():
@@ -165,7 +171,9 @@ def verify_folder(path, *, inputs=False):
     marker = folder / "robotops-job.json"
     packaged = marker.exists() or marker.is_symlink()
     state = _read_state(folder, None if packaged else folder.name)
-    summary, _ = _verify(folder, state, inputs=inputs, packaged=packaged)
+    summary, _ = _verify(
+        folder, state, inputs=inputs, sources=sources, packaged=packaged
+    )
     return summary
 
 

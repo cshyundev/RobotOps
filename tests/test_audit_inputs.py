@@ -140,11 +140,11 @@ def test_unverified_legacy_and_failed_readers(catalog, tmp_path, monkeypatch, ca
     ]
 
 
-def test_source_flag_only_for_audits(monkeypatch, capsys):
+def test_source_flag_rejects_invalid_job_id(monkeypatch, capsys):
     monkeypatch.setattr(sys, "argv", ["robotctl", "verify", "--sources", "1234"])
     with pytest.raises(SystemExit) as err:
         cli.main()
-    assert err.value.code == 2 and "--sources" in capsys.readouterr().err
+    assert err.value.code == 2 and "Invalid job id" in capsys.readouterr().err
 
 
 def test_separate_validation_rules_from_source_files(
@@ -247,3 +247,30 @@ def test_sidecar_and_directory_changes_are_tracked(tmp_path, monkeypatch, kind):
     os.utime(other, ns=(st.st_atime_ns, st.st_mtime_ns))
     other.replace(file)
     assert input_fingerprint(src) != first
+
+
+def test_job_audit_legacy_baseline_and_malformed_selections(
+    catalog, tmp_path, monkeypatch
+):
+    from robotops.inputs import verify_audits
+
+    monkeypatch.setattr(data, "catalog", lambda: catalog)
+
+    folder = tmp_path / "step-00"
+    report.audit(folder, ids=["A"])
+    spec = {"steps": [dict(task="audit", ids=["A"])]}
+    for plan in (None, [{}]):
+        result = verify_audits(tmp_path, spec, plan)
+        assert result["matched"] == 1 and not result["differences"]
+        assert not result["steps"][0]["submission_checked"]
+    for bad in (None, False, [], {}, {"A": "x"}, {"B": "0" * 64}, {"A": None}):
+        with pytest.raises(ValueError, match="fingerprints"):
+            verify_audits(tmp_path, spec, [dict(audit_sources=bad)])
+    for step in (
+        dict(ids=["B"]),
+        dict(ids=["A", "A"]),
+        dict(ids=[None]),
+        dict(deep=True),
+    ):
+        with pytest.raises(ValueError, match="selection"):
+            verify_audits(tmp_path, {"steps": [dict(task="audit", **step)]}, None)

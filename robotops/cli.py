@@ -151,7 +151,7 @@ def dispatch():
             p.add_argument(
                 "--sources",
                 action="store_true",
-                help="Compare saved search or audit fingerprints with current sources",
+                help="Compare saved search, audit or job audit fingerprints with current sources",
             )
             p.add_argument(
                 "--inputs",
@@ -357,13 +357,14 @@ def dispatch():
         if a.sources and info["sources"]["differences"]:
             sys.exit(2)
     elif c == "verify":
-        if a.sources:
-            parser.error("--sources requires --audit or --search")
-        show(
-            jobs.verify_folder(a.folder, inputs=a.inputs)
+        result = (
+            jobs.verify_folder(a.folder, inputs=a.inputs, sources=a.sources)
             if a.folder is not None
-            else jobs.verify(a.id, inputs=a.inputs)
+            else jobs.verify(a.id, inputs=a.inputs, sources=a.sources)
         )
+        show(result)
+        if not result["verified"]:
+            sys.exit(2)
     elif c == "export-job":
         show(jobs.export_job(a.id, a.out))
     elif c == "retry":

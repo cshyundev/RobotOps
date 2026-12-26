@@ -200,3 +200,12 @@ def test_inspect_job_is_searchable_in_delivery(tmp_path, monkeypatch):
     (out / "source/web/research.html").write_text("changed")
     with pytest.raises(ValueError, match="Source snapshot"):
         jobs.verify_folder(out)
+
+
+def test_verify_sources_requires_an_audit_step(completed, monkeypatch, capsys):
+    from robotops import cli
+
+    monkeypatch.setattr(sys, "argv", ["robotctl", "verify", completed, "--sources"])
+    with pytest.raises(SystemExit) as err:
+        cli.main()
+    assert err.value.code == 2 and "--sources" in capsys.readouterr().err

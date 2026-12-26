@@ -168,3 +168,88 @@ def test_completed_inference_preview_after_later_failure(clip, tmp_path):
     jobs.export_preview(job, 0, tmp_path / "ok.html")
     with pytest.raises(ValueError, match="completed inference"):
         jobs.export_preview(job, 1, tmp_path / "not-ok.html")
+
+
+def test_job_sources_cover_each_audit_and_expose_nonvisual_changes(
+    clip, tmp_path, monkeypatch, capsys
+):
+    import json
+    import sys
+
+    from robotops import cli
+
+    file, spec = clip
+    spec["steps"].insert(0, dict(task="audit", ids=["clip"]))
+    spec["steps"].append(dict(task="audit", ids=["clip"], deep=True))
+    ident = jobs.submit(spec)
+    jobs.worker()
+    assert jobs.status(ident)["status"] == "completed"
+    target = tmp_path / "portable"
+    jobs.export_job(ident, target)
+    assert (
+        "robotctl verify --folder . --sources --inputs"
+        in (target / "index.html").read_text()
+    )
+
+    def verify(*args, changed=False):
+        monkeypatch.setattr(
+            sys, "argv", ["robotctl", "verify", *map(str, args), "--sources"]
+        )
+        capsys.readouterr()
+        if changed:
+            with pytest.raises(SystemExit) as e:
+                cli.main()
+            assert e.value.code == 2
+        else:
+            cli.main()
+        result = json.loads(capsys.readouterr().out)
+        assert result["verified"] is not changed
+        assert result["artifacts_verified"] is True
+        return result
+
+    summary = verify(ident, "--inputs")
+    assert summary["input_frames"] == 2
+    assert summary["sources"] == dict(
+        matched=2,
+        differences=[],
+        steps=[
+            dict(step=0, episodes=1, deep=False, submission_checked=True),
+            dict(step=2, episodes=1, deep=True, submission_checked=True),
+        ],
+    )
+    assert verify("--folder", target)["sources"] == summary["sources"]
+    change(file, 1)  # infer selects only rows 0 and 3
+    assert jobs.verify(ident, inputs=True)["input_frames"] == 2
+    for args in ((ident,), ("--folder", target)):
+        updated = verify(*args, changed=True)
+        assert updated["sources"]["matched"] == 0
+        assert updated["sources"]["differences"] == [
+            dict(step=k, id="clip", reason="changed_source") for k in (0, 2)
+        ]
+    file.unlink()
+    assert all(
+        x["reason"] == "unavailable"
+        for x in verify("--folder", target, changed=True)["sources"]["differences"]
+    )
+    assert jobs.verify_folder(target)["verified"]
+
+
+def test_queued_audit_reports_input_replacement_without_changing_execution(clip):
+    file, _ = clip
+    job = jobs.submit({"steps": [dict(task="audit", ids=["clip"])]})
+    change(file, 1)
+    jobs.worker()
+    assert jobs.verify(job)["verified"]
+    state = jobs.verify(job, sources=True)
+    assert not state["verified"]
+    assert state["sources"]["differences"] == [
+        dict(step=0, id="clip", reason="changed_since_submission")
+    ]
+    change(file, 2)
+    drift = jobs.verify(job, sources=True)["sources"]["differences"]
+    assert drift == [
+        dict(step=0, id="clip", reason="changed_source", changed_since_submission=True)
+    ]
+    fresh = jobs.retry(job)
+    jobs.worker()
+    assert jobs.verify(fresh, sources=True)["verified"]

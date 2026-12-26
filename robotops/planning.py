@@ -214,7 +214,12 @@ def plan(spec, *, verify_assets=False):
                 raise ValueError("No registered episodes to audit")
             row.update(episodes=len(ids), examples=ids[:5])
             if task == "audit":
+                from .audit_inputs import input_fingerprint
+
                 step["ids"] = ids
+                # Audits still examine the files present at execution. Keep a
+                # submission baseline so later verification can expose drift.
+                row["audit_sources"] = {k: input_fingerprint(sources[k]) for k in ids}
                 row["deep"] = step.get("deep", False)
             else:
                 ep = load(sources[step["id"]])

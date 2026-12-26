@@ -1,4 +1,4 @@
-"""Pin only the camera samples and clock values that an inference step selects."""
+"""Compare submitted inference selections and audit fingerprints to local sources."""
 
 import hashlib
 from contextlib import closing
@@ -88,3 +88,73 @@ def verify_current(spec, plan):
     if not count:
         raise ValueError("No inference inputs in this job")
     return count
+
+
+def verify_audits(folder, spec, plan):
+    """Verify every audit against the catalog and, when recorded, submission."""
+    import re
+
+    from .audit_inputs import compare_sources
+    from .data import catalog
+    from .records import load_complete
+
+    audits = [(i, row) for i, row in enumerate(spec["steps"]) if row["task"] == "audit"]
+    if not audits:
+        raise ValueError("--sources requires an audit step in this job")
+    sources = catalog()
+    details = []
+    differences = []
+    matched = 0
+    for index, step in audits:
+        saved = folder / f"step-{index:02}"
+        info, records, _ = load_complete(saved, with_fingerprints=True)
+        ids = step.get("ids")
+        if (
+            info["deep"] is not step.get("deep", False)
+            or ids is not None
+            and (
+                not isinstance(ids, list)
+                or not all(isinstance(k, str) for k in ids)
+                or len(ids) != len(records)
+                or set(ids) != records.keys()
+            )
+        ):
+            raise ValueError(f"Audit selection does not match job step {index}")
+        submitted = plan is not None and "audit_sources" in plan[index]
+        baseline = plan[index]["audit_sources"] if submitted else None
+        if submitted and (
+            not isinstance(baseline, dict)
+            or baseline.keys() != records.keys()
+            or not all(
+                isinstance(v, str) and re.fullmatch(r"[a-f0-9]{64}", v)
+                for v in baseline.values()
+            )
+        ):
+            raise ValueError(f"Invalid audit source fingerprints in step {index}")
+        result = compare_sources(records, sources, info["deep"])
+        by_id = {entry["id"]: entry["reason"] for entry in result["differences"]}
+        for name, record in sorted(records.items()):
+            reason = by_id.get(name)
+            changed = (
+                submitted
+                and record.get("input_fingerprint") is not None
+                and baseline[name] != record["input_fingerprint"]
+            )
+            if reason or changed:
+                delta = dict(
+                    step=index, id=name, reason=reason or "changed_since_submission"
+                )
+                if reason and changed:
+                    delta["changed_since_submission"] = True
+                differences.append(delta)
+            else:
+                matched += 1
+        details.append(
+            dict(
+                step=index,
+                episodes=len(records),
+                deep=info["deep"],
+                submission_checked=submitted,
+            )
+        )
+    return dict(matched=matched, differences=differences, steps=details)

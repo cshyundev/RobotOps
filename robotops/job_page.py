@@ -70,9 +70,20 @@ def render(folder, state):
         )
         html.append(f"""<article><span>{j:02}</span><div><h2>{escape(heading)}</h2>
 <p>{escape(note)}</p><nav>{nav}<a href="evidence/{name}.json">파일 목록과 해시</a></nav></div></article>""")
-    html.append("""<footer><strong>복사본 검증</strong>
+    tasks = {step["task"] for step in spec["steps"]}
+    options = []
+    if "audit" in tasks:
+        options.append("--sources")
+    if "infer" in tasks and state.get("plan_sha256"):
+        options.append("--inputs")
+    local = ""
+    if options:
+        local = f"""<p>원본이 등록된 컴퓨터에서 현재 입력과 대조할 때는 아래 명령을 사용합니다. 검사 단계는 파일 정보와 검사 코드, 추론 단계는 선택한 영상과 시각을 확인합니다.</p>
+<code>robotctl verify --folder . {" ".join(options)}</code>"""
+    html.append(f"""<footer><strong>복사본 검증</strong>
 <p>파일을 옮긴 뒤 이 폴더에서 아래 명령을 실행하면 저장된 결과를 확인할 수 있습니다. 원본 데이터나 모델은 필요하지 않습니다.</p>
 <code>robotctl verify --folder .</code>
+{local}
 <nav><a href="job.json">작업 설정</a><a href="state.json">실행 상태</a></nav>
 </footer></main></body></html>""")
     (folder / "index.html").write_text("".join(html), encoding="utf-8")
