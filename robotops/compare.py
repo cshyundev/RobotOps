@@ -4,7 +4,7 @@ from collections import Counter
 from html import escape
 from pathlib import Path
 
-from .records import load_complete
+from .records import frame_ranges, load_complete
 
 SEVERITY = {"PASS": 0, "WARN": 1, "FAIL": 2}
 NAMES = {
@@ -141,18 +141,6 @@ def compare(before, after):
     )
 
 
-def _ranges(frames):
-    start = last = frames[0]
-    groups = []
-    for i in frames[1:]:
-        if i > last + 1:
-            groups.append((start, last))
-            start = i
-        last = i
-    groups.append((start, last))
-    return ", ".join(str(a) if a == b else f"{a}–{b}" for a, b in groups)
-
-
 def _detail(c, delta, before):
     if not c:
         return "항목 없음"
@@ -167,16 +155,16 @@ def _detail(c, delta, before):
     if delta is None:
         return (
             text
-            + f"<br><small>행 대조 불가 · 대표 행 {_ranges(c['frames'][:8])}</small>"
+            + f"<br><small>행 대조 불가 · 대표 행 {frame_ranges(c['frames'][:8])}</small>"
         )
     diff = delta["cleared" if before else "added"]
     if diff:
         label = "해제" if before else "추가"
         color = "PASS" if before else "WARN"
-        text += f'<br><strong class="{color}">{label} {len(diff):,}행</strong> · {_ranges(diff)}'
+        text += f'<br><strong class="{color}">{label} {len(diff):,}행</strong> · {frame_ranges(diff)}'
     if not before and delta["retained"]:
         text += (
-            f"<br><small>유지 {delta['retained']:,}행 · 대표 행 {_ranges(c['frames'][:8])}</small>"
+            f"<br><small>유지 {delta['retained']:,}행 · 대표 행 {frame_ranges(c['frames'][:8])}</small>"
             if not diff
             else f"<br><small>유지 {delta['retained']:,}행</small>"
         )

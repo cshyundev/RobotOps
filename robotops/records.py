@@ -212,3 +212,15 @@ def load_complete(path):
     if audit_running(path) or stamp != file_stamp(path / "summary.json"):
         raise ValueError(f"Audit changed during verification: {path}")
     return info, items, checks
+
+
+def frame_ranges(frames):
+    start = last = frames[0]
+    groups = []
+    for i in frames[1:]:
+        if i > last + 1:
+            groups.append((start, last))
+            start = i
+        last = i
+    groups.append((start, last))
+    return ", ".join(str(a) if a == b else f"{a}–{b}" for a, b in groups)

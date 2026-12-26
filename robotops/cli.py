@@ -28,6 +28,7 @@ def dispatch():
         "demo": [],
         "audit": ["out"],
         "diff": ["before", "after"],
+        "report": ["audit", "out"],
         "watch": ["out"],
         "gpu": [],
         "index": ["out"],
@@ -59,6 +60,12 @@ def dispatch():
             p.add_argument(key)
         if name in ("check", "audit", "issues"):
             p.add_argument("--deep", action="store_true")
+        if name == "report":
+            p.add_argument(
+                "--issues-only",
+                action="store_true",
+                help="Include only WARN and FAIL in JSON output",
+            )
         if name == "watch":
             p.add_argument("--no-open", action="store_true")
         if name == "diff":
@@ -210,6 +217,10 @@ def dispatch():
         from .viewer import serve
 
         serve(a.port, not a.no_open, demo=c == "demo")
+    elif c == "report":
+        from .audit_view import export
+
+        print(export(a.audit, a.out, issues_only=a.issues_only))
     elif c == "watch":
         from .night import watch
 

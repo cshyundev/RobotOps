@@ -2,9 +2,9 @@
 
 import hashlib
 import tempfile
-from html import escape
 from pathlib import Path
 
+from .audit_view import render
 from .checks import validate
 from .data import catalog, load
 from .records import AuditTotals, _digest, read_selection, validate_record
@@ -13,56 +13,12 @@ from .util import file_stamp, publish_files, read, sha, write
 
 def summary(items, path, expected, deep, selection_sha256=None):
     stats = AuditTotals()
-    details = []
     for item in items:
-        counts = stats.add(item)
-        issues = [c for c in item["checks"] if c["status"] in ("WARN", "FAIL")]
-        lines = "".join(
-            '<li><b class="%s">%s</b> %s · %s %s</li>'
-            % (
-                c["status"],
-                c["status"],
-                escape(c["key"]),
-                escape(c["note"]),
-                escape(str(c.get("frames", [])[:12])),
-            )
-            for c in issues
-        )
-        details.append(
-            (
-                counts["FAIL"],
-                counts["WARN"],
-                f'<details><summary>{escape(item["id"])}　{item["n"]:,} rows　 <b class="FAIL">{counts["FAIL"]} FAIL</b>　<b class="WARN">{counts["WARN"]} WARN</b>　{counts["SKIP"]} SKIP</summary><ul>{lines or "실행한 검사 중 경고 없음"}</ul></details>',
-            )
-        )
-    totals, groups = stats.checks, stats.families
+        stats.add(item)
     data = dict(total=expected, deep=deep, **stats.fields())
     if selection_sha256 is not None:
         data["selection_sha256"] = selection_sha256
-    table = "".join(
-        "<tr><td>"
-        + escape(f)
-        + "</td>"
-        + "".join(
-            f"<td>{g[k]:,}</td>"
-            for k in ["ep", "n", "ep_fail", "ep_warn", "PASS", "SKIP"]
-        )
-        + "</tr>"
-        for f, g in groups.items()
-    )
-    body = (
-        f"""<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
- <title>RobotOps · Validation</title><style>
- body{{max-width:1050px;margin:5vh auto;padding:0 3vw;background:#111719;color:#e2eceb;font:15px/1.65 -apple-system,sans-serif}}small{{font:bold 12px monospace;color:#64dfb8;letter-spacing:2px}}h1{{font-size:32px;letter-spacing:-1px}}p{{color:#a9bcc1}}table{{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}}td,th{{text-align:right;padding:12px;border-bottom:1px solid #344048}}td:first-child,th:first-child{{text-align:left}}th{{color:#83dbc5}}details{{padding:8px;border-bottom:1px solid #2a3438}}summary{{cursor:pointer;overflow-wrap:anywhere}}.WARN{{color:#ffc579}}.FAIL{{color:#fc978e}}section{{overflow:auto}}input{{padding:12px;background:#1f282a;color:white;border:1px solid #4b5c60;border-radius:5px}}</style>
- <small>ROBOTOPS　 /　 {"DEEP" if deep else "QUICK"} AUDIT</small><h1>데이터 검증　{len(items)} / {expected}편</h1>
- <p>총 {data["rows"]:,}행　 ·　검사 {totals.total():,}건　 ·　실패 {totals["FAIL"]}건　 ·　경고 {totals["WARN"]}건</p>
- <section><table><tr><th>데이터셋</th><th>시연</th><th>행</th><th>실패 시연</th><th>경고 시연</th><th>통과 항목</th><th>건너뜀</th></tr>{table}</table></section>
- <p>실패와 경고는 한 시연에 함께 나타날 수 있습니다. 항목 수는 프레임 수와 다릅니다. 영상은 {"전체 디코딩과 제공된 참조 해시 비교를 시도했습니다" if deep else "메타데이터 중심으로 검사했습니다"}. 경고는 검토 후보이며 작업 성공 여부와 충돌은 판정하지 않습니다.</p>
- <p>영상 표시 시각으로 검사한 시연 {data["presentation_episodes"]}편 · 표시 간격이 달라져도 촬영 장치의 결함을 의미하지는 않습니다.</p>
- <h2>에피소드별 결과</h2><input placeholder="ID 검색" oninput="document.querySelectorAll('details').forEach(d=>d.hidden=!d.textContent.toLowerCase().includes(this.value.toLowerCase()))"><p>클릭하면 경고와 실패 항목별 첫 12개 행 번호가 표시됩니다. 번호는 0부터 시작합니다.</p>"""
-        + "".join(x[2] for x in sorted(details, reverse=True))
-        + "</html>"
-    )
+    body = render(items, data, sum("result_sha256" not in item for item in items))
     path.mkdir(exist_ok=True, parents=True)
     with tempfile.TemporaryDirectory(dir=path) as tmp:
         stage = Path(tmp)
