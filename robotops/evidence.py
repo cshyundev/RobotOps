@@ -25,12 +25,23 @@ def _files(root):
             yield entry
 
 
-def sources(root):
-    if root.is_symlink() or not root.is_dir():
+def source_files(root, *, current=False):
+    if root.is_symlink() or not root.is_dir() or (root / "web").is_symlink():
         raise ValueError(f"Invalid source directory: {root}")
-    result = {p.name: _file(p) for p in root.glob("*.py")}
-    if not result:
+    modules = list(root.glob("*.py"))
+    if not modules:
         raise ValueError("Missing source snapshot")
+    yield from modules
+    # Jobs created before static reports only snapshotted Python files.
+    template = root / "web/audit.html"
+    if current or template.exists() or template.is_symlink():
+        if template.is_symlink() or not template.is_file():
+            raise ValueError("Missing or linked source template")
+        yield template
+
+
+def sources(root):
+    result = {str(p.relative_to(root)): _file(p) for p in source_files(root)}
     return hashlib.sha256(json.dumps(result, sort_keys=True).encode()).hexdigest()
 
 
@@ -148,7 +159,7 @@ def delivery_files(folder, state, results):
     files = {"state.json", "job.json", *results}
     if "plan_sha256" in state:
         files.add("plan.json")
-    files.update(str(p.relative_to(folder)) for p in (folder / "source").glob("*.py"))
+    files.update(str(p.relative_to(folder)) for p in source_files(folder / "source"))
     files.update(f"evidence/step-{i:02}.json" for i in range(state["total"]))
     return files
 

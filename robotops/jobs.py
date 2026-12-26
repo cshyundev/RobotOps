@@ -89,9 +89,10 @@ def submit(spec, launch=True, parent=None):
         write(folder / "job.json", spec)
         write(folder / "plan.json", description)
         pkg = Path(__file__).parent
-        (folder / "source").mkdir()
-        for p in pkg.glob("*.py"):
-            shutil.copyfile(p, folder / "source" / p.name)
+        for p in evidence.source_files(pkg, current=True):
+            dest = folder / "source" / p.relative_to(pkg)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(p, dest)
         write(
             folder / "state.json",
             dict(

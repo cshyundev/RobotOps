@@ -149,3 +149,33 @@ def test_landing_escapes_title_and_is_verified(completed, tmp_path):
     out.write_text("edited")
     with pytest.raises(ValueError, match="manifest"):
         jobs.verify_folder(dest)
+
+
+def test_audit_template_travels_with_the_verified_source(completed, tmp_path):
+    snapshot = jobs.job(completed) / "source/web/audit.html"
+    assert (
+        snapshot.read_bytes()
+        == (Path(jobs.__file__).parent / "web/audit.html").read_bytes()
+    )
+    output = tmp_path / "package"
+    jobs.export_job(completed, output)
+    assert (output / "source/web/audit.html").read_bytes() == snapshot.read_bytes()
+    assert jobs.verify_folder(output)["verified"]
+    (output / "source/web/audit.html").write_text("edited")
+    with pytest.raises(ValueError, match="Source snapshot"):
+        jobs.verify_folder(output)
+    snapshot.unlink()
+    with pytest.raises(ValueError, match="Source snapshot"):
+        jobs.verify(completed)
+
+
+def test_template_link_is_not_a_source_snapshot(completed, tmp_path):
+    source = jobs.job(completed) / "source"
+    web = source / "web"
+    if web.is_dir():
+        web.rename(tmp_path / "original")
+    else:
+        (tmp_path / "original").mkdir()
+    web.symlink_to(tmp_path / "original", target_is_directory=True)
+    with pytest.raises(ValueError, match="source|Source"):
+        jobs.verify(completed)
