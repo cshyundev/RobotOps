@@ -12,7 +12,7 @@ from urllib.parse import parse_qs, urlparse
 
 import numpy as np
 
-from .checks import validate
+from .checks import label_spans, validate
 from .data import catalog, load
 from .geometry import mesh_data
 from .playback import Playback
@@ -31,9 +31,19 @@ def clean(a):
 def payload(e):
     if not len(e):
         raise ValueError("빈 에피소드입니다.")
+    if e.t.ndim != 1:
+        raise ValueError("시각은 1차원 숫자 배열이어야 합니다")
+    _, invalid = label_spans(e.labels)
+    invalid = set(invalid)
     data = {}
     for k, v in e.arrays.items():
-        if len(v) != len(e) or v.ndim > 3 or v[0].size > 128:
+        if (
+            not v.ndim
+            or not v.size
+            or len(v) != len(e)
+            or v.ndim > 3
+            or v[0].size > 128
+        ):
             continue
         x = v.reshape(len(v), -1)
         if k.startswith("capture_ts_ns."):
@@ -49,7 +59,15 @@ def payload(e):
         cameras=list(e.cameras),
         paths={k: clean(x) for k, x in e.paths.items()},
         signals=data,
-        labels=e.labels,
+        labels=[
+            dict(
+                start_ms=float(row["start_ms"]),
+                end_ms=float(row["end_ms"]),
+                label=str(row.get("label", "")),
+            )
+            for i, row in enumerate(e.labels)
+            if i not in invalid
+        ],
         checks=validate(e),
         robot=bool(e.robot),
         names=e.robot.get("names", []),

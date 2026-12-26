@@ -7,12 +7,44 @@ from .util import read, sha
 
 
 def windows(t, mask, horizon):
-    if horizon <= 0 or not np.all(np.diff(t) > 0):
-        raise ValueError("positive horizon and increasing time required")
-    end = np.searchsorted(t, t + horizon - 1e-8)
+    t = np.asarray(t, dtype=float)
+    mask = np.asarray(mask)
+    if (
+        not np.isfinite(horizon)
+        or horizon <= 0
+        or t.ndim != 1
+        or not np.isfinite(t).all()
+        or not (t[1:] > t[:-1]).all()
+    ):
+        raise ValueError("finite positive horizon and increasing finite times required")
+    if mask.shape != t.shape or not np.isin(mask, [0, 1]).all():
+        raise ValueError("one binary validity value per timestamp required")
+    # Permit a one-ULP difference at a boundary, but never a zero-duration window.
+    target = np.maximum(np.nextafter(t + horizon, -np.inf), np.nextafter(t, np.inf))
+    end = np.searchsorted(t, target)
     end = end[end < len(t)]
     invalid = np.r_[0, np.cumsum(~np.asarray(mask, bool))]
     return invalid[end + 1] == invalid[: len(end)]
+
+
+def label_spans(labels):
+    spans = np.empty((len(labels), 2), float)
+    broken = []
+    for i, entry in enumerate(labels):
+        try:
+            for j, k in enumerate(("start_ms", "end_ms")):
+                value = entry[k]
+                if (
+                    isinstance(value, bool)
+                    or not isinstance(value, (int, float, np.number))
+                    or not np.isfinite(value)
+                ):
+                    raise ValueError(k)
+                spans[i, j] = value
+        except (TypeError, KeyError, ValueError, IndexError, OverflowError):
+            broken.append(i)
+            spans[i] = np.nan
+    return spans, broken
 
 
 def validate(e, deep=False, checks=()):
@@ -29,6 +61,9 @@ def validate(e, deep=False, checks=()):
         )
 
     def test(key, bad, note, level="FAIL", offset=0):
+        bad = np.asarray(bad, dtype=bool)
+        if bad.ndim > 1:
+            bad = bad.any(axis=tuple(range(1, bad.ndim)))
         ii = np.flatnonzero(bad) + offset
         add(key, level if len(ii) else "PASS", note, ii)
 
@@ -38,10 +73,14 @@ def validate(e, deep=False, checks=()):
     if not n:
         add("rows", "FAIL", "빈 에피소드")
         return rows
-    bad = [k for k, x in a.items() if len(x) != n]
-    if o.get("length") and n != o["length"]:
+    if t.ndim != 1 or t.dtype.kind not in "iuf":
+        add("clock", "FAIL", "시각은 1차원 숫자 배열이어야 합니다")
+        return rows
+    bad = [k for k, x in a.items() if x.ndim == 0 or len(x) != n or not x.size]
+    if o.get("length") is not None and n != o["length"]:
         bad += ["metadata"]
     add("rows", "FAIL" if bad else "PASS", ", ".join(bad) or f"{n:,} rows")
+    a = {k: x for k, x in a.items() if x.ndim and len(x) == n and x.size}
     nonfinite = np.zeros(n, bool)
     for k, x in a.items():
         if len(x) == n:
@@ -73,15 +112,20 @@ def validate(e, deep=False, checks=()):
         if "episode_index" in a and o.get("ep") is not None:
             test("episode.index", a["episode_index"] != o["ep"], "에피소드 ID")
     if "frame_index" in a:
-        test(
-            "frame_index", np.diff(a["frame_index"]) != 1, "연속 프레임 번호", offset=1
-        )
+        fi = a["frame_index"]
+        if fi.size != n:
+            add("frame_index", "FAIL", "행마다 프레임 번호 하나가 필요합니다")
+        else:
+            fi = fi.reshape(n)
+            wrong = (fi[1:] <= fi[:-1]) | (np.diff(fi) != 1)
+            test("frame_index", wrong, "연속 프레임 번호", offset=1)
     if e.clock in ("index", "nominal") or n < 2:
         skip("clock", "원본 타임스탬프 없음")
     else:
-        dt = np.diff(t)
+        with np.errstate(invalid="ignore", over="ignore"):
+            dt = np.diff(t.astype(float))
         test("clock", ~np.isfinite(dt) | (dt <= 0), e.clock + " · 증가 순서", offset=1)
-        if np.all(dt > 0):
+        if np.isfinite(dt).all() and np.all(dt > 0):
             med = np.median(dt)
             test(
                 "interval",
@@ -90,7 +134,7 @@ def validate(e, deep=False, checks=()):
                 "WARN",
                 1,
             )
-        if e.clock in ("nominal", "derived"):
+        if e.clock == "derived":
             skip("capture.jitter", "촬영 원시각 미제공")
     if o.get("sha256") and deep:
         add(
@@ -183,13 +227,14 @@ def validate(e, deep=False, checks=()):
             if x.shape[-1] == 4:
                 test(
                     "SE3." + name,
-                    np.max(abs(x[:, 3] - [0, 0, 0, 1]), axis=1) > 1e-5,
+                    ~np.isfinite(x[:, 3]).all(1)
+                    | (np.max(abs(x[:, 3] - [0, 0, 0, 1]), axis=1) > 1e-5),
                     "동차 좌표 마지막 행",
                 )
         if x.shape == (n, 4) and ("quat" in name.lower() or "xyzw" in name.lower()):
             test(
                 "quat." + name,
-                abs(np.linalg.norm(x, axis=1) - 1) > 1e-3,
+                ~np.isfinite(x).all(1) | (abs(np.linalg.norm(x, axis=1) - 1) > 1e-3),
                 "단위 쿼터니언",
             )
     if e.src.family == "EgoDex" and "leftHand_confidence" not in a:
@@ -198,24 +243,33 @@ def validate(e, deep=False, checks=()):
         if len(p) == n:
             test(
                 "jump." + name,
-                np.linalg.norm(np.diff(p, axis=0), axis=-1) > 0.08,
+                np.linalg.norm(np.diff(p.astype(float), axis=0), axis=-1) > 0.08,
                 "행 간 8 cm 초과 후보 · m 단위 가정",
                 "WARN",
                 1,
             )
-    if e.labels and e.clock != "index":
-        b = np.array([[x["start_ms"], x["end_ms"]] for x in e.labels])
-        invalid = (
-            (b[:, 0] < 0)
-            | (b[:, 1] <= b[:, 0])
-            | (b[:, 1] > (t[-1] + (np.median(np.diff(t)) if n > 1 else 0)) * 1000 + 1)
-        )
-        add(
-            "annotation.bounds",
-            "WARN" if invalid.any() else "PASS",
-            f"{len(b)}개 중 범위 밖 {invalid.sum()}개",
-            np.minimum(n - 1, np.searchsorted(t, b[invalid, 0] / 1000)),
-        )
+    if e.labels:
+        spans, broken = label_spans(e.labels)
+        if broken:
+            add(
+                "annotation.bounds",
+                "FAIL",
+                f"시작·종료 시각 누락 또는 비정상 값 · 구간 번호 {broken[:12]}",
+            )
+        elif (
+            e.clock == "index" or not np.isfinite(t).all() or not (t[1:] > t[:-1]).all()
+        ):
+            skip("annotation.bounds", "비교할 수 있는 초 단위 시각이 필요합니다")
+        else:
+            start, end = spans.T
+            upper = (t[-1] + (np.median(np.diff(t)) if n > 1 else 0)) * 1000
+            invalid = (start < 0) | (end <= start) | (end > upper + 1)
+            add(
+                "annotation.bounds",
+                "WARN" if invalid.any() else "PASS",
+                f"{len(spans)}개 중 범위 밖 {invalid.sum()}개",
+                np.minimum(n - 1, np.searchsorted(t, start[invalid] / 1000)),
+            )
     if e.robot:
         r = e.robot
         lim = {j["name"]: j["limits"] for j in robot(r["path"])[1]}
@@ -256,7 +310,7 @@ def validate(e, deep=False, checks=()):
             f"5 mm / 3° · 최대 {mm.max():.1f} mm, {deg.max():.1f}°",
             "WARN",
         )
-        if np.all(np.diff(t) > 0):
+        if np.isfinite(t).all() and (t[1:] > t[:-1]).all():
             for h in (0.4, 0.8, 1.6):
                 valid = windows(t, ~bad, h)
                 if len(valid):
