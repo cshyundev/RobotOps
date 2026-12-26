@@ -2,6 +2,7 @@
 
 import datetime
 import fcntl
+import json
 import os
 import re
 import shutil
@@ -498,8 +499,40 @@ def _run_inference(cfg, path, images, idx, camera, observed):
     return r
 
 
+class _JobLoader(yaml.SafeLoader):
+    def compose_mapping_node(self, anchor):
+        # Check explicit keys before SafeLoader expands YAML merge defaults.
+        node = super().compose_mapping_node(anchor)
+        seen = {}
+        for key, _ in node.value:
+            if not isinstance(key, yaml.ScalarNode):
+                continue
+            location = f"{key.start_mark.line + 1}:{key.start_mark.column + 1}"
+            if key.value in seen:
+                raise ValueError(
+                    f"Duplicate job key {key.value!r} at {seen[key.value]} and {location}"
+                )
+            seen[key.value] = location
+        return node
+
+
+def _unique_pairs(pairs):
+    values = {}
+    for key, value in pairs:
+        if key in values:
+            raise ValueError(f"Duplicate job key {key!r} in JSON")
+        values[key] = value
+    return values
+
+
 def load_yaml(path):
-    spec = config(yaml.safe_load(Path(path).read_text()))
+    text = Path(path).read_text(encoding="utf-8-sig")
+    try:
+        # Preserve JSON exponents and escaped Unicode pairs emitted by clients.
+        document = json.loads(text, object_pairs_hook=_unique_pairs)
+    except json.JSONDecodeError:
+        document = yaml.load(text, Loader=_JobLoader)
+    spec = config(document)
     for step in spec["steps"]:
         if step["task"] == "inspect":
             step["path"] = str(

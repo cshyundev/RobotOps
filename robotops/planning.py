@@ -1,9 +1,9 @@
 """Validate a job before writing it to the queue. No model downloads or execution."""
 
 import copy
-import math
 import re
 import shutil
+import sys
 from pathlib import Path
 
 from .frames import RGB_MEMORY_LIMIT
@@ -11,11 +11,21 @@ from .hub import CLASSIC, MODELS, validate_disks
 from .util import STATE
 
 
+def _text(value):
+    if not isinstance(value, str) or "\x00" in value:
+        return False
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 def _strings(items):
     return (
         isinstance(items, list)
         and bool(items)
-        and all(isinstance(x, str) and x.strip() for x in items)
+        and all(_text(x) and x.strip() for x in items)
     )
 
 
@@ -35,7 +45,7 @@ def config(spec):
         or not spec["steps"]
     ):
         raise ValueError("A job requires a nonempty steps list and optional title")
-    if "title" in spec and not isinstance(spec["title"], str):
+    if "title" in spec and not _text(spec["title"]):
         raise ValueError("title must be text")
     keys = {
         "infer": {
@@ -70,12 +80,13 @@ def config(spec):
         require(not extra, f"unknown fields {extra}")
         timeout = step.get("timeout_s", 86400)
         require(
-            type(timeout) in (int, float) and math.isfinite(timeout) and timeout > 0,
-            "timeout_s must be positive",
+            type(timeout) in (int, float) and 0 < timeout <= sys.float_info.max,
+            "timeout_s must be a positive finite number in range",
         )
         if task == "command":
             require(
-                _strings(step.get("argv")), "argv must be a nonempty list of strings"
+                _strings(step.get("argv")),
+                "argv requires nonempty UTF-8 strings without NUL",
             )
         if task == "inspect":
             require(_strings([step.get("path")]), "path required")
