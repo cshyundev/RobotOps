@@ -139,3 +139,34 @@ def test_invalid_sidecar_errors_name_field(tmp_path, data, field):
     write(p.with_suffix(".json"), data)
     with pytest.raises(ValueError, match=field):
         load_dataset(p)[0]
+
+
+def test_replaced_video_with_same_mtime_and_size_reopens_decoder(tmp_path):
+    import os
+
+    from robotops.data import load_dataset
+    from robotops.playback import Playback
+
+    p = tmp_path / "clip.mp4"
+    edited = tmp_path / "replacement.mp4"
+    movie(p, range(30))
+    movie(edited, [i + (10 if i >= 12 else 0) for i in range(30)])
+    total = max(x.stat().st_size for x in [p, edited]) + 8
+    for path in [p, edited]:
+        extra = total - path.stat().st_size
+        with path.open("ab") as f:
+            f.write(extra.to_bytes(4, "big") + b"free" + bytes(extra - 8))
+    st = p.stat()
+    pool = Playback(capacity=1)
+    try:
+        e = load_dataset(p)[0]
+        pool.frame(e, 0, "video")
+        old = next(iter(pool.cursors.values()))
+        os.utime(edited, ns=(st.st_atime_ns, st.st_mtime_ns))
+        edited.replace(p)
+        e2 = load_dataset(p)[0]
+        pool.frame(e2, 1, "video")
+        assert e2.t[12] - e.t[12] == pytest.approx(10 / 30)
+        assert old.file is None and len(pool.cursors) == 1
+    finally:
+        pool.close()

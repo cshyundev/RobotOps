@@ -11,6 +11,22 @@ STATE = (
 )
 
 
+def file_stamp(path):
+    """Local identity and change times, including replacement at a reused path."""
+    try:
+        stat = path.stat()
+    except FileNotFoundError:
+        return str(path), None
+    return (
+        str(path),
+        stat.st_mtime_ns,
+        stat.st_size,
+        stat.st_ctime_ns,
+        stat.st_dev,
+        stat.st_ino,
+    )
+
+
 def read(path):
     return json.loads(Path(path).read_text(encoding="utf-8-sig"))
 

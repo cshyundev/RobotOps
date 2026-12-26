@@ -14,7 +14,7 @@ import numpy as np
 from PIL import Image
 
 from . import geometry as geo
-from .util import read
+from .util import file_stamp, read
 
 W = Path(os.getenv("ROBOTOPS_WORKSPACE", Path.home() / "workspace"))
 U = W / "umi"
@@ -129,7 +129,7 @@ _INDEX_LOCKS = tuple(threading.Lock() for _ in range(16))
 
 
 @lru_cache(maxsize=12)
-def _presentation_times(path, mtime_ns, size):
+def _presentation_times(path, stamp):
     import av
 
     with av.open(str(path)) as f:
@@ -163,9 +163,8 @@ def video_frame(path, i):
     path = Path(path).resolve()
     if i > 12:
         try:
-            stat = path.stat()
             with _INDEX_LOCKS[hash(path) % len(_INDEX_LOCKS)]:
-                times = _presentation_times(path, stat.st_mtime_ns, stat.st_size)
+                times = _presentation_times(path, file_stamp(path))
             if times is not None and i < len(times):
                 target = int(times[i])
                 with av.open(str(path)) as f:
@@ -565,9 +564,8 @@ def load(src):
         if e.clock != "recorded" and time_base and n and (variable or fam == "Local"):
             try:
                 key = p.resolve()
-                st = key.stat()
                 with _INDEX_LOCKS[hash(key) % len(_INDEX_LOCKS)]:
-                    pts = _presentation_times(key, st.st_mtime_ns, st.st_size)
+                    pts = _presentation_times(key, file_stamp(key))
                 if pts is not None and len(pts) == n:
                     e.t = (pts - pts[0]) * time_base
                     e.clock = "presentation"

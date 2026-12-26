@@ -191,3 +191,16 @@ def test_unreadable_first_frame(source, monkeypatch):
         plan(
             dict(steps=[dict(task="infer", id="demo", frames=[1, 2], models=["flow"])])
         )
+
+
+def test_resume_rechecks_rewritten_file_with_restored_mtime(source, tmp_path):
+    import os
+
+    path = tmp_path / "same-size"
+    report.audit(path)
+    f = source["demo"].path
+    st = f.stat()
+    np.savez(f, t=np.array([0, 1, 1]), rgb=np.zeros((3, 8, 8, 3), np.uint8))
+    assert f.stat().st_size == st.st_size
+    os.utime(f, ns=(st.st_atime_ns, st.st_mtime_ns))
+    assert report.audit(path, resume=True)["checks"]["FAIL"] == 1

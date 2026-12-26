@@ -7,6 +7,7 @@ from pathlib import Path
 import av
 
 from .data import _INDEX_LOCKS, _presentation_times, video_frame
+from .util import file_stamp
 
 
 class _Cursor:
@@ -69,8 +70,7 @@ class Playback:
         idx = index + episode.meta.get("offsets", {}).get(camera, 0)
         if idx < 0:
             raise IndexError(idx)
-        st = path.stat()
-        key = (path, st.st_mtime_ns, st.st_size)
+        key = (path, file_stamp(path))
         try:
             with _INDEX_LOCKS[hash(path) % len(_INDEX_LOCKS)]:
                 times = _presentation_times(*key)

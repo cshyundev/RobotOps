@@ -9,7 +9,7 @@ from pathlib import Path
 
 from .checks import validate
 from .data import catalog, load
-from .util import read, sha, write
+from .util import file_stamp, read, sha, write
 
 
 def summary(items, path, expected, deep):
@@ -105,12 +105,7 @@ def fingerprint(e, deep):
             xs = [x, *sorted(x.rglob("*"))]
         else:
             xs = [x]
-        for f in xs:
-            stamps.append(
-                (str(f), f.stat().st_mtime_ns, f.stat().st_size)
-                if f.exists()
-                else (str(f), None)
-            )
+        stamps.extend(file_stamp(f) for f in xs)
     return hashlib.sha256(
         repr(
             (
