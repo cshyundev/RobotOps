@@ -76,8 +76,20 @@ def test_real_browser(tmp_path):
             page.set_default_timeout(8000)
             page.goto(base)
             sync.expect(page.locator("#title")).to_have_text("a.npz")
+            sync.expect(page.locator("#photos[data-frame]")).to_have_count(1)
+            held = []
+            page.route("**/episode?id=b", lambda route: held.append(route), times=1)
             page.click("#review")
             page.get_by_role("button", name="#6", exact=True).click()
+            for _ in range(60):
+                if held:
+                    break
+                page.wait_for_timeout(20)
+            assert held
+            assert page.locator("#photos img").count() == 0
+            assert page.locator("#photos").get_attribute("data-frame") is None
+            assert not page.locator("#idx").input_value()
+            held.pop().continue_()
             sync.expect(page.locator("#idx")).to_have_value("6")
             sync.expect(page.locator("#title")).to_have_text("b.npz")
             page.wait_for_url("**/#b?frame=6&cam=*", timeout=4000)

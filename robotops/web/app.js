@@ -23,8 +23,13 @@ function list(){
 }
 async function choose(id,at=null,camName=null){
  const tag=++request;stop();clearTimeout(timer);
- e=null;photos=[];drag=null;$('photos').replaceChildren();$('facts').replaceChildren();
- $('crumb').textContent=id;$('save').disabled=$('near').disabled=true;document.querySelector('main').classList.add('loading');nextId=id;list();$('error').textContent='';$('title').textContent='불러오는 중…';
+ e=null;photos=[];drag=null;
+ const main=document.querySelector('main');
+ main.classList.add('loading');main.setAttribute('aria-busy','true');
+ delete $('photos').dataset.frame;
+ $('idx').value='';$('cameraStatus').textContent='';
+ $('photos').replaceChildren();$('facts').replaceChildren();
+ $('crumb').textContent=id;$('save').disabled=$('near').disabled=true;nextId=id;list();$('error').textContent='';$('title').textContent='불러오는 중…';
  try{
  let obj=await get(uri('episode',id));if(tag!==request)return;
  e=obj;n=e.t.length;i=0;
@@ -34,7 +39,7 @@ async function choose(id,at=null,camName=null){
  labelFrames=e.labels.map(l=>labelFrame(l.start_ms));
  $('play').disabled=!clockOK||n<2;
  $('play').title=clockOK?'재생 또는 정지':'시각 오류가 있어 행 단위로만 이동할 수 있습니다';
- document.querySelector('main').classList.remove('loading');$('save').disabled=$('near').disabled=false;
+ main.classList.remove('loading');main.setAttribute('aria-busy','false');$('save').disabled=$('near').disabled=false;
  $('title').textContent=e.title;$('crumb').textContent=e.family.toUpperCase()+'  /  '+e.id;
  $('facts').replaceChildren(...[n+' frames',e.clock,e.cameras.length+' cam'].map(v=>el('span',v)));
  $('range').max=$('idx').max=n-1;$('end').textContent='/ '+(n-1);
@@ -54,7 +59,7 @@ async function choose(id,at=null,camName=null){
    m.matrixAutoUpdate=false;scene.add(m);meshes.push([m,d.matrix[part.link]]);
   }render()
  }
- }catch(err){if(tag===request){$('error').textContent=String(err);if(e?.id!==id){e=null;photos=[];$('title').textContent=id;$('crumb').textContent='불러오기 실패';$('facts').replaceChildren()}}}
+ }catch(err){if(tag===request){main.setAttribute('aria-busy','false');$('error').textContent=String(err);if(e?.id!==id){e=null;photos=[];$('title').textContent=id;$('crumb').textContent='불러오기 실패';$('facts').replaceChildren()}}}
 }
 function cameras(){
  const names=$('camera').value==='*'?e.cameras:[$('camera').value].filter(Boolean);
