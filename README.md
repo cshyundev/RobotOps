@@ -70,6 +70,7 @@ uv run --all-extras robotctl view
 ```
 
 - 자동 검색은 ~/workspace/umi, ~/workspace/human_ego 및 ~/Dataset/SubtaskBench의 기존 로컬 배치를 따른다. ROBOTOPS_WORKSPACE와 ROBOTOPS_BENCH로 변경할 수 있다. 추가한 경로는 sources.json에 기록한다.
+- `./robotctl sources`와 `doctor`는 LeRobot의 로컬 시연 수(episodes)와 메타데이터의 전체 수(declared)를 표시한다. 일부만 있으면 partial로 표시하고 로컬 시연만 검사한다. 이 Mac의 G1은 전체 118편 중 2편을 보유하고 있다. 선언된 카메라의 영상 메타데이터가 빠지거나 영상 시작 행이 음수이면 실패한다.
 - LeRobot v2의 chunk별 episode 파일, v3의 meta/episodes 및 공유 Parquet와 영상 파일에서 에피소드를 찾는다. 경로와 열 이름이 다른 배포본에는 어댑터가 필요하다. 여러 에피소드가 섞인 파일은 LeRobot 루트로 등록한다. 파일 하나만 등록하면 하나의 시연으로 읽는다.
 - 일반 NPZ, HDF5, Zarr v2 그룹은 시간축이 첫 번째인 숫자 배열을 읽는다. RGB는 N×H×W×3이다. Parquet의 숫자 열과 같은 이름의 MP4도 읽는다. 자동 추론이 어려운 메타데이터, 사용자 정의 코덱 및 중첩 스키마는 맞춤 어댑터에서 처리한다. 신뢰할 수 있는 로컬 파일만 등록한다.
 - MP4 옆에 같은 이름의 JSON을 두면 아래 형식으로 초 단위 timestamp, 프레임별 signals와 밀리초 단위 segments를 가져온다. 시간축이 없는 DexUMI 등의 행 번호는 초로 변환하지 않는다.

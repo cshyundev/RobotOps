@@ -54,6 +54,19 @@ def _parse(name, config):
     return items
 
 
+def coverage(detail, items):
+    if not items or not items[0].options.get("info"):
+        return
+    count = read(items[0].options["info"]).get("total_episodes")
+    if type(count) is not int or count < 0:
+        return
+    detail.update(declared=count)
+    if len(items) < count:
+        detail.update(status="partial", not_local=count - len(items))
+    elif len(items) > count:
+        detail.update(status="inconsistent", error="More local episodes than declared")
+
+
 def registered_rows(occupied, config=None):
     cfg = registrations() if config is None else config
     details = []
@@ -77,22 +90,24 @@ def registered_rows(occupied, config=None):
                 raise ValueError(
                     "Conflicting IDs: " + ", ".join(sorted(collisions)[:4])
                 )
+            info.update(episodes=len(items), status="ok")
+            coverage(info, items)
             rows.extend(items)
             seen.update(s.id for s in items)
-            info.update(episodes=len(items), status="ok")
             if isinstance(definition, dict) and definition.get("files"):
                 missing = set(definition["files"]) - {s.path.name for s in items}
                 if missing:
                     info.update(status="partial", missing=sorted(missing))
         except (
             OSError,
+            OverflowError,
             ValueError,
             TypeError,
             KeyError,
             IndexError,
             AttributeError,
         ) as err:
-            info["error"] = str(err)
+            info.update(error=str(err), status="unavailable")
         details.append(info)
     return rows, details
 

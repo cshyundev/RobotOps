@@ -163,6 +163,12 @@ def lerobot(root, prefix="local", family="LeRobot"):
 
     info = read(root / "meta/info.json")
     rows = []
+    cameras = [k for k, v in info["features"].items() if v.get("dtype") == "video"]
+
+    def camera_name(key):
+        name = key.split(".")[-1]
+        return key if sum(k.split(".")[-1] == name for k in cameras) > 1 else name
+
     for p in sorted(root.glob("meta/episodes/*/*.parquet")):
         for r in pq.read_table(p).to_pylist():
             i = r["episode_index"]
@@ -174,11 +180,11 @@ def lerobot(root, prefix="local", family="LeRobot"):
                 continue
             videos = {}
             offsets = {}
-            for k in info["features"]:
+            for k in cameras:
                 key = f"videos/{k}/"
                 if key + "file_index" not in r:
                     continue
-                name = k.split(".")[-1]
+                name = camera_name(k)
                 videos[name] = (
                     root
                     / f"videos/{k}/chunk-{r[key + 'chunk_index']:03}/file-{r[key + 'file_index']:03}.mp4"
@@ -197,6 +203,7 @@ def lerobot(root, prefix="local", family="LeRobot"):
                         offsets=offsets,
                         length=r["length"],
                         shared=True,
+                        expected_cameras=[camera_name(k) for k in cameras],
                     ),
                 )
             )
@@ -215,7 +222,7 @@ def lerobot(root, prefix="local", family="LeRobot"):
         i = int(p.stem.split("_")[-1])
         r = items.get(i, {})
         videos = {
-            k.split(".")[-1]: root
+            camera_name(k): root
             / "videos"
             / p.parent.name
             / k
@@ -277,7 +284,36 @@ def catalog(*, custom=None, diagnostics=None):
         (STUDY / "raw/g1", "g1", "G1"),
     ]:
         if root.exists():
-            rows += lerobot(root, name, family)
+            from .registry import coverage
+
+            detail = dict(
+                name=name,
+                path=str(root),
+                builtin=True,
+                episodes=0,
+                status="unavailable",
+            )
+            try:
+                found = lerobot(root, name, family)
+                if not found:
+                    raise ValueError("No local LeRobot data shards found")
+                if len({s.id for s in found}) != len(found):
+                    raise ValueError("Duplicate LeRobot episode IDs")
+                detail.update(episodes=len(found), status="ok")
+                coverage(detail, found)
+                rows.extend(found)
+            except (
+                ValueError,
+                KeyError,
+                IndexError,
+                AttributeError,
+                OSError,
+                TypeError,
+                OverflowError,
+            ) as ex:
+                detail.update(status="unavailable", error=str(ex))
+            if diagnostics is not None:
+                diagnostics.append(detail)
     p = STUDY / "derived/dex.npz"
     if p.exists():
         rows.append(Source("dex-44", "DexUMI", "Egg carton · 044", p))

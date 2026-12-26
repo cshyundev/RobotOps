@@ -144,9 +144,16 @@ def validate(e, deep=False, checks=()):
         )
     else:
         skip("file.sha256", "참조 해시 필요 · 전체 검사는 --deep")
+    expected = o.get("expected_cameras", [])
+    for name in sorted(set(expected) - set(e.cameras)):
+        add("video." + name, "FAIL", "선언된 카메라의 영상 메타데이터 누락")
     for name, v in e.cameras.items():
         key = "video." + name
         try:
+            offset = e.meta.get("offsets", {}).get(name, 0)
+            if not isinstance(offset, (int, np.integer)) or offset < 0:
+                add(key, "FAIL", "영상 시작 행은 0 이상의 정수여야 합니다")
+                continue
             if isinstance(v, np.ndarray):
                 size = len(v)
             elif v.is_dir():
@@ -196,7 +203,7 @@ def validate(e, deep=False, checks=()):
             )
         except Exception as ex:
             add(key, "FAIL", str(ex)[:180])
-    if not e.cameras:
+    if not e.cameras and not expected:
         skip("video", "연결된 영상 없음")
     for name, x in a.items():
         if name.endswith("_offset_ms"):
