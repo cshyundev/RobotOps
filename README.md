@@ -107,6 +107,7 @@ uv run --all-extras robotctl view
 - 자동 검색은 ~/workspace/umi, ~/workspace/human_ego 및 ~/Dataset/SubtaskBench의 기존 로컬 배치를 따른다. ROBOTOPS_WORKSPACE와 ROBOTOPS_BENCH로 변경할 수 있다. 추가한 경로는 sources.json에 기록한다.
 - `./robotctl sources`와 `doctor`는 LeRobot의 로컬 시연 수(episodes)와 메타데이터의 전체 수(declared)를 표시한다. 일부만 있으면 partial로 표시하고 로컬 시연만 검사한다. 이 Mac의 G1은 전체 118편 중 2편을 보유하고 있다. 선언된 카메라의 영상 메타데이터가 빠지거나 영상 시작 행이 음수이면 실패한다.
 - LeRobot v2의 chunk별 episode 파일, v3의 meta/episodes 및 공유 Parquet와 영상 파일에서 에피소드를 찾는다. 경로와 열 이름이 다른 배포본에는 어댑터가 필요하다. 여러 에피소드가 섞인 파일은 LeRobot 루트로 등록한다. 파일 하나만 등록하면 하나의 시연으로 읽는다.
+- Parquet의 정수·실수·불리언과 행별 모양이 같은 숫자 목록은 원래 자료형으로 읽는다. 표준 숫자 열에 null이 있거나 목록 모양이 다르면 열 이름과 처음 감지한 행을 안내하고 읽기를 중단한다. 행 번호는 선택한 시연에서 0부터 센다. 부동소수점 NaN과 무한대는 읽은 뒤 `finite` 검사에서 따로 표시한다. 문자열 등 숫자가 아닌 일반 열은 제외한다. `timestamp`와 `frame_index`는 숫자 열이어야 한다. 복잡한 구조체나 길이가 다른 목록에는 별도 어댑터가 필요하다.
 - 일반 NPZ, HDF5, Zarr v2 그룹은 시간축이 첫 번째인 숫자 배열을 읽는다. timestamp는 숫자 N개나 N×1 열로 저장한다. 다른 형태의 timestamp를 발견하면 오류를 표시한다. 내장 카메라의 이름이 video여도 같은 이름의 MP4는 video.mp4로 따로 읽는다.
 - RGB는 N×H×W×3이다. 정수는 0~255, 불리언은 0과 255로 표시한다. 실수는 카메라 전체의 유효한 프레임이 모두 0~1 범위면 255배 하고, 하나라도 1보다 크면 모든 프레임에 0~255 기준을 쓴다. 이 두 단위를 한 카메라에 섞지 않는다. NaN, 무한대, 음수, 255 초과 값이 있는 행은 검사에 실패하고 화면 및 추론에 쓸 수 없다. Parquet의 숫자 열과 같은 이름의 MP4도 읽는다. 자동 추론이 어려운 메타데이터, 사용자 정의 코덱 및 중첩 스키마는 맞춤 어댑터에서 처리한다. 신뢰할 수 있는 로컬 파일만 등록한다.
 - MP4 옆에 같은 이름의 JSON을 두면 아래 형식으로 초 단위 timestamp, 프레임별 signals와 밀리초 단위 segments를 가져온다. 시간축이 없는 DexUMI 등의 행 번호는 초로 변환하지 않는다.

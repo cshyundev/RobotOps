@@ -258,6 +258,53 @@ def _npz(src, arrays):
         raise ValueError(f"Invalid NPZ {src.path.name}: {error}") from error
 
 
+def _parquet_array(name, column):
+    """Read numeric Arrow leaves without a lossy conversion through Python lists."""
+    import pyarrow as pa
+    import pyarrow.compute as pc
+
+    def sequence(t):
+        return (
+            pa.types.is_list(t)
+            or pa.types.is_large_list(t)
+            or pa.types.is_fixed_size_list(t)
+        )
+
+    leaf = column.type
+    while sequence(leaf):
+        leaf = leaf.value_type
+    if not (
+        pa.types.is_integer(leaf)
+        or pa.types.is_floating(leaf)
+        or pa.types.is_boolean(leaf)
+    ):
+        if name in ("timestamp", "frame_index"):
+            raise ValueError(f"Expected numeric Parquet column {name!r}")
+        return None
+
+    shape = [len(column)]
+    stride = 1
+    while True:
+        if column.null_count:
+            pos = pc.index(pc.is_null(column), True).as_py()
+            raise ValueError(
+                f"Invalid Parquet column {name!r}: null at row {pos // stride}"
+            )
+        if not sequence(column.type):
+            return column.to_numpy(zero_copy_only=False).reshape(shape)
+        sizes = pc.list_value_length(column)
+        width = sizes[0].as_py() if len(sizes) else getattr(column.type, "list_size", 0)
+        if len(sizes):
+            pos = pc.index(pc.not_equal(sizes, width), True).as_py()
+            if pos >= 0:
+                raise ValueError(
+                    f"Invalid Parquet column {name!r}: inconsistent shape at row {pos // stride}"
+                )
+        stride *= width
+        shape.append(width)
+        column = pc.list_flatten(column)
+
+
 def table(p, ep=None):
     import pyarrow.parquet as pq
 
@@ -265,14 +312,10 @@ def table(p, ep=None):
         p, filters=[("episode_index", "=", int(ep))] if ep is not None else None
     )
     out = {}
-    for k, v in tab.to_pydict().items():
-        try:
-            a = np.asarray(v)
-        except ValueError as error:
-            if k == "timestamp":
-                raise ValueError("Invalid Parquet timestamp column") from error
-            continue
-        _add_numeric(out, k, a)
+    for k, column in zip(tab.column_names, tab.columns, strict=True):
+        a = _parquet_array(k, column)
+        if a is not None:
+            _add_numeric(out, k, a)
     if not out:
         raise ValueError("No numeric Parquet columns")
     return out
