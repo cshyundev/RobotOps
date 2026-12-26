@@ -184,3 +184,119 @@ def test_dry_run_and_commit_reject_same_collision(isolated):
     registry.change("demo", isolated)
     with pytest.raises(ValueError, match="Duplicate"):
         registry.change("demo-0", isolated / "b.npz", dry_run=True)
+
+
+@pytest.mark.parametrize("group_first", [False, True])
+@pytest.mark.parametrize("offline", [False, True])
+def test_pinned_id_beats_newly_discovered_file(isolated, group_first, offline):
+    import hashlib
+
+    external = isolated.parent / "external.npz"
+    np.savez(external, timestamp=np.arange(5))
+    key = "lab-f" + hashlib.sha256(b"later.npz").hexdigest()[:14]
+    pairs = [("lab", isolated), (key, external)]
+    for name, folder in pairs if group_first else reversed(pairs):
+        registry.change(name, folder)
+
+    if offline:
+        external = external.rename(isolated.parent / "moved.npz")
+    np.savez(isolated / "later.npz", timestamp=np.arange(10))
+    cfg = registry.STATE / "sources.json"
+    original = cfg.read_bytes()
+    details = []
+    rows = catalog(diagnostics=details)
+    assert rows["lab-0"].path.name == "b.npz"
+    if offline:
+        assert key not in rows
+    else:
+        assert rows[key].path == external
+    group = next(d for d in details if d["name"] == "lab")
+    assert group["status"] == "partial" and group["episodes"] == 1
+    assert group["conflicts"] == [key]
+    assert registry.change("lab", dry_run=True)["removed"] == ["lab-0"]
+    plan = registry.change(key, external, replace=True, dry_run=True)
+    assert plan["kept"] == [key]
+    assert cfg.read_bytes() == original
+    registry.change(key, external, replace=True)
+    assert catalog()[key].path == external
+    assert registry.change(key, dry_run=True)["reassigned"] == [key]
+    registry.change(key)
+    assert catalog()[key].path.name == "later.npz"
+
+
+def test_two_pinned_claims_cannot_silently_choose_by_json_order(isolated):
+    for names in (("one", "two"), ("two", "one")):
+        cfg = {k: dict(path=str(isolated), files={"b.npz": "alias"}) for k in names}
+        details = []
+        assert not catalog(custom=cfg, diagnostics=details)
+        assert all(
+            d.get("conflicts") == ["alias"] and d["status"] == "unavailable"
+            for d in details
+        )
+
+
+def test_ambiguous_builtin_keeps_sibling_visible(isolated):
+    np.savez(isolated / "other.npz", t=np.arange(3))
+    cfg = {
+        "group": dict(
+            path=str(isolated), files={"b.npz": "built-in", "other.npz": "good"}
+        )
+    }
+    rows, details = registry.registered_rows(["built-in"], cfg)
+    assert [x.id for x in rows] == ["good"]
+    assert details[0]["conflicts"] == ["built-in"]
+
+
+def test_disappeared_owner_preserved_when_new_id_is_only_available_row(isolated):
+    import hashlib
+
+    key = "demo-f" + hashlib.sha256(b"b.npz").hexdigest()[:14]
+    cfg = {"demo": str(isolated), key: str(isolated.parent / "absent.npz")}
+    details = []
+    assert not catalog(custom=cfg, diagnostics=details)
+    assert details[0]["episodes"] == 0 and details[0]["status"] == "unavailable"
+    assert details[0]["conflicts"] == [key]
+
+
+def test_missing_shard_conflict_is_an_issue_even_for_expected_subset(
+    isolated, monkeypatch
+):
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    from robotops import doctor
+
+    root = isolated.parent / "lerobot"
+    meta = root / "meta"
+    meta.mkdir(parents=True)
+    (meta / "info.json").write_text(json.dumps(dict(features={}, total_episodes=4)))
+    chunk = root / "data/chunk-000"
+    chunk.mkdir(parents=True)
+    for i in range(2):
+        pq.write_table(
+            pa.table({"timestamp": [0.0, 0.1]}), chunk / f"episode_{i:06}.parquet"
+        )
+        if not i:
+            registry.change("lab", root)
+            registry.change("lab-1", isolated / "b.npz")
+    monkeypatch.setattr(doctor, "STATE", registry.STATE)
+    result = doctor.doctor()
+    assert "lab: Conflicting IDs: lab-1" in result["issues"]
+    assert not result["ok"]
+    group = next(s for s in result["sources"] if s["name"] == "lab")
+    assert group["episodes"] == 1 and group["not_local"] == 2 and group["declared"] == 4
+    assert group["conflicts"] == ["lab-1"]
+
+
+def test_do_not_register_over_invalid_alias_map(isolated):
+    registry.STATE.mkdir()
+    cfg = registry.STATE / "sources.json"
+    cfg.write_text(
+        json.dumps({"broken": {"path": str(isolated), "files": {"b.npz": 4}}})
+    )
+    original = cfg.read_bytes()
+    for preview in True, False:
+        with pytest.raises(ValueError):
+            registry.change("new", isolated, dry_run=preview)
+    assert registry.change("broken", dry_run=True)["previous_status"] == "unavailable"
+    assert cfg.read_bytes() == original

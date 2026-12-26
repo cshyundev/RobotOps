@@ -61,7 +61,9 @@ def doctor(gpu=False, weights=None):
             f"{r['name']}: {r.get('error') or r.get('missing')}"
             for r in detail
             if r["status"] != "ok"
-            and not (r["status"] == "partial" and "declared" in r)
+            and not (
+                r["status"] == "partial" and "declared" in r and not r.get("error")
+            )
         )
         if not c:
             result["issues"].append(

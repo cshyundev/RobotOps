@@ -4,6 +4,7 @@ import fcntl
 import hashlib
 import json
 import re
+from collections import defaultdict
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
@@ -107,12 +108,23 @@ def coverage(detail, items):
         detail.update(status="inconsistent", error="More local episodes than declared")
 
 
-def registered_rows(occupied, config=None):
+def registered_rows(occupied, config=None, *, exclude=None):
     cfg = registrations() if config is None else config
     details = []
     rows = []
     seen = set(occupied)
+    # A dataset may gain episodes after registration. Resolve saved claims even
+    # when the pinned file is offline or its entry appears later in sources.json.
+    owners = defaultdict(set)
     for name, definition in cfg.items():
+        try:
+            for key in _reserved(name, definition):
+                owners[key].add(name)
+        except ValueError:
+            pass  # The per-source parser below reports invalid ID maps.
+    for name, definition in cfg.items():
+        if name == exclude:
+            continue
         path = (
             definition
             if isinstance(definition, str)
@@ -125,19 +137,27 @@ def registered_rows(occupied, config=None):
             if not isinstance(path, str) or not path:
                 raise ValueError("Invalid source path")
             items = _parse(name, definition)
-            collisions = seen.intersection(s.id for s in items)
-            if collisions:
-                raise ValueError(
-                    "Conflicting IDs: " + ", ".join(sorted(collisions)[:4])
-                )
-            info.update(episodes=len(items), status="ok")
+            collisions = {
+                s.id for s in items if s.id in seen or owners.get(s.id, set()) - {name}
+            }
+            info.update(status="ok")
             coverage(info, items)
-            rows.extend(items)
-            seen.update(s.id for s in items)
             if isinstance(definition, dict) and definition.get("files"):
                 missing = set(definition["files"]) - {s.path.name for s in items}
                 if missing:
                     info.update(status="partial", missing=sorted(missing))
+            if collisions:
+                items = [s for s in items if s.id not in collisions]
+                info["conflicts"] = sorted(collisions)
+                msg = "Conflicting IDs: " + ", ".join(info["conflicts"][:4])
+                info["error"] = (
+                    info["error"] + ". " if info.get("error") else ""
+                ) + msg
+                if info["status"] != "inconsistent":
+                    info["status"] = "partial" if items else "unavailable"
+            info["episodes"] = len(items)
+            rows.extend(items)
+            seen.update(s.id for s in items)
         except (
             OSError,
             OverflowError,
@@ -152,11 +172,33 @@ def registered_rows(occupied, config=None):
     return rows, details
 
 
-def _preview(name, cfg, action, ids=(), path=None):
+def _occupied(name, cfg, *, removing=False):
+    from .data import catalog
+
+    occupied = set(catalog(custom={}))
+    # Omit this row from the results, keeping its reservations active so an
+    # offline owner can still relocate to a valid path during a collision.
+    others, _ = registered_rows(occupied, cfg, exclude=name)
+    occupied.update(s.id for s in others)
+    for key, definition in cfg.items():
+        if key != name:
+            try:
+                occupied.update(_reserved(key, definition))
+            except ValueError:
+                if not removing:
+                    raise  # Do not assign a new ID through a broken registration.
+    return occupied
+
+
+def _preview(name, cfg, action, ids=(), path=None, *, entry=None, occupied=None):
+    from .data import catalog
+
     previous = set()
     old_status = None
     if name in cfg:
-        rows, details = registered_rows((), {name: cfg[name]})
+        if occupied is None:
+            occupied = _occupied(name, cfg, removing=True)
+        rows, details = registered_rows(occupied, {name: cfg[name]})
         old_status = details[0]["status"]
         previous.update(s.id for s in rows)
         try:
@@ -164,6 +206,13 @@ def _preview(name, cfg, action, ids=(), path=None):
         except ValueError:
             pass  # A malformed entry can still be explicitly removed.
     after = set(ids)
+    removed = previous - after
+    reassigned = set()
+    if removed:
+        proposed = {k: v for k, v in cfg.items() if k != name}
+        if entry is not None:
+            proposed[name] = entry
+        reassigned = removed.intersection(catalog(custom=proposed))
     return dict(
         dry_run=True,
         action=action,
@@ -172,14 +221,15 @@ def _preview(name, cfg, action, ids=(), path=None):
         previous_status=old_status,
         ids=sorted(previous) if action == "remove" else list(ids),
         added=sorted(after - previous),
-        removed=sorted(previous - after),
+        removed=sorted(removed),
+        reassigned=sorted(reassigned),
         kept=sorted(previous & after),
         files_deleted=0,
     )
 
 
 def change(name, path=None, *, replace=False, dry_run=False):
-    from .data import catalog, discover
+    from .data import discover
 
     if not re.fullmatch("[a-zA-Z][a-zA-Z0-9_-]{0,50}", name):
         raise ValueError("Invalid source name")
@@ -208,19 +258,23 @@ def change(name, path=None, *, replace=False, dry_run=False):
             elif isinstance(old, dict) and isinstance(old.get("files", {}), dict):
                 entry["files"] = old.get("files", {})
         items = _parse(name, entry)
-        other = {k: v for k, v in cfg.items() if k != name}
-        occupied = catalog(custom=other)
+        occupied = _occupied(name, cfg)
         ids = [s.id for s in items]
         if not _directory(p):
             entry["ids"] = ids
-        reserved = set(occupied)
-        for key, definition in other.items():
-            reserved.update(_reserved(key, definition))
-        conflict = reserved.intersection(set(ids) | _reserved(name, entry))
+        conflict = occupied.intersection(set(ids) | _reserved(name, entry))
         if conflict:
             raise ValueError(f"Duplicate episode ID: {sorted(conflict)[:5]}")
         if dry_run:
-            return _preview(name, cfg, "relocate" if replace else "add", ids, p)
+            return _preview(
+                name,
+                cfg,
+                "relocate" if replace else "add",
+                ids,
+                p,
+                entry=entry,
+                occupied=occupied,
+            )
         cfg[name] = entry
         write(STATE / "sources.json", cfg)
         return ids
