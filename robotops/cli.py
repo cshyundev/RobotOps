@@ -275,8 +275,19 @@ def dispatch():
             )
         if name == "preview":
             p.add_argument("--step", type=int, default=0)
-        if name == "submit":
-            p.add_argument("--queue-only", action="store_true")
+        if name in ("submit", "resume", "retry"):
+            p.add_argument(
+                "--queue-only",
+                action="store_true",
+                help="Queue without starting a worker",
+            )
+        if name == "worker":
+            p.add_argument(
+                "--id",
+                action="append",
+                metavar="ID",
+                help="Run only this queued job if the queue lock is free",
+            )
         if name in ("remote", "add", "remove", "relocate"):
             p.add_argument("--dry-run", action="store_true")
         if name == "lineage":
@@ -489,6 +500,25 @@ def dispatch():
             jobs.submit(jobs.load_yaml(a.file), not a.queue_only),
             queue_only=a.queue_only,
         )
+    elif c == "worker" and a.id is not None:
+        if len(a.id) != 1:
+            parser.error("Use worker --id with one job ID")
+        key = a.id[0]
+        result = jobs.run_one(key)
+        if result is None:
+            print(
+                f"Queue busy · {key} · 다른 워커가 큐를 사용 중입니다.", file=sys.stderr
+            )
+            sys.exit(3)
+        show(result)
+        if result["status"] == "queued":
+            print(
+                f"모델 패키지 필요 · {key} · models 환경에서 robotctl worker --id {key}로 다시 실행하세요.",
+                file=sys.stderr,
+            )
+            sys.exit(3)
+        if result["status"] != "completed":
+            sys.exit(2)
     elif c == "worker":
         pending = jobs.worker()
         if pending:
@@ -603,10 +633,12 @@ def dispatch():
     elif c == "export-job":
         show(jobs.export_job(a.id, a.out))
     elif c == "retry":
-        _submitted(jobs.retry(a.id))
+        _submitted(jobs.retry(a.id, launch=not a.queue_only), queue_only=a.queue_only)
     elif c == "resume":
-        jobs.resume(a.id)
-        if jobs.waiting_for_models(a.id):
+        jobs.resume(a.id, launch=not a.queue_only)
+        if a.queue_only:
+            print(a.id)
+        elif jobs.waiting_for_models(a.id):
             _queue_notice([a.id])
     elif c == "cancel":
         jobs.cancel(a.id)

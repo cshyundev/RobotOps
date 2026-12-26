@@ -396,3 +396,28 @@ def test_broken_gpu_monitor_does_not_fail_cpu_job(isolated, monkeypatch, problem
     assert state["status"] == "completed"
     assert state["gpu_error"]
     assert "gpu" not in state
+
+
+def test_selected_worker_avoids_unrelated_queue_state(isolated):
+    import fcntl
+
+    waiting, stale, chosen = [
+        jobs.submit(dict(steps=[command("pass")]), launch=False) for _ in range(3)
+    ]
+    for key in (stale, chosen):
+        item = dict(jobs.status(key), status="running", pid=123, child=456)
+        write(jobs.job(key) / "state.json", item)
+    with (jobs.ROOT / "lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        assert jobs.run_one(chosen) is None
+        assert jobs.status(chosen)["status"] == "running"
+    stopped = jobs.run_one(chosen)
+    assert stopped["status"] == "interrupted"
+    assert "pid" not in stopped and "child" not in stopped
+    assert not (jobs.job(chosen) / "step-00").exists()
+    jobs.resume(chosen, launch=False)
+    assert jobs.run_one(chosen)["status"] == "completed"
+    with pytest.raises(ValueError, match="completed"):
+        jobs.run_one(chosen)
+    assert jobs.status(stale)["status"] == "running"
+    assert jobs.status(waiting)["status"] == "queued"

@@ -338,11 +338,11 @@ def export_job(id, out):
         return dict(**summary, folder=str(out))
 
 
-def retry(id):
-    return submit(evidence.specification(job(id), status(id)), parent=id)
+def retry(id, *, launch=True):
+    return submit(evidence.specification(job(id), status(id)), parent=id, launch=launch)
 
 
-def resume(id):
+def resume(id, *, launch=True):
     with _transition(id) as s:
         if s["status"] not in ("failed", "interrupted", "cancelled"):
             raise ValueError("Resume requires a stopped job")
@@ -353,7 +353,8 @@ def resume(id):
         folder = job(id)
         (folder / "cancel").unlink(missing_ok=True)
         write(folder / "state.json", s)
-    wake()
+    if launch:
+        wake()
 
 
 def cancel(id):
@@ -523,6 +524,36 @@ def waiting_for_models(id):
     return current["status"] == "queued" and _needs_runtime(current)
 
 
+def _interrupt(id):
+    """Only the exclusive queue lock holder can declare a running job abandoned."""
+    with _transition(id) as item:
+        if item["status"] == "running":
+            item.pop("child", None)
+            item.pop("pid", None)
+            item.update(status="interrupted", ended=now())
+            write(job(id) / "state.json", item)
+        return item
+
+
+def run_one(id):
+    """Process only one queued ID, or recover its stale running state without replay."""
+    status(id)  # Reject missing or invalid IDs before opening the queue lock.
+    with (ROOT / "lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return None
+        item = status(id)
+        if item["status"] == "running":
+            return _interrupt(id)
+        if item["status"] != "queued":
+            raise ValueError(f"{id} is {item['status']}. Expected a queued job.")
+        if missing_model_packages() and _needs_runtime(item):
+            return item
+        execute(id, lock.fileno())
+        return status(id)
+
+
 def worker():
     """Drain eligible work and return IDs still queued for a model-capable worker."""
     ROOT.mkdir(exist_ok=True, parents=True)
@@ -530,10 +561,7 @@ def worker():
         fcntl.flock(lock, fcntl.LOCK_EX)
         for s in list_jobs():
             if s["status"] == "running":
-                s.pop("child", None)
-                s.pop("pid", None)
-                s.update(status="interrupted", ended=now())
-                write(job(s["id"]) / "state.json", s)
+                _interrupt(s["id"])
         base_only = bool(missing_model_packages())
         deferred = set()
         while True:

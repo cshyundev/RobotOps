@@ -26,6 +26,17 @@ def needs_models(command, arguments):
             key = arguments[0]
             start = jobs.status(key)["step"] if command == "resume" else 0
             return requires_models(read(jobs.job(key) / "job.json"), start)
+        if command == "worker" and arguments:
+            if len(arguments) == 2 and arguments[0] == "--id":
+                key = arguments[1]
+            elif len(arguments) == 1 and arguments[0].startswith("--id="):
+                key = arguments[0].split("=", 1)[1]
+            else:
+                return False
+            state = jobs.status(key)
+            return state["status"] == "queued" and requires_models(
+                read(jobs.job(key) / "job.json"), state["step"]
+            )
         if command == "worker" and not arguments:
             for state in jobs.list_jobs():
                 if state["status"] != "queued":

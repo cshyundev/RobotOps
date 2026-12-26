@@ -139,3 +139,54 @@ def test_auto_submit_explains_missing_runtime(base, monkeypatch, capsys):
     job_id = out.out.strip()
     assert jobs.status(job_id)["status"] == "queued"
     assert job_id in out.err and "models" in out.err
+
+
+def test_selected_worker_defers_only_named_job(base, monkeypatch, capsys):
+    import json
+
+    first = enqueue(neural())
+    cpu = enqueue(audit())
+    assert needs_models("worker", ["--id", first])
+    assert needs_models("worker", ["--id=" + first])
+    assert not needs_models("worker", ["--id", cpu])
+    assert not needs_models("worker", ["--id", "not-an-id"])
+    before = {key: files(key) for key in (first, cpu)}
+    monkeypatch.setattr(sys, "argv", ["robotctl", "worker", "--id", first])
+    with pytest.raises(SystemExit) as exc:
+        cli.main()
+    output = capsys.readouterr()
+    assert exc.value.code == 3 and "--id " + first in output.err
+    assert json.loads(output.out) == jobs.status(first)
+    assert all(files(key) == before[key] for key in before)
+    monkeypatch.setattr(sys, "argv", ["robotctl", "worker", "--id=" + cpu])
+    cli.main()
+    assert json.loads(capsys.readouterr().out)["status"] == "completed"
+    assert files(first) == before[first]
+
+
+def test_explicit_resume_and_retry_do_not_wake_a_worker(base, monkeypatch, capsys):
+    monkeypatch.setattr(jobs, "wake", lambda: pytest.fail("unexpected wake"))
+    key = enqueue(neural())
+    jobs.cancel(key)
+    for action in ("resume", "retry"):
+        args = [key, "--queue-only"]
+        assert not needs_models(action, args)
+        monkeypatch.setattr(sys, "argv", ["robotctl", action, *args])
+        cli.main()
+        new = capsys.readouterr().out.strip()
+        assert jobs.status(new)["status"] == "queued"
+        if action == "retry":
+            assert new != key and jobs.status(new)["parent"] == key
+        else:
+            assert new == key
+
+
+@pytest.mark.parametrize(
+    "args", [["--id", "bad"], ["--id", "1" * 16], ["--id", "1" * 16, "--id", "2" * 16]]
+)
+def test_invalid_worker_selection_cannot_drain_queue(base, monkeypatch, args):
+    key = enqueue(audit())
+    monkeypatch.setattr(sys, "argv", ["robotctl", "worker", *args])
+    with pytest.raises(SystemExit) as exc:
+        cli.main()
+    assert exc.value.code == 2 and jobs.status(key)["status"] == "queued"
