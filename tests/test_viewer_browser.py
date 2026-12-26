@@ -24,12 +24,15 @@ def test_real_browser(tmp_path):
         "ROBOTOPS_BENCH": str(tmp_path / "empty"),
     }
     for id in ("a", "b"):
+        pos = np.arange(30).reshape(10, 3) * 0.001
+        pos[4, 2] = np.nan
         np.savez(
             tmp_path / f"{id}.npz",
             t=np.arange(10) / 30,
             **({"right": np.ones((10, 10, 10, 3), np.uint8)} if id == "b" else {}),
             rgb=np.zeros((10, 10, 10, 3), np.uint8),
-            pos=np.arange(30).reshape(10, 3) * 0.001,
+            pos=pos,
+            absent=np.full(10, np.nan),
         )
     write(
         tmp_path / "state/sources.json",
@@ -78,6 +81,18 @@ def test_real_browser(tmp_path):
             page.goto(base)
             sync.expect(page.locator("#title")).to_have_text("a.npz")
             sync.expect(page.locator("#photos[data-frame]")).to_have_count(1)
+            page.select_option("#channel", "absent")
+            assert "Infinity" not in page.locator("#readout").inner_text()
+            page.select_option("#channel", "pos")
+            page.select_option("#dim", "2")
+            page.evaluate("setFrame(4)")
+            sync.expect(page.locator("#value")).to_have_text("—")
+            assert page.evaluate("dots.length===1 && !dots[0][0].visible")
+            assert page.evaluate(
+                "scene.children.filter(m=>m.isLineSegments && !m.isGridHelper && m.type!=='GridHelper').some(m=>m.geometry.attributes.position.count===14)"
+            )
+            page.evaluate("setFrame(5)")
+            assert page.evaluate("dots[0][0].visible")
             held = []
             page.route("**/episode?id=b", lambda route: held.append(route), times=1)
             page.click("#review")

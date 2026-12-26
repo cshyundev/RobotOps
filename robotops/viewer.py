@@ -14,7 +14,7 @@ from urllib.parse import parse_qs, urlparse
 import numpy as np
 
 from .checks import label_spans, validate
-from .data import catalog, load
+from .data import capture_difference, catalog, load
 from .geometry import mesh_data
 from .playback import Playback
 from .review import neighbors, overview
@@ -48,8 +48,9 @@ def payload(e):
             continue
         x = v.reshape(len(v), -1)
         if k.startswith("capture_ts_ns."):
-            x = (x - x[0]) * 1e-9
-            k += " Δs"
+            x = capture_difference(x, x[0]) * 1e-9
+            data[k + " Δs"] = clean(x, 9)
+            continue
         data[k] = clean(x)
     return dict(
         id=e.src.id,
@@ -70,7 +71,7 @@ def payload(e):
             if i not in invalid
         ],
         checks=validate(e),
-        robot=bool(e.robot),
+        robot=bool(e.robot.get("links")),
         names=e.robot.get("names", []),
         q=clean(e.robot.get("q", [])),
     )

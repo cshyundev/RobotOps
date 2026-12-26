@@ -181,3 +181,19 @@ def test_cancel(tmp_path, monkeypatch):
     (jobs.job(id) / "cancel").touch()
     jobs.worker()
     assert jobs.status(id)["status"] == "cancelled"
+
+
+def test_viewer_unsigned_capture_delta():
+    from robotops.viewer import payload
+
+    times = np.array(
+        [2**63 + 5_000_000, 2**63 + 4_000_000, 2**63 + 5_000_039], dtype=np.uint64
+    )
+    e = Episode(
+        Source("test", "test", "test", Path(".")),
+        np.arange(3),
+        "index",
+        {"capture_ts_ns.cam": times},
+    )
+    signal = payload(e)["signals"]["capture_ts_ns.cam Δs"]
+    np.testing.assert_allclose(np.array(signal)[:, 0], [0, -0.001, 39e-9], atol=1e-12)

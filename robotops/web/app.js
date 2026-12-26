@@ -116,7 +116,8 @@ function sceneInit(){
  meshes=[];dots=[];scene=null;let target=$('scene');target.querySelectorAll('.blank').forEach(x=>x.remove());
  if(gl)gl.domElement.style.display='none';
  $('legend').replaceChildren();$('reset').disabled=false;
- let paths=Object.entries(e.paths);
+ const validPoint=v=>Array.isArray(v)&&v.length===3&&v.every(Number.isFinite);
+ let paths=Object.entries(e.paths).filter(([,vals])=>vals.length===n&&vals.some(validPoint));
  $('sceneTitle').textContent=e.robot?'로봇 자세 · URDF':paths.length?'3D 궤적':e.labels.length?'작업 구간':'상태와 행동';
  if(!paths.length){
   $('reset').disabled=true;
@@ -135,8 +136,13 @@ function sceneInit(){
  for(const [x,y,z,p] of [[3,-2,5,2.9],[-2,4,1,1.6]]){let l=new THREE.DirectionalLight(0xffffff,p);l.position.set(x,y,z);scene.add(l)}
  const bounds=new THREE.Box3();
  paths.forEach(([name,vals],idx)=>{
-  let pts=vals.map(v=>new THREE.Vector3(...v)),color=palette[idx%4];pts.forEach(p=>bounds.expandByPoint(p));
-  let line=new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),new THREE.LineBasicMaterial({color,transparent:true,opacity:.78}));
+  const pts=vals.map(v=>validPoint(v)?new THREE.Vector3(...v):null),color=palette[idx%4],segments=[];
+  pts.forEach((p,k)=>{
+   if(!p)return;
+   bounds.expandByPoint(p);
+   if(k&&pts[k-1])segments.push(pts[k-1],p);
+  });
+  let line=new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(segments),new THREE.LineBasicMaterial({color,transparent:true,opacity:.78}));
   scene.add(line);let dot=new THREE.Mesh(new THREE.SphereGeometry(.012,16,12),new THREE.MeshBasicMaterial({color}));scene.add(dot);dots.push([dot,pts]);
   let s=el('span','● '+name+'  ');s.style.color=color;$('legend').append(s)
  });
@@ -155,7 +161,7 @@ function render(){
  let d=radius*3.2*zoom/Math.min(cam.aspect,1);
  cam.position.copy(focus).add(new THREE.Vector3(Math.cos(yaw)*Math.cos(pitch),Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch)).multiplyScalar(d));cam.lookAt(focus);
  for(const [m,v] of meshes){m.matrix.set(...v[i],0,0,0,1);m.matrixWorldNeedsUpdate=true}
- for(const [m,v] of dots)m.position.copy(v[i]);gl.render(scene,cam)
+ for(const [m,v] of dots){m.visible=!!v[i];if(m.visible)m.position.copy(v[i])}gl.render(scene,cam)
 }
 function dims(){
  const a=e.signals[$('channel').value];opts('dim',a?a[0].map((v,k)=>[k,'['+k+']']):[]);plotData()
@@ -174,12 +180,13 @@ function graph(){
  const [c,W,H]=canvas('plot'),a=plots;
  if(!a.length){$('value').textContent='수치 채널 없음';$('readout').textContent='영상과 구간 정보만 제공';return}
  let lo=Infinity,hi=-Infinity;for(let v of a)if(Number.isFinite(v)){lo=Math.min(lo,v);hi=Math.max(hi,v)}
+ if(!Number.isFinite(lo)){$('value').textContent='—';$('readout').textContent='선택한 축에 유효한 값이 없습니다.';return}
  const px=k=>16+(W-32)*k/Math.max(n-1,1),py=v=>H-12-(v-lo)/(hi-lo||1)*(H-26);
  c.strokeStyle='#303c45';for(let k=0;k<=4;k++){c.beginPath();c.moveTo(16,12+k*(H-24)/4);c.lineTo(W-16,12+k*(H-24)/4);c.stroke()}
  c.strokeStyle='#6be2bd';c.lineWidth=1.5;c.beginPath();let on=false;
  a.forEach((v,k)=>{if(v===null){on=false;return}c[on?'lineTo':'moveTo'](px(k),py(v));on=true});c.stroke();
- c.fillStyle='#ffb966';for(let k of issues)c.fillRect(px(k)-1,py(a[k])-2,4,4);
- c.fillStyle='#e1f5ef';c.fillRect(px(i),6,1,H-12);c.beginPath();c.arc(px(i),py(a[i]),4,0,Math.PI*2);c.fill();
+ c.fillStyle='#ffb966';for(let k of issues)if(Number.isFinite(a[k]))c.fillRect(px(k)-1,py(a[k])-2,4,4);
+ c.fillStyle='#e1f5ef';c.fillRect(px(i),6,1,H-12);if(Number.isFinite(a[i])){c.beginPath();c.arc(px(i),py(a[i]),4,0,Math.PI*2);c.fill()}
  $('value').textContent=a[i]?.toFixed(5)??'—';$('readout').textContent='MIN '+lo.toFixed(4)+'   MAX '+hi.toFixed(4)+'    ·    '+(e.signals[$('channel').value][i].slice(0,8).map(x=>x?.toFixed(3)??'—').join('  '))
 }
 function setFrame(k){

@@ -481,7 +481,7 @@ def load(src):
             e.cameras["video"] = p.with_suffix(".mp4")
         if fam == "Mobile UMI":
             t = a["capture_ts_ns.cam0"]
-            e.t = (t - t[0]) * 1e-9
+            e.t = capture_difference(t, t[0]) * 1e-9
             e.clock = "capture"
             s = a["observation.state"]
             e.paths = {"Right": s[:, :3], "Left": s[:, 10:13]}
@@ -489,7 +489,9 @@ def load(src):
             a["left_width_mm"] = s[:, 19]
             a["clock_delta_ms"] = (a["timestamp"] - e.t) * 1000
             for k in (2, 3):
-                a[f"camera_{k}_offset_ms"] = (a[f"capture_ts_ns.cam{k}"] - t) * 1e-6
+                a[f"camera_{k}_offset_ms"] = (
+                    capture_difference(a[f"capture_ts_ns.cam{k}"], t) * 1e-6
+                )
             for k, j in [("right_R", 3), ("left_R", 13)]:
                 x, y = s[:, j : j + 3], s[:, j + 3 : j + 6]
                 a[k] = np.stack([x, y, np.cross(x, y)], axis=1)
@@ -584,6 +586,16 @@ def load(src):
     else:
         clock = "recorded"
     return _paths(Episode(src, t, clock, a, c))
+
+
+def capture_difference(samples, origin):
+    """Preserve signed nanosecond differences before converting epoch values to float."""
+    samples, origin = np.asarray(samples), np.asarray(origin)
+    if samples.dtype.kind in "iu" and origin.dtype.kind in "iu":
+        return np.asarray(
+            samples.astype(object) - origin.astype(object), dtype=np.float64
+        )
+    return samples.astype(np.float64) - origin.astype(np.float64)
 
 
 def _paths(e):
