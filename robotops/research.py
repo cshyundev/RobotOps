@@ -4,6 +4,8 @@ import ast
 import json
 import os
 import re
+import tempfile
+from contextlib import ExitStack
 from pathlib import Path
 
 from .util import sha
@@ -153,8 +155,108 @@ def inspect(path):
     return dict(source=path.name, files=result)
 
 
+def export(path, dest, html=None):
+    """Stage complete files beside each destination, then link without clobbering."""
+    targets = [Path(dest).expanduser()]
+    if html is not None:
+        targets.append(Path(html).expanduser())
+    for target in targets:
+        if target.is_symlink() or target.exists():
+            raise FileExistsError(target)
+    if len(targets) == 2:
+        a, b = (p.resolve() for p in targets)
+        if a.is_relative_to(b) or b.is_relative_to(a):
+            raise ValueError("Choose separate JSON and HTML files")
+    data = inspect(Path(path))
+    with ExitStack() as stack:
+        staged = []
+        for i, target in enumerate(targets):
+            target.parent.mkdir(exist_ok=True, parents=True)
+            f = stack.enter_context(
+                tempfile.NamedTemporaryFile(
+                    dir=target.parent, mode="w", encoding="utf-8"
+                )
+            )
+            if i == 0:
+                json.dump(data, f, ensure_ascii=False, indent=2, allow_nan=False)
+            else:
+                f.write(render(data))
+            f.flush()
+            staged.append((Path(f.name), target))
+        published = []
+        try:
+            for pending, target in staged:
+                os.link(pending, target)
+                published.append((pending, target))
+        except BaseException:
+            for pending, target in reversed(published):
+                try:
+                    if os.path.samestat(pending.stat(), target.lstat()):
+                        target.unlink()
+                except FileNotFoundError:
+                    pass
+            raise
+
+
+def _positive(x):
+    return type(x) is int and x > 0
+
+
+def _text(value):
+    return isinstance(value, str) and bool(value)
+
+
+def _validate_file(item, i):
+    """Validate fields consumed by both the CLI and the offline browser."""
+
+    def require(ok, field):
+        if not ok:
+            raise ValueError(f"Invalid source index at files[{i}].{field}")
+
+    require(isinstance(item, dict) and _text(item.get("file")), "file")
+    for field in ("definitions", "sections", "imports", "links"):
+        require(isinstance(item.get(field, []), list), field)
+    for field in ("error", "skipped"):
+        if field in item:
+            require(isinstance(item[field], str), field)
+    for field in ("imports", "links"):
+        require(all(map(_text, item.get(field, []))), field)
+    for d in item.get("definitions", []):
+        require(
+            isinstance(d, dict)
+            and _text(d.get("name"))
+            and ("qualified" not in d or _text(d["qualified"]))
+            and d.get("kind", "definition")
+            in ("class", "method", "function", "definition")
+            and _positive(d.get("line"))
+            and _positive(d.get("end"))
+            and d["end"] >= d["line"],
+            "definitions",
+        )
+    for s in item.get("sections", []):
+        require(
+            isinstance(s, dict)
+            and _text(s.get("text"))
+            and _positive(s.get("line"))
+            and _positive(s.get("page")),
+            "sections",
+        )
+    terms = item.get("terms", {})
+    require(
+        isinstance(terms, dict)
+        and all(
+            _text(k) and isinstance(v, list) and all(map(_positive, v))
+            for k, v in terms.items()
+        ),
+        "terms",
+    )
+
+
 def entries(index):
-    for f in index["files"]:
+    if not isinstance(index, dict) or not isinstance(index.get("files"), list):
+        raise ValueError("Expected a source index with a files list")
+    for i, f in enumerate(index["files"]):
+        _validate_file(f, i)
         path = f["file"]
 
         def item(kind, name, location=""):

@@ -7,7 +7,7 @@ from pathlib import Path
 from . import jobs
 from .checks import validate
 from .data import catalog, load
-from .util import read, write
+from .util import read
 
 
 def dispatch():
@@ -330,23 +330,9 @@ def dispatch():
 
         show(lookup(read(Path(a.index)), a.query, a.kind, a.offset, a.limit))
     elif c == "inspect":
-        from .research import inspect, render
+        from .research import export
 
-        dest = Path(a.out)
-        if dest.exists():
-            raise FileExistsError(dest)
-        html = Path(a.html) if a.html else None
-        if html and (
-            html.exists() or html.is_symlink() or html.resolve() == dest.resolve()
-        ):
-            raise FileExistsError(html)
-        data = inspect(Path(a.path))
-        page = render(data) if html else None
-        write(dest, data)
-        if html:
-            html.parent.mkdir(parents=True, exist_ok=True)
-            with html.open("x", encoding="utf-8") as f:
-                f.write(page)
+        export(a.path, a.out, a.html)
     elif c == "fetch":
         from .transfer import fetch
 
