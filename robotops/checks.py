@@ -181,6 +181,8 @@ def validate(e, deep=False, checks=()):
             )
         if e.clock in ("derived", "presentation"):
             skip("capture.jitter", "촬영 원시각 미제공")
+    if o.get("annotation") and not e.meta.get("sidecar"):
+        add("annotation.file", "FAIL", "목록에 지정된 구간 정보 파일을 읽지 못했습니다")
     if o.get("sha256") and deep:
         add(
             "file.sha256",

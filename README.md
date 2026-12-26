@@ -117,6 +117,8 @@ uv run --all-extras robotctl view
 {"timestamp":[0.0,0.04],"signals":{"grip":[0.02,0.03]},"segments":[{"start_ms":0,"end_ms":80,"label":"close"}]}
 ```
 
+SubtaskBench의 `manifest.csv`에 잘못된 FPS, 프레임 수, 동영상 또는 구간 파일 경로가 있으면 해당 행을 제외한다. 같은 ID를 여러 행이 사용하면 그 ID는 전부 제외한다. 읽을 수 없는 CSV와 열 이름 오류는 해당 목록 전체를 제외하며 다른 등록은 계속 읽는다. EgoDex와 ALOHA에서 같은 ID가 생기는 경우에도 모호한 시연을 제외한다. `sources`와 `doctor`에서 원인을 확인할 수 있다. 파일 목록에 명시된 구간 정보 JSON이 없으면 해당 시연의 `annotation.file` 검사가 실패한다. 일반 MP4 옆의 선택 사항인 JSON에는 적용하지 않는다. 검사 합계에는 선택된 시연만 포함하므로 제외된 자료는 반드시 등록 상태와 함께 확인한다.
+
 ## 검증 규칙
 
 PASS는 실행한 규칙의 통과다. WARN은 사람이 확인할 후보, FAIL은 데이터 또는 읽기 실패, SKIP은 적용할 수 없거나 실행하지 않은 항목이다. 전체 통과를 하나의 정책 성능 점수로 환산하지 않는다.

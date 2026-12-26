@@ -4,8 +4,10 @@ import csv
 import os
 import re
 import threading
+import warnings
 import zipfile
 import zlib
+from collections import Counter
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
@@ -400,6 +402,100 @@ def discover(p, prefix="custom"):
     return [Source(prefix, "Local", p.name, p)]
 
 
+def _append_group(rows, items, name, path, diagnostics, problems=None, counts=None):
+    """Prevent a later row or directory from silently replacing an earlier ID."""
+    problems = list(problems or ())
+    counts = counts if counts is not None else Counter(s.id for s in items)
+    duplicates = sorted(k for k, v in counts.items() if v > 1)
+    if duplicates:
+        problems.append(
+            f"Duplicate IDs ({len(duplicates)}): {', '.join(duplicates[:4])}"
+        )
+    good = [s for s in items if counts[s.id] == 1]
+    rows.extend(good)
+    if not problems:
+        return
+    error = "; ".join(problems[:5])
+    if len(problems) > 5:
+        error += f" (+{len(problems) - 5})"
+    if diagnostics is None:
+        warnings.warn(f"{path.name}: {error}", stacklevel=2)
+    else:
+        diagnostics.append(
+            dict(
+                name=name,
+                path=str(path),
+                builtin=True,
+                episodes=len(good),
+                status="partial" if good else "unavailable",
+                error=error,
+            )
+        )
+
+
+def _bench_row(row):
+    if not all(
+        isinstance(row.get(k), str) and row[k].strip()
+        for k in ("id", "video", "annotation")
+    ):
+        raise ValueError("Missing id, video or annotation")
+    if not row["video"].lower().endswith(".mp4"):
+        raise ValueError("Expected MP4 video")
+    fps = float(row["fps"])
+    frames = int(row["frames"])
+    if not np.isfinite(fps) or fps <= 0 or frames <= 0:
+        raise ValueError("Expected positive FPS and frames")
+    digest = (row.get("sha256") or "").strip().lower()
+    if digest and not re.fullmatch("[a-f0-9]{64}", digest):
+        raise ValueError("Invalid SHA-256")
+    return Source(
+        "bench-" + row["id"],
+        "SubtaskBench",
+        (row.get("topic_ko") or "SubtaskBench") + " · " + row["id"],
+        BENCH / row["video"],
+        dict(
+            annotation=BENCH / row["annotation"], fps=fps, length=frames, sha256=digest
+        ),
+    )
+
+
+def _bench(rows, diagnostics):
+    path = BENCH / "manifest.csv"
+    if not path.exists():
+        return
+    items = []
+    problems = []
+    counts = Counter()
+    try:
+        with path.open(encoding="utf-8-sig", newline="") as f:
+            reader = csv.DictReader(f, strict=True)
+            fields = reader.fieldnames or []
+            if len(set(fields)) != len(fields) or not {
+                "id",
+                "video",
+                "annotation",
+                "fps",
+                "frames",
+            }.issubset(fields):
+                raise ValueError("Missing or duplicate columns")
+            for row in reader:
+                if row.get("id"):
+                    counts["bench-" + row["id"]] += 1
+                try:
+                    if None in row:
+                        raise ValueError("Unexpected columns")
+                    items.append(_bench_row(row))
+                except (KeyError, ValueError, TypeError, OverflowError) as ex:
+                    problems.append(f"row {reader.line_num}: {ex}")
+    except (csv.Error, OSError, ValueError) as ex:
+        # An unreadable tail could contain a second copy of an earlier ID.
+        items.clear()
+        problems.insert(0, str(ex))
+    if not items and not problems:
+        problems.append("Empty manifest")
+    _append_group(rows, items, "bench", path, diagnostics, problems, counts)
+
+
 def catalog(*, custom=None, diagnostics=None):
     rows = []
     for i in [252, 39]:
@@ -447,8 +543,12 @@ def catalog(*, custom=None, diagnostics=None):
     if p.exists():
         rows.append(Source("dex-44", "DexUMI", "Egg carton · 044", p))
     for ext, key, family in [("hdf5", "ego", "EgoDex"), ("parquet", "aloha", "ALOHA")]:
-        for p in sorted((W / "human_ego/raw").rglob("*." + ext)):
-            rows.append(
+        root = W / "human_ego/raw"
+        items = []
+        for p in sorted(root.rglob("*." + ext)):
+            if p.name.startswith(".") or not p.is_file():
+                continue
+            items.append(
                 Source(
                     f"{key}-{p.parent.name}-{p.stem}",
                     family,
@@ -456,23 +556,8 @@ def catalog(*, custom=None, diagnostics=None):
                     p,
                 )
             )
-    if (BENCH / "manifest.csv").exists():
-        with open(BENCH / "manifest.csv", encoding="utf-8-sig") as f:
-            for r in csv.DictReader(f):
-                rows.append(
-                    Source(
-                        "bench-" + r["id"],
-                        "SubtaskBench",
-                        r["topic_ko"] + " · " + r["id"],
-                        BENCH / r["video"],
-                        dict(
-                            annotation=BENCH / r["annotation"],
-                            fps=float(r["fps"]),
-                            length=int(r["frames"]),
-                            sha256=r["sha256"],
-                        ),
-                    )
-                )
+        _append_group(rows, items, key, root, diagnostics)
+    _bench(rows, diagnostics)
     from .registry import registered_rows
 
     groups, detail = registered_rows((s.id for s in rows), custom)
