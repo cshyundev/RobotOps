@@ -36,18 +36,17 @@ def main():
         stderr=sys.stderr,
         start_new_session=True,
     )
-    done = False
     try:
         print(proc.pid, flush=True)
         while proc.poll() is None:
             if select.select([0], [], [], 0.05)[0]:
                 print("Worker stopped or requested cancellation", file=sys.stderr)
                 return 125
-        done = True
         return proc.returncode if proc.returncode >= 0 else 128 - proc.returncode
     finally:
-        if not done:
-            terminate_group(proc)
+        # The leader can exit successfully while its descendants still write.
+        # Close the entire process group before the worker snapshots results.
+        terminate_group(proc)
 
 
 if __name__ == "__main__":

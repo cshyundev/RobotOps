@@ -175,6 +175,15 @@ def execute(id, lock_fd):
             out = folder / f"step-{j:02}"
             if out.is_symlink():
                 raise ValueError(f"Linked step: {out}")
+            # Only audit has its own verified, episode-level resume protocol.
+            # Keep all other partial attempts outside the new step's evidence.
+            if out.exists() and step["task"] != "audit":
+                if not out.is_dir() or not s.get("resumed"):
+                    raise ValueError(f"Unexpected step output: {out}")
+                saved = folder / f"partial-{j:02}-{uuid.uuid4().hex}"
+                out.rename(saved)
+                with (folder / "run.log").open("a") as log:
+                    print(now(), "Saved incomplete attempt", saved.name, file=log)
             out.mkdir(exist_ok=True)
             if step["task"] == "command":
                 cmd = step["argv"]

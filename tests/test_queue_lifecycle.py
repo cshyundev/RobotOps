@@ -277,3 +277,74 @@ def test_edit_after_resume_before_execution(isolated):
     jobs.worker()
     assert jobs.status(id)["status"] == "failed"
     assert "step-00/f" in jobs.status(id)["error"]
+
+
+def test_resume_keeps_partial_attempt_out_of_completed_results(isolated):
+    gate = isolated / "ready"
+    code = f"""
+from pathlib import Path
+if not Path({str(gate)!r}).exists():
+    Path("draft").write_text("incomplete")
+    raise SystemExit(10)
+Path("final").write_text("complete")
+"""
+    id = jobs.submit(
+        dict(steps=[command("open('first','w').write('done')"), command(code)])
+    )
+    jobs.worker()
+    folder = jobs.job(id)
+    assert jobs.status(id)["status"] == "failed"
+    first = (folder / "step-00/first").stat().st_mtime_ns
+    for _ in range(2):
+        jobs.resume(id)
+        jobs.worker()
+        assert jobs.status(id)["status"] == "failed"
+    gate.touch()
+    jobs.resume(id)
+    jobs.worker()
+    assert jobs.status(id)["status"] == "completed"
+    assert jobs.verify(id)["files"] == 2
+    assert not (folder / "step-01/draft").exists()
+    assert (folder / "step-01/final").read_text() == "complete"
+    assert (folder / "step-00/first").stat().st_mtime_ns == first
+    saved = list(folder.glob("partial-01-*/draft"))
+    assert len(saved) == 3
+    assert all(path.read_text() == "incomplete" for path in saved)
+
+
+def test_failed_audit_resumes_at_episode_granularity(isolated):
+    ok = isolated / "ok.npz"
+    bad = isolated / "bad.npz"
+    np.savez(ok, t=np.arange(3))
+    np.savez(bad, t=np.zeros(3))
+    write(isolated / "sources.json", {"ok": str(ok), "bad": str(bad)})
+    id = jobs.submit(dict(steps=[dict(task="audit", ids=["ok", "bad"])]))
+    jobs.worker()
+    assert jobs.status(id)["status"] == "failed"
+    folder = jobs.job(id)
+    episodes = folder / "step-00/episodes"
+    stamps = {p.name: p.stat().st_mtime_ns for p in episodes.glob("*.json")}
+    assert len(stamps) == 2
+    np.savez(bad, t=np.arange(4))
+    jobs.resume(id)
+    jobs.worker()
+    assert jobs.verify(id)["verified"]
+    assert (
+        sum(p.stat().st_mtime_ns == stamps[p.name] for p in episodes.glob("*.json"))
+        == 1
+    )
+    assert not list(folder.glob("partial-*"))
+
+
+def test_supervisor_cleans_background_writers_before_recording(isolated):
+    code = """
+import subprocess,sys
+subprocess.Popen([sys.executable,"-c","import time; time.sleep(0.65); open('late','w').close()"])
+open("ok","w").close()
+"""
+    id = jobs.submit(dict(steps=[command(code)]))
+    jobs.worker()
+    assert jobs.status(id)["status"] == "completed"
+    time.sleep(0.85)
+    assert not (jobs.job(id) / "step-00/late").exists()
+    assert jobs.verify(id)["files"] == 1
