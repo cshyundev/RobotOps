@@ -152,3 +152,18 @@ def test_legacy_offscreen_track_not_drawn_after_return(results):
     write(manifest, [row])
     with pytest.raises(ValueError, match="visibility"):
         preview.render(root, root / "out.html")
+
+
+def test_preview_batch_schedule(results):
+    root, _ = results
+    path = root / "predictions.json"
+    rows = read(path)
+    rows[0].update(batch_requested=3, batch_sizes=[1, 2], batch_split=True)
+    write(path, rows)
+    out = root / "index.html"
+    preview.render(root, out)
+    assert "3 / 1, 2 · 메모리 부족으로 분할" in out.read_text()
+    rows[0]["batch_sizes"] = [3, 2]
+    write(path, rows)
+    with pytest.raises(ValueError, match="batches"):
+        preview.render(root, out)

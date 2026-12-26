@@ -189,7 +189,7 @@ class Hub:
             (im if isinstance(im, Image.Image) else Image.fromarray(im)).convert("RGB")
             for im in images
         ]
-        if batch < 1 or not ims:
+        if type(batch) is not int or batch < 1 or not ims:
             raise ValueError("empty batch")
         if task not in MODELS and task not in CLASSIC:
             raise ValueError(task)
@@ -231,6 +231,10 @@ class Hub:
         h = hashlib.sha256(
             str((task, rev, box, device, versions, cache_version)).encode()
         )
+        requested = min(batch, len(ims))
+        batches = []
+        if path:
+            h.update(f"batch={requested}".encode())
         if foreground_disks:
             h.update(repr(foreground_disks).encode())
         for im in ims:
@@ -241,7 +245,7 @@ class Hub:
         with dest.with_suffix(".lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             existed = dest.exists()
-            y = _read_cache(dest)
+            y = _read_cache(dest, batches if path else None, len(ims), requested)
             hit = y is not None
             if not hit:
                 if not path:
@@ -284,7 +288,9 @@ class Hub:
                                     z = self.model(pixel_values=x).last_hidden_state[
                                         :, 0
                                     ]
-                                return z.float().cpu().numpy()
+                                values = z.float().cpu().numpy()
+                                batches.append(len(part))
+                                return values
                         except RuntimeError as ex:
                             if "out of memory" not in str(ex).lower() or len(part) < 2:
                                 raise
@@ -297,7 +303,7 @@ class Hub:
                     y = np.concatenate(
                         [infer(ims[i : i + batch]) for i in range(0, len(ims), batch)]
                     )
-                _save_cache(dest, y)
+                _save_cache(dest, y, batches if path else None)
         self.last = dict(
             task=task,
             provider=MODELS.get(task),
@@ -310,6 +316,12 @@ class Hub:
             shape=list(y.shape),
             digest=h.hexdigest(),
         )
+        if path:
+            self.last.update(
+                batch_requested=batch,
+                batch_sizes=batches,
+                batch_split=len(batches) > (len(ims) + requested - 1) // requested,
+            )
         if task == "track":
             self.last.update(valid_points=y[:, :, 2].astype(bool).sum(axis=1).tolist())
         if task == "segment":
@@ -321,7 +333,11 @@ class Hub:
         return y
 
 
-def _read_cache(dest):
+def _batch_digest(key, digest, batches):
+    return hashlib.sha256(repr((key, digest, batches)).encode()).hexdigest()
+
+
+def _read_cache(dest, batches=None, count=None, limit=None):
     # Entries from before the checksum manifest are recomputed once.
     if not dest.is_file():
         return None
@@ -334,12 +350,28 @@ def _read_cache(dest):
             return None
         if list(data.shape) != info["shape"] or data.dtype.str != info["dtype"]:
             return None
-        return data if np.isfinite(data).all() else None
+        if not np.isfinite(data).all():
+            return None
+        if batches is not None:
+            saved = info.get("batch_sizes")
+            if (
+                not isinstance(saved, list)
+                or not saved
+                or any(type(n) is not int or not 0 < n <= limit for n in saved)
+                or sum(saved) != count
+                or not data.ndim
+                or len(data) != count
+                or info.get("batch_digest")
+                != _batch_digest(dest.stem, info["sha256"], saved)
+            ):
+                return None
+            batches.extend(saved)
+        return data
     except (OSError, KeyError, ValueError, TypeError, EOFError):
         return None
 
 
-def _save_cache(dest, y):
+def _save_cache(dest, y, batches=None):
     if not np.isfinite(y).all():
         raise ValueError("Non-finite inference")
     tmp = None
@@ -348,12 +380,15 @@ def _save_cache(dest, y):
             tmp = Path(f.name)
             np.save(f, y, allow_pickle=False)
         os.replace(tmp, dest)
-        write(
-            dest.with_suffix(".json"),
-            dict(
-                key=dest.stem, shape=list(y.shape), dtype=y.dtype.str, sha256=sha(dest)
-            ),
+        info = dict(
+            key=dest.stem, shape=list(y.shape), dtype=y.dtype.str, sha256=sha(dest)
         )
+        if batches is not None:
+            info.update(
+                batch_sizes=batches,
+                batch_digest=_batch_digest(dest.stem, info["sha256"], batches),
+            )
+        write(dest.with_suffix(".json"), info)
     finally:
         if tmp:
             tmp.unlink(missing_ok=True)

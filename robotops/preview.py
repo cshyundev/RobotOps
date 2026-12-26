@@ -301,16 +301,34 @@ def render(folder, out, images=None):
                 html.append(similarities(title, results[k], idx))
         html.append("</div>")
     html.append(
-        "<h2>실행 기록</h2><section><table><tr><th>Task</th><th>Device</th><th>Shape</th><th>Revision</th><th>Cache hit</th></tr>"
+        "<h2>실행 기록</h2><section><table><tr><th>Task</th><th>Device</th><th>Shape</th><th>Revision</th><th>Cache hit</th><th>요청 / 실제 배치</th></tr>"
     )
     for row in meta:
+        schedule = row.get("batch_sizes")
+        batch_note = "—"
+        if schedule:
+            if (
+                not isinstance(schedule, list)
+                or not all(type(n) is int and n > 0 for n in schedule)
+                or sum(schedule) != len(idx)
+            ):
+                raise ValueError("Invalid inference batches")
+            batch_note = (
+                str(row.get("batch_requested", "?"))
+                + " / "
+                + ", ".join(map(str, schedule))
+            )
+            if row.get("batch_split"):
+                batch_note += " · 메모리 부족으로 분할"
         html.append(
             "<tr>"
             + "".join(
                 "<td>" + escape(str(row[k])) + "</td>"
                 for k in ["task", "device", "shape", "revision", "cache_hit"]
             )
-            + "</tr>"
+            + "<td>"
+            + escape(batch_note)
+            + "</td></tr>"
         )
     html.append(
         "</table></section><p>첫 16개 프레임까지 표시합니다. 전체 수치는 같은 작업의 NPY 파일에 저장됩니다.</p></html>"

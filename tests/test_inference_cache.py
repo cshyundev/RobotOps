@@ -79,3 +79,77 @@ def test_tracking_exits_frame_permanently(tmp_path, axis, sign):
     assert h.last["valid_points"] == valid.sum(axis=1).tolist()
     np.testing.assert_array_equal(tracks, h.run("track", images))
     assert h.last["cache_hit"]
+
+
+def simulated_model(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    import robotops.hub as hub_module
+
+    torch = pytest.importorskip("torch")
+    monkeypatch.setattr(
+        hub_module, "snapshot", lambda *args: tmp_path / "fixed_revision"
+    )
+    engine = Hub("cpu", tmp_path / "cache")
+    monkeypatch.setattr(engine, "_init", lambda *a: None)
+    engine.processor = lambda images, **kw: {
+        "pixel_values": torch.tensor([float(im.getpixel((0, 0))[0]) for im in images])
+    }
+    calls = []
+
+    def model(pixel_values):
+        n = len(pixel_values)
+        calls.append(n)
+        if n > 2:
+            raise RuntimeError("out of memory (simulated)")
+        return SimpleNamespace(
+            predicted_depth=(pixel_values + n / 10).reshape(-1, 1, 1)
+        )
+
+    engine.model = model
+    return engine, [np.full((6, 6, 3), i, np.uint8) for i in range(5)], calls
+
+
+def test_batch_identity_and_oom_trace(tmp_path, monkeypatch):
+    engine, images, calls = simulated_model(tmp_path, monkeypatch)
+    singles = engine.run("depth", images, batch=1)
+    paired = engine.run("depth", images, batch=2)
+    assert not np.array_equal(singles, paired)
+    assert not engine.last["cache_hit"]
+    assert engine.last["batch_sizes"] == [2, 2, 1]
+    calls.clear()
+    split = engine.run("depth", images, batch=5)
+    assert calls == [5, 2, 3, 1, 2]
+    assert (
+        engine.last["batch_sizes"] == [2, 1, 2] and engine.last["batch_requested"] == 5
+    )
+    np.testing.assert_allclose(split.ravel(), [0.2, 1.2, 2.1, 3.2, 4.2])
+    calls.clear()
+    np.testing.assert_array_equal(split, engine.run("depth", images, batch=8))
+    assert not calls and engine.last["cache_hit"]
+    assert engine.last["batch_requested"] == 8 and engine.last["batch_sizes"] == [
+        2,
+        1,
+        2,
+    ]
+    assert engine.last["batch_split"]
+    side = Path(engine.last["file"]).with_suffix(".json")
+    write(side, dict(read(side), batch_sizes=[5, 1]))
+    engine.run("depth", images, batch=5)
+    assert calls and engine.last["cache_recovered"]
+
+
+def test_non_oom_and_single_fail_once(tmp_path, monkeypatch):
+    engine, images, calls = simulated_model(tmp_path, monkeypatch)
+    for error, n in [("bad model config", 4), ("out of memory", 1)]:
+
+        def fail(pixel_values):
+            calls.append(len(pixel_values))
+            raise RuntimeError(error)
+
+        engine.model = fail
+        calls.clear()
+        with pytest.raises(RuntimeError, match=error):
+            engine.run("depth", images[:n], batch=n)
+        assert calls == [n]
+        assert not list(engine.cache.rglob("*.npy"))
