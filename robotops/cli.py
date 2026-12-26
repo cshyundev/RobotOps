@@ -45,6 +45,7 @@ def dispatch():
         "_step": ["id", "index"],
         "mcp": [],
         "inspect": ["path", "out"],
+        "lookup": ["index", "query"],
         "export": ["id", "out"],
         "lineage": ["id", "registry"],
         "remote": ["host", "file"],
@@ -76,6 +77,12 @@ def dispatch():
         if name in ("view", "demo"):
             p.add_argument("--port", type=int, default=0)
             p.add_argument("--no-open", action="store_true")
+        if name == "lookup":
+            p.add_argument("--kind")
+            p.add_argument("--offset", type=int, default=0)
+            p.add_argument("--limit", type=int, default=40)
+        if name == "inspect":
+            p.add_argument("--html")
         if name == "preview":
             p.add_argument("--step", type=int, default=0)
         if name == "submit":
@@ -207,13 +214,28 @@ def dispatch():
         from .signals import export_signals
 
         export_signals(load(a.id), a.out)
+    elif c == "lookup":
+        from .research import lookup
+
+        show(lookup(read(Path(a.index)), a.query, a.kind, a.offset, a.limit))
     elif c == "inspect":
-        from .research import inspect
+        from .research import inspect, render
 
         dest = Path(a.out)
         if dest.exists():
             raise FileExistsError(dest)
-        write(dest, inspect(Path(a.path)))
+        html = Path(a.html) if a.html else None
+        if html and (
+            html.exists() or html.is_symlink() or html.resolve() == dest.resolve()
+        ):
+            raise FileExistsError(html)
+        data = inspect(Path(a.path))
+        page = render(data) if html else None
+        write(dest, data)
+        if html:
+            html.parent.mkdir(parents=True, exist_ok=True)
+            with html.open("x", encoding="utf-8") as f:
+                f.write(page)
     elif c == "fetch":
         from .transfer import fetch
 

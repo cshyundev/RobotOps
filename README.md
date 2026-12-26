@@ -148,7 +148,7 @@ hub.unload()
 - 각 작업의 step-00, step-01 폴더에 실제 결과를 둔다. completed는 실행 종료를 뜻한다. 데이터 검증 결과는 summary.json의 FAIL과 WARN을 확인한다. check와 audit을 CLI에서 직접 호출하면 FAIL이 있을 때 종료 코드 2를 반환한다.
 - `./robotctl remote SSH_ALIAS examples/night.yaml`은 명시적으로 지정한 호스트로 패키지 코드, 잠금 파일, YAML을 보낸다. 새 폴더에서 uv로 환경을 만들고 실행 후 결과를 rsync로 가져온다. 등록된 호스트 키, 비대화형 SSH, rsync, uv, 원격 데이터와 모델이 필요하다. 원본 데이터나 토큰을 복사하지 않는다. 이 환경에서 실서버 검증은 하지 않았다.
 - `./robotctl lineage ID REGISTRY_URL`은 Robot Lineage SDK로 로컬 실행 영수증을 준비한다. 실제 게시에는 --publish와 해당 저장소 인증이 필요하다. 재시도 시 저장한 영수증을 사용한다. 소스, 설정, 모델 리비전과 결과 파일 해시를 기록한다. 이 도구가 로컬 파일에 임의의 정식 데이터 릴리스 ID를 부여하지 않는다.
-- `./robotctl inspect PATH OUT.json`은 로컬 Python 정의와 import, Markdown 또는 텍스트 PDF의 섹션과 키워드, 관련 링크 위치를 추출한다. 논문 내용 검증, OCR, 코드 실행은 수행하지 않는다.
+- `./robotctl inspect PATH OUT.json`은 로컬 Python 정의와 import, Markdown 또는 텍스트 PDF의 섹션과 키워드, 관련 링크 위치를 추출한다. 논문 내용 검증, OCR, 코드 실행은 수행하지 않는다. `--html OUT.html`을 함께 지정하면 로컬에서 열어 이름과 경로로 찾을 수 있다. `./robotctl lookup OUT.json "training config" --kind class`는 두 단어를 모두 포함하는 클래스를 검색한다. kind는 file, class, method, function, import, section, term, link, error 중 하나를 선택한다. 크기가 50 MiB를 넘는 파일과 파싱에 실패한 자료는 error 목록에서 확인한다. 프로젝트 전체를 스캔할 때 숨김 폴더와 빌드 결과, 심볼릭 링크는 건너뛴다.
 - `./robotctl mcp`는 stdio 서버다. 목록 조회, 단일 에피소드 검사, 저장된 경고 및 실패 조회(list_issues), 유사 장면 조회(find_similar), 작업 상태, 명시적으로 요청한 추론 제출을 제공한다. MCP 클라이언트가 셸 환경을 전달하지 않는 경우 실행 파일의 절대 경로와 ROBOTOPS_HOME, ROBOTOPS_REPORTS 등 사용자 설정을 클라이언트 설정에 명시한다. Mac의 로컬 실행 파일은 기본 상태와 보고서 위치를 자동으로 지정한다. 해당 프로젝트의 .agents/skills/robotops-local에서 사용 지침을 볼 수 있다.
 
 ## 확장 지점
