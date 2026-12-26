@@ -127,6 +127,7 @@ function renderJobs(obj){
 function renderNear(obj){
  const ref=obj.reference;
  const s=block('기준 프레임 #'+ref.frame,ref.cam+' · 현재 위치에서 가장 가까운 색인 프레임을 사용합니다. 점수는 DINOv2 코사인 유사도입니다.');
+ for(const note of obj.warnings||[])s.append(el('p',note,'WARN'));
  const cards=el('div',undefined,'similar');s.append(cards);
  for(const r of obj.results){
   const b=el('button'),im=el('img');

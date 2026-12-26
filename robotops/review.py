@@ -208,22 +208,31 @@ def issues(
 
 
 def neighbors(rows, id, frame, limit=8):
-    if not 1 <= limit <= 50 or frame < 0:
+    if (
+        type(limit) is not int
+        or type(frame) is not int
+        or not 1 <= limit <= 50
+        or frame < 0
+    ):
         raise ValueError("Use a limit of 1..50 and non-negative frame number")
     if id not in rows:
         raise ValueError("알 수 없는 에피소드")
     folder = reports_dir() / "Search"
-    if not (folder / "frames.json").is_file():
-        raise ValueError("검색 색인 없음 · robotctl index로 Search 폴더를 생성하세요.")
-    import hashlib
-    import io
+    from .search import source_stamp
+    from .search_records import load_search
 
-    from .search import _hash, source_stamp
-
-    manifest = read(folder / "frames.json")
-    digest = manifest.pop("digest", None)
-    if digest is not None and digest != _hash(manifest):
-        raise ValueError("색인 목록이 손상되었습니다. 다시 생성하세요.")
+    manifest, matrix, ids = load_search(folder)
+    warnings = []
+    if "matrix_sha256" not in manifest:
+        warnings.append(
+            "이전 색인에 파일 해시가 없습니다. 특징 배열과 목록의 조합을 확인할 수 없습니다."
+        )
+    if "source_stamps" not in manifest:
+        warnings.append("이전 색인에 원본 지문이 없어 현재 시연과 대조할 수 없습니다.")
+    if manifest.get("errors"):
+        warnings.append(
+            f"일부만 색인됨 · {len(ids)}편 포함, {len(manifest['errors'])}편 제외"
+        )
 
     def current(key):
         if "source_stamps" not in manifest:
@@ -235,17 +244,6 @@ def neighbors(rows, id, frame, limit=8):
             )
 
     index = manifest["rows"]
-    data = (folder / "embeddings.npy").read_bytes()
-    if (
-        manifest.get("matrix_sha256")
-        and hashlib.sha256(data).hexdigest() != manifest["matrix_sha256"]
-    ):
-        raise ValueError(
-            "색인과 특징 배열이 일치하지 않습니다. 갱신 후 다시 시도하세요."
-        )
-    matrix = np.load(io.BytesIO(data), allow_pickle=False)
-    if matrix.ndim != 2 or len(index) != len(matrix) or not np.isfinite(matrix).all():
-        raise ValueError("색인 갱신 중 · 잠시 후 다시 시도하세요.")
     valid = [
         (abs(int(row["frame"]) - frame), i)
         for i, row in enumerate(index)
@@ -255,10 +253,10 @@ def neighbors(rows, id, frame, limit=8):
         raise ValueError("선택한 에피소드의 색인이 없습니다.")
     current(id)
     _, j = min(valid)
-    scores = matrix @ matrix[j]
+    scores = np.clip(matrix @ matrix[j], -1.0, 1.0)
     results = []
     used = {id}
-    for pos in np.argsort(-scores):
+    for pos in np.argsort(-scores, kind="stable"):
         r = index[pos]
         key = r["id"]
         if key not in rows or key in used:
@@ -268,4 +266,6 @@ def neighbors(rows, id, frame, limit=8):
         used.add(key)
         if len(results) == limit:
             break
-    return {"reference": index[j], "results": results}
+    if not results:
+        warnings.append("현재 등록된 다른 시연의 대표 프레임이 없습니다.")
+    return {"reference": index[j], "results": results, "warnings": warnings}

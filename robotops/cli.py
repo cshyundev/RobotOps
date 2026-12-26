@@ -124,6 +124,11 @@ def dispatch():
             target = p.add_mutually_exclusive_group(required=True)
             target.add_argument("id", nargs="?")
             target.add_argument(
+                "--search",
+                metavar="DIR",
+                help="Check saved visual search records and embeddings",
+            )
+            target.add_argument(
                 "--index",
                 metavar="JSON",
                 help="Check the source files of a saved inspect index",
@@ -146,7 +151,7 @@ def dispatch():
             p.add_argument(
                 "--sources",
                 action="store_true",
-                help="Compare saved audit fingerprints with current sources and validation code",
+                help="Compare saved search or audit fingerprints with current sources",
             )
             p.add_argument(
                 "--inputs",
@@ -329,6 +334,15 @@ def dispatch():
             sys.exit(2)
     elif c == "verify" and a.root is not None:
         parser.error("--root requires --index")
+    elif c == "verify" and a.search is not None:
+        from .search_records import verify_search
+
+        if a.inputs:
+            parser.error("--inputs requires an inference job")
+        info = verify_search(a.search, catalog() if a.sources else None)
+        show(info)
+        if a.sources and info["sources"]["differences"]:
+            sys.exit(2)
     elif c == "verify" and a.audit is not None:
         from .records import load_complete
 
@@ -344,7 +358,7 @@ def dispatch():
             sys.exit(2)
     elif c == "verify":
         if a.sources:
-            parser.error("--sources requires --audit")
+            parser.error("--sources requires --audit or --search")
         show(
             jobs.verify_folder(a.folder, inputs=a.inputs)
             if a.folder is not None

@@ -67,7 +67,7 @@ def _valid(matrix, count):
         and count > 0
         and len(matrix) == count
         and np.isfinite(matrix).all()
-        and (np.linalg.norm(matrix, axis=1) > 0).all()
+        and (matrix != 0).any(axis=1).all()
     )
 
 
@@ -214,8 +214,9 @@ def search_index(
 
 
 def save(out, rows, features, model, errors, total, *, stamps=None):
-    x = np.stack(features)
-    x = x / np.maximum(np.linalg.norm(x, axis=1, keepdims=True), 1e-10)
+    from .search_records import normalized
+
+    x = normalized(np.stack(features))
     np.save(out / "embeddings.npy", x)
     info = dict(
         matrix_sha256=sha(out / "embeddings.npy"),
@@ -228,17 +229,15 @@ def save(out, rows, features, model, errors, total, *, stamps=None):
     )
     if stamps is not None:
         info["source_stamps"] = stamps
-    info["digest"] = _hash(info)
-    write(out / "frames.json", info)
     # Dot products in blocks avoid an unbounded N × N allocation.
     ids = np.array([r["id"] for r in rows])
     neighbors = []
     for start in range(0, len(rows), 96):
-        sims = x[start : start + 96] @ x.T
+        sims = np.clip(x[start : start + 96] @ x.T, -1.0, 1.0)
         for j, v in enumerate(sims):
             used = {ids[start + j]}
             matches = []
-            for k in np.argsort(-v):
+            for k in np.argsort(-v, kind="stable"):
                 if ids[k] in used:
                     continue
                 used.add(ids[k])
@@ -272,3 +271,6 @@ g.onchange=q.oninput=browse;document.querySelector('#all').onclick=()=>{g.value=
         )
     )
     os.replace(tmp, out / "index.html")
+    info["html_sha256"] = sha(out / "index.html")
+    info["digest"] = _hash(info)
+    write(out / "frames.json", info)
