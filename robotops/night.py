@@ -70,25 +70,70 @@ def _resume_once(out, data):
             )
 
 
+def _checkpoint(out):
+    try:
+        data = read(out / "summary.json")
+    except FileNotFoundError:
+        return None
+    if (
+        not isinstance(data, dict)
+        or type(data.get("deep")) is not bool
+        or type(data.get("total")) is not int
+        or type(data.get("completed")) is not int
+        or type(data.get("rows")) is not int
+        or data["rows"] < 0
+        or data["total"] < 1
+        or not 0 <= data["completed"] <= data["total"]
+        or not isinstance(data.get("checks"), dict)
+        or any(
+            key not in ("PASS", "SKIP", "WARN", "FAIL") or type(n) is not int or n < 0
+            for key, n in data["checks"].items()
+        )
+    ):
+        raise ValueError("Invalid audit summary")
+    return data
+
+
+def snapshot(out):
+    """One read-only checkpoint. Never start or resume a scan, even on interruption."""
+    out = Path(out).resolve()
+    busy = audit_running(out)
+    data = _checkpoint(out)
+    if data is None:
+        selection = out / "selection.json"
+        stored = read_selection(selection) if selection.is_file() else None
+        if not stored and not busy and not audit_running(out):
+            raise ValueError(f"No saved audit in {out}")
+        status = dict(
+            deep=stored["deep"] if stored else None,
+            total=len(stored["ids"]) if stored else None,
+            completed=0,
+            rows=0,
+            checks={},
+        )
+    else:
+        checked_selection(out, data)
+        status = {k: data[k] for k in ("deep", "total", "completed", "rows", "checks")}
+    status.update(verified=False, html_verified=False)
+    if busy or audit_running(out):
+        return dict(state="running", **status)
+    if status["completed"] != status["total"]:
+        return dict(state="incomplete", **status)
+    info, _, _ = load_complete(out, verify_html=True)
+    total = info.pop("episodes")
+    return dict(state="complete", total=total, completed=total, verified=True, **info)
+
+
 def watch(out, launch=False):
     out = Path(out).resolve()
     last = None
     child = None
     while True:
-        p = out / "summary.json"
-        has_summary = p.exists()
-        data = read(p) if has_summary else None
-        if has_summary and (
-            not isinstance(data, dict)
-            or data.get("deep") is not True
-            or type(data.get("total")) is not int
-            or type(data.get("completed")) is not int
-            or type(data.get("rows")) is not int
-            or data["rows"] < 0
-            or data["total"] < 1
-            or not 0 <= data["completed"] <= data["total"]
-        ):
-            raise ValueError("Expected a deep audit summary")
+        data = _checkpoint(out)
+        if data is not None and not data["deep"]:
+            raise ValueError(
+                "Expected a deep audit summary. Use --once to inspect a basic audit"
+            )
         count = data["completed"] if data else 0
         if count != last:
             progress = data or {}

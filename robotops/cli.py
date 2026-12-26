@@ -73,6 +73,11 @@ def dispatch():
             )
         if name == "watch":
             p.add_argument("--no-open", action="store_true")
+            p.add_argument(
+                "--once",
+                action="store_true",
+                help="Print one basic or deep audit checkpoint as JSON without launching or resuming. Exit 3 while unfinished.",
+            )
         if name == "diff":
             p.add_argument("--html")
             p.add_argument("--gate", action="store_true")
@@ -283,8 +288,14 @@ def dispatch():
             export(a.audit, a.out, issues_only=a.issues_only, omit_notes=a.omit_notes)
         )
     elif c == "watch":
-        from .night import watch
+        from .night import snapshot, watch
 
+        if a.once:
+            checkpoint = snapshot(a.out)
+            show(checkpoint)
+            if checkpoint["state"] != "complete":
+                sys.exit(3)
+            sys.exit(2 if checkpoint["checks"].get("FAIL") else 0)
         sys.exit(watch(a.out, not a.no_open))
     elif c == "diff":
         from .compare import compare, render_diff
