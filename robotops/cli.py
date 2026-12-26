@@ -127,6 +127,11 @@ def dispatch():
             p.add_argument("--frame", type=int, required=True)
             p.add_argument("--limit", type=int, default=8)
         if name == "issues":
+            p.add_argument(
+                "--sources",
+                action="store_true",
+                help="Compare the selected saved episodes with current inputs and rules, exit 2 for differences",
+            )
             p.add_argument("--id")
             p.add_argument("--key", help="Filter by an exact check key")
             p.add_argument(
@@ -289,18 +294,20 @@ def dispatch():
     elif c == "issues":
         from .review import issues
 
-        show(
-            issues(
-                catalog(),
-                a.deep,
-                a.id,
-                a.limit,
-                a.offset,
-                key=a.key,
-                frame_offset=a.frame_offset,
-                frame_limit=a.frame_limit,
-            )
+        result = issues(
+            catalog(),
+            a.deep,
+            a.id,
+            a.limit,
+            a.offset,
+            key=a.key,
+            sources=a.sources,
+            frame_offset=a.frame_offset,
+            frame_limit=a.frame_limit,
         )
+        show(result)
+        if a.sources and result["report"]["sources"]["differences"]:
+            sys.exit(2)
     elif c == "sources":
         details = []
         catalog(diagnostics=details)

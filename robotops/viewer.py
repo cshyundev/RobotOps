@@ -287,6 +287,24 @@ def serve(port=8764, launch=True, rows=None, *, demo=False):
                             rows, include_jobs=params.get("reports_only") != ["1"]
                         )
                     )
+                if page == "audit-sources" and not demo:
+                    name = params["report"][0]
+                    if name not in ("Validation", "Deep") or not expected:
+                        raise ValueError("Choose a saved report and revision")
+                    current = catalog(diagnostics=[]) if dynamic else rows
+                    try:
+                        info = issues(
+                            current, deep=name == "Deep", sources=True, limit=1
+                        )["report"]
+                    except (ValueError, OSError, KeyError, TypeError) as ex:
+                        raise StaleResult(
+                            "원본을 대조할 수 없습니다. 검사 상태와 결과 파일을 확인한 뒤 새로고침하세요."
+                        ) from ex
+                    if info["revision"] != expected:
+                        raise StaleResult(
+                            "검사 결과가 바뀌었습니다. 검토 목록을 새로고침하세요."
+                        )
+                    return self.send(dict(revision=expected, sources=info["sources"]))
                 if page == "job-history" and not demo:
                     return self.send(
                         job_history(

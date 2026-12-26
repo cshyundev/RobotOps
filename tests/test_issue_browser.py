@@ -97,7 +97,16 @@ def test_issue_filter_and_paging(tmp_path):
             sync.expect(row.locator(".frameLinks button").last).to_have_text("#47")
             row.get_by_role("button", name="처음", exact=True).click()
             sync.expect(row.locator(".frameLinks button").first).to_have_text("#1")
+            compare = page.get_by_role("button", name="원본 대조", exact=True)
+            compare.click()
+            sync.expect(page.locator(".auditSources")).to_contain_text("1편 대조 불가")
+            sync.expect(page.locator("#issueQuery")).to_have_value("hand")
             save(2)
+            with page.expect_response("**/audit-sources?*") as updated:
+                compare.click()
+            assert updated.value.status == 409
+            sync.expect(page.locator(".auditSources")).to_contain_text("새로고침")
+            sync.expect(page.locator(".auditDifferences")).to_be_empty()
             with page.expect_response("**/issue-frames?*") as response:
                 row.get_by_role("button", name="다음", exact=True).click()
             assert response.value.status == 409

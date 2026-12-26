@@ -1,7 +1,7 @@
 """Local MCP endpoints. Intentionally limited to catalog IDs and model names."""
 
 from mcp.server.fastmcp import FastMCP
-from pydantic import StrictInt
+from pydantic import StrictBool, StrictInt
 
 from .checks import validate
 from .data import catalog, load
@@ -51,11 +51,14 @@ def list_issues(
     key: str | None = None,
     frame_offset: StrictInt = 0,
     frame_limit: StrictInt = 12,
+    sources: StrictBool = False,
 ):
     """Read 40 saved findings per page. To continue within one finding, set
     episode_id, its exact key and frame_offset to next_frame_offset. The frame_limit
     is 1..100. Check report.complete and compare report.revision before combining
-    pages. A running or interrupted check may have no findings yet."""
+    pages. A running or interrupted check may have no findings yet. Set sources
+    to compare a complete audit with current files and rules. This includes
+    episodes with no findings. Set episode_id to restrict the comparison."""
     return issues(
         catalog(),
         deep,
@@ -64,6 +67,7 @@ def list_issues(
         key=key,
         frame_offset=frame_offset,
         frame_limit=frame_limit,
+        sources=sources,
     )
 
 

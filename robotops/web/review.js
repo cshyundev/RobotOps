@@ -78,6 +78,37 @@ function findingList(area,chosen,items){
  }
  q.oninput=filter;status.onchange=filter;filter()
 }
+function sourceCheck(area,report,item){
+ const section=el('div',undefined,'auditSources'),button=el('button','원본 대조'),status=el('small','저장된 입력 정보와 현재 파일·검사 코드 비교');
+ status.setAttribute('aria-live','polite');
+ const detail=el('div',undefined,'auditDifferences');
+ const labels={unavailable:'현재 목록에 없음',changed_source:'원본 변경',changed_rules:'검사 코드 변경',
+  changed_source_and_rules:'원본과 검사 코드 변경',unreadable:'접근 실패',legacy_fingerprint:'이전 형식이라 구분 불가',no_fingerprint:'저장된 지문 없음'};
+ section.append(button,status,detail);area.append(section);
+ button.onclick=async()=>{
+  button.disabled=true;status.textContent='원본 대조 중…';detail.replaceChildren();
+  try{
+   const data=await get('audit-sources?'+new URLSearchParams({report,rev:item.revision}));
+   if(!section.isConnected)return;
+   const {matched,differences}=data.sources;
+   const unknown=differences.filter(d=>!d.reason.startsWith('changed_')).length;
+   status.textContent=unknown===item.total?item.total+'편 대조 불가':matched+' / '+item.total+'편 일치'+(differences.length?' · 확인 필요 '+differences.length+'편':'');
+   if(!differences.length)return;
+   const groups=new Map();
+   for(const d of differences){
+    if(!groups.has(d.reason))groups.set(d.reason,[]);
+    groups.get(d.reason).push(d.id)
+   }
+   for(const [reason,ids] of groups){
+    const row=el('details'),summary=el('summary',(labels[reason]||reason)+' · '+ids.length+'편');
+    row.open=differences.length<=6;
+    row.append(summary,el('p',ids.join(', ')));detail.append(row)
+   }
+  }catch(err){
+   if(section.isConnected)status.textContent=String(err)
+  }finally{button.disabled=false}
+ }
+}
 function renderReview(obj){
  const entries=Object.entries(obj.reports);
  if(!entries.length){block('저장된 검사가 없습니다.','Validation 폴더에 audit 결과를 저장한 다음 새로고침하세요.');return}
@@ -106,6 +137,7 @@ function renderReview(obj){
   if(item.consistent===false)area.append(el('p','세부 결과와 요약이 일치하지 않습니다. 검사 진행 상태와 결과 파일을 확인하세요.','FAIL'));
   if(item.html_changed)area.append(el('p','저장된 HTML이 없거나 바뀌었습니다. 화면은 JSON에서 읽은 결과입니다.','FAIL'));
   if(item.without_digest)area.append(el('p','저장된 결과 해시가 없는 시연 '+item.without_digest+'편','WARN'));
+  if(item.complete&&item.revision)sourceCheck(area,chosen,item);
   if(!item.issues.length&&item.complete!==false&&item.consistent!==false&&item.completed===item.total)area.append(el('p','현재 기록에 실패나 경고가 없습니다.'));
   if(item.issues.length)findingList(area,chosen,item.issues)
  }

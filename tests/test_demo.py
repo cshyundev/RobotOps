@@ -45,9 +45,10 @@ def test_demo_ignores_existing_registry(tmp_path):
             assert (
                 not report0["jobs"] and report0["reports"]["Validation"]["total"] == 1
             )
-            with pytest.raises(HTTPError) as ex:
-                urlopen(base + "job-history", timeout=3)
-            assert ex.value.code == 404
+            for route in ["job-history", "audit-sources?report=Validation&rev=test"]:
+                with pytest.raises(HTTPError) as ex:
+                    urlopen(base + route, timeout=3)
+                assert ex.value.code == 404
             with urlopen(base + "frame?id=demo-transfer&cam=top&i=57", timeout=3) as r:
                 assert r.read(2) == b"\xff\xd8"
             assert list(state.iterdir()) == [config] and config.read_text() == "{"

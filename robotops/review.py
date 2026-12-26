@@ -30,17 +30,19 @@ def reports_dir():
     )
 
 
-def _report(folder, available, frame_offset=0, frame_limit=12):
+def _report_stamp(folder):
+    return tuple(
+        file_stamp(folder / name)
+        for name in ("summary.json", "selection.json", "episodes", "index.html")
+    )
+
+
+def _report(folder, available, frame_offset=0, frame_limit=12, *, source_records=None):
     header = folder / "summary.json"
     selection_file = folder / "selection.json"
     busy = audit_running(folder)
 
-    def stamps():
-        return tuple(
-            file_stamp(p) for p in (header, selection_file, folder / "episodes")
-        )
-
-    before = stamps()
+    before = _report_stamp(folder)
     if not header.is_file():
         selection = read_selection(selection_file) if selection_file.is_file() else None
         if selection and selection["deep"] != (folder.name == "Deep"):
@@ -105,7 +107,9 @@ def _report(folder, available, frame_offset=0, frame_limit=12):
         try:
             item = read(file)
             modern = selection is not None or not selection_ok
-            key = validate_record(item, selected=modern, strict=modern)
+            key = validate_record(
+                item, selected=modern, strict=modern or source_records is not None
+            )
             if key in seen:
                 raise ValueError("Duplicate audit episode")
             pending = []
@@ -137,6 +141,11 @@ def _report(folder, available, frame_offset=0, frame_limit=12):
                     )
                 )
             stats.add(item)
+            if source_records is not None:
+                source_records[key] = {
+                    k: item.get(k)
+                    for k in ("fingerprint", "input_fingerprint", "rules_fingerprint")
+                }
             result["without_digest"] += int("result_sha256" not in item)
             result["issues"].extend(pending)
             seen.add(key)
@@ -156,7 +165,7 @@ def _report(folder, available, frame_offset=0, frame_limit=12):
             result["html_changed"] = True
     if busy or audit_running(folder):
         state = "running"
-    elif before != stamps():
+    elif before != _report_stamp(folder):
         state = "changed"
     elif result["completed"] < result["total"]:
         state = "incomplete"
@@ -392,7 +401,10 @@ def issues(
     key=None,
     frame_offset=0,
     frame_limit=12,
+    sources=False,
 ):
+    if type(sources) is not bool:
+        raise ValueError("sources must be a boolean")
     for size, start in ((limit, offset), (frame_limit, frame_offset)):
         if (
             type(size) is not int
@@ -402,16 +414,35 @@ def issues(
         ):
             raise ValueError("Use limits of 1..100 and non-negative offsets")
     folder = reports_dir() / ("Deep" if deep else "Validation")
-    report = _report(folder, rows, frame_offset, frame_limit)
+    records = {} if sources else None
+    before = _report_stamp(folder) if sources else None
+    report = _report(folder, rows, frame_offset, frame_limit, source_records=records)
     if report is None:
         raise ValueError(f"No saved report in {folder.name}. Run robotctl audit first.")
     items = report.pop("issues")
     if episode is not None:
         items = [r for r in items if r["id"] == episode]
-        if episode not in rows and not items:
+        if not sources and episode not in rows and not items:
             raise ValueError("Unknown episode ID")
     if key is not None:
         items = [r for r in items if r["key"] == key]
+    if sources:
+        from .audit_inputs import compare_sources
+
+        if not report["complete"]:
+            raise ValueError(f"Cannot compare audit sources: {report['state']}")
+        # Include episodes with no findings, even on a filtered or empty page.
+        if episode is not None:
+            if episode not in records:
+                raise ValueError("No saved result for this episode")
+            records = {episode: records[episode]}
+        comparison = compare_sources(records, rows, deep)
+        if audit_running(folder) or before != _report_stamp(folder):
+            raise ValueError("Audit changed during source comparison")
+        report["sources"] = comparison
+        differences = {d["id"]: d["reason"] for d in comparison["differences"]}
+        for item in items:
+            item["source_status"] = differences.get(item["id"], "matched")
     return dict(report=report, count=len(items), items=items[offset : offset + limit])
 
 
