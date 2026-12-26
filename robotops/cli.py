@@ -26,6 +26,7 @@ def dispatch():
         "view": [],
         "demo": [],
         "audit": ["out"],
+        "diff": ["before", "after"],
         "watch": ["out"],
         "gpu": [],
         "index": ["out"],
@@ -56,6 +57,10 @@ def dispatch():
             p.add_argument(key)
         if name in ("check", "audit", "issues"):
             p.add_argument("--deep", action="store_true")
+        if name == "diff":
+            p.add_argument("--html")
+            p.add_argument("--gate", action="store_true")
+            p.add_argument("--summary", action="store_true")
         if name == "similar":
             p.add_argument("--frame", type=int, required=True)
             p.add_argument("--limit", type=int, default=8)
@@ -154,6 +159,19 @@ def dispatch():
         from .night import watch
 
         sys.exit(watch(a.out, True))
+    elif c == "diff":
+        from .compare import compare, render_diff
+
+        result = compare(a.before, a.after)
+        if a.html:
+            render_diff(result, a.html)
+        if a.summary:
+            result = {
+                k: v for k, v in result.items() if k not in ("episodes", "changes")
+            }
+        show(result)
+        if a.gate and result["gate_reasons"]:
+            sys.exit(2)
     elif c == "audit":
         from .report import audit
 
