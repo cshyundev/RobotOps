@@ -70,6 +70,19 @@ def dispatch():
             p.add_argument("--limit", type=int, default=8)
         if name == "issues":
             p.add_argument("--id")
+            p.add_argument("--key", help="Filter by an exact check key")
+            p.add_argument(
+                "--frame-limit",
+                type=int,
+                default=12,
+                help="Return up to 1..100 frame numbers per finding",
+            )
+            p.add_argument(
+                "--frame-offset",
+                type=int,
+                default=0,
+                help="Skip this many frame numbers in each finding",
+            )
             p.add_argument("--limit", type=int, default=40)
             p.add_argument("--offset", type=int, default=0)
         if name == "audit":
@@ -146,7 +159,18 @@ def dispatch():
     elif c == "issues":
         from .review import issues
 
-        show(issues(catalog(), a.deep, a.id, a.limit, a.offset))
+        show(
+            issues(
+                catalog(),
+                a.deep,
+                a.id,
+                a.limit,
+                a.offset,
+                key=a.key,
+                frame_offset=a.frame_offset,
+                frame_limit=a.frame_limit,
+            )
+        )
     elif c == "sources":
         details = []
         catalog(diagnostics=details)

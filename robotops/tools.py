@@ -35,9 +35,26 @@ def find_similar(episode_id: str, frame: int, limit: int = 8):
 
 
 @m.tool()
-def list_issues(deep: bool = False, episode_id: str | None = None, offset: int = 0):
-    """Read a saved report, 40 findings per page. Contains up to 12 example frame numbers per finding."""
-    return issues(catalog(), deep, episode_id, offset=offset)
+def list_issues(
+    deep: bool = False,
+    episode_id: str | None = None,
+    offset: int = 0,
+    key: str | None = None,
+    frame_offset: int = 0,
+    frame_limit: int = 12,
+):
+    """Read 40 saved findings per page. To continue within one finding, set
+    episode_id, its exact key and frame_offset to next_frame_offset. The frame_limit
+    is 1..100. Check revision before combining pages from a changing report."""
+    return issues(
+        catalog(),
+        deep,
+        episode_id,
+        offset=offset,
+        key=key,
+        frame_offset=frame_offset,
+        frame_limit=frame_limit,
+    )
 
 
 @m.tool()

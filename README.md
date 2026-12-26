@@ -57,6 +57,7 @@ export ROBOTOPS_REPORTS="$PWD/my-reports"
 ./robotctl check cup-252 --deep
 ./robotctl issues --id cup-252
 ./robotctl issues --deep --limit 10 --offset 0
+./robotctl issues --id bench-homer_9 --key interval --frame-offset 12 --frame-limit 12
 ./robotctl similar cup-252 --frame 92 --limit 5
 ./robotctl audit ./audit-run --ids cup-252 mobile-0 g1-0
 ./robotctl export cup-252 ./cup-signals
@@ -121,7 +122,7 @@ PASS는 실행한 규칙의 통과다. WARN은 사람이 확인할 후보, FAIL�
 
 `audit OUT --deep --resume`은 에피소드마다 JSON을 저장하고 HTML과 summary.json을 갱신한다. 재개 시 경로, 크기, 수정·상태 변경 시각, 장치와 파일 번호, 옵션과 관련 소스 코드 지문을 활용한다. 저장 장치에서 이러한 정보가 모두 유지되는 경우를 포함해 원본을 처음부터 확인하려면 새 출력 폴더에서 검사를 시작한다. 같은 폴더에 대한 두 번째 검사와 다른 검사 범위로 재개하는 요청은 거부한다. 첫 실행에서 --ids를 생략하면 전체 목록을 선택한다. `--resume`에서 `--ids`를 생략하면 selection.json에 저장한 대상만 이어서 검사한다. 새 검사 목록에는 내용 해시도 저장한다. 기존 결과에 선택 목록이 없거나 목록이 손상된 경우, 또는 목록 밖의 결과 파일이 있으면 원래 폴더를 보존하고 새 출력 폴더를 지정한다. 읽기 실패 기록도 해시를 남기며 다음 재개 때 해당 원본을 다시 읽는다. 이전에 등록한 시연이 사라지면 해당 ID를 알린다. 결과 JSON의 내용이 바뀌었거나 확인용 해시가 없는 시연은 다시 검사한다. 빈 목록은 오류다. 작업 성공, 충돌, 동적 균형, 센서 교정의 절대 정확도, 학습 효과는 검증 대상에서 제외했다.
 
-`issues`는 저장된 검사에서 경고와 실패 사례를 가져온다. --deep으로 전체 검사, --id로 단일 시연을 선택한다. --limit은 1~100, --offset은 0부터 시작한다. 결과마다 첫 12개 행을 표시한다. `similar`는 요청한 행과 가장 가까운 대표 프레임을 reference에, 서로 다른 시연의 일치 후보를 results에 반환한다. --limit으로 1~50개를 선택한다. 두 명령 모두 새 추론을 실행하지 않는다.
+`issues`는 저장된 검사에서 경고와 실패 사례를 가져온다. --deep으로 전체 검사, --id로 단일 시연을 선택한다. --limit은 1~100, --offset은 0부터 시작한다. 기본값은 검사별 첫 12개 문제 행이다. `--key`로 검사 키를 지정하고 `--frame-offset`에 각 결과의 `next_frame_offset`을 넣으면 이어서 볼 수 있다. 이 값은 문제 목록에서 건너뛸 항목 수다. 예를 들어 12면 13번째 문제부터 읽는다. `--frame-limit`은 한 검사에서 가져올 행 수로 1~100이다. `next_frame_offset`이 null이면 마지막이다. 여러 번 조회하는 동안 `revision`이 달라지면 첫 페이지부터 다시 확인한다. MCP `list_issues`에서도 `episode_id`, `key`, `frame_offset`, `frame_limit`으로 조회할 수 있다. `similar`는 요청한 행과 가장 가까운 대표 프레임을 reference에, 서로 다른 시연의 일치 후보를 results에 반환한다. --limit으로 1~50개를 선택한다. 두 명령 모두 새 추론을 실행하지 않는다.
 
 ## 검사 전후 비교
 

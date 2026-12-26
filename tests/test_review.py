@@ -97,3 +97,95 @@ def test_malformed_jobs_do_not_hide_healthy_ones(tmp_path, monkeypatch):
     result = review.overview({})
     assert [j["id"] for j in result["jobs"]] == ["A"]
     assert not result["jobs"][0]["outputs"] and len(result["errors"]) == 2
+
+
+@pytest.fixture
+def findings(tmp_path, monkeypatch):
+    from robotops.records import _digest
+    from robotops.report import summary
+
+    monkeypatch.setenv("ROBOTOPS_REPORTS", str(tmp_path))
+    folder = tmp_path / "Validation"
+    checks = [
+        dict(
+            status="WARN",
+            key="confidence",
+            count=25,
+            frames=list(range(0, 50, 2)),
+            note="test",
+        ),
+        dict(status="FAIL", key="missing", count=0, frames=[], note="whole episode"),
+    ]
+    item = dict(id="one", family="Local", clock="recorded", n=50, checks=checks)
+    item["result_sha256"] = _digest(item)
+    file = folder / "episodes/one.json"
+    write(file, item)
+    summary([item], folder, 1, False)
+    return file
+
+
+def test_page_through_issue_frames(findings):
+    first = review.issues({}, limit=1)
+    assert first["count"] == 2 and first["items"][0]["key"] == "missing"
+    assert first["items"][0]["next_frame_offset"] is None
+    result = review.issues({}, episode="one", key="confidence")
+    assert result["count"] == 1
+    issue = result["items"][0]
+    assert not issue["available"] and issue["count"] == 25
+    assert issue["frames"] == list(range(0, 24, 2)) and issue["frame_offset"] == 0
+    assert issue["next_frame_offset"] == 12
+    second = review.issues({}, offset=1, frame_offset=12, frame_limit=12)["items"][0]
+    assert (
+        second["frames"] == list(range(24, 48, 2)) and second["next_frame_offset"] == 24
+    )
+    last = review.issues({}, key="confidence", frame_offset=24)["items"][0]
+    assert last["frames"] == [48] and last["next_frame_offset"] is None
+    assert issue["revision"] == last["revision"] == second["revision"]
+    assert review.issues({}, key="unknown")["count"] == 0
+    past = review.issues({}, key="confidence", frame_offset=25)["items"][0]
+    assert not past["frames"] and past["next_frame_offset"] is None
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        dict(frame_limit=0),
+        dict(frame_limit=101),
+        dict(frame_offset=-1),
+        dict(frame_limit=True),
+        dict(frame_offset=0.5),
+        dict(offset=-1),
+        dict(limit=0),
+    ],
+)
+def test_issue_page_bounds(findings, options):
+    with pytest.raises(ValueError):
+        review.issues({}, **options)
+
+
+def test_issue_cli_pages_within_a_single_finding(findings, monkeypatch, capsys):
+    import json
+    import sys
+
+    from robotops import cli
+
+    monkeypatch.setattr(cli, "catalog", lambda: {})
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "robotctl",
+            "issues",
+            "--id",
+            "one",
+            "--key",
+            "confidence",
+            "--frame-limit",
+            "3",
+            "--frame-offset",
+            "21",
+        ],
+    )
+    cli.main()
+    issue = json.loads(capsys.readouterr().out)["items"][0]
+    assert issue["frames"] == [42, 44, 46] and issue["next_frame_offset"] == 24
