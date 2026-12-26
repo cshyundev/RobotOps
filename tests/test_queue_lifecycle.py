@@ -39,6 +39,14 @@ def wait_for(predicate, timeout=6):
     return False
 
 
+def exited(proc):
+    try:
+        return not proc.is_running() or proc.status() == psutil.STATUS_ZOMBIE
+    except psutil.NoSuchProcess:
+        # The supervisor may reap the child between the two observations.
+        return True
+
+
 def test_crash_releases_command(isolated):
     marker = isolated / "started"
     code = f"import os,time;open({str(marker)!r},'w').write(str(os.getpid()));time.sleep(12)"
@@ -50,9 +58,7 @@ def test_crash_releases_command(isolated):
         child = psutil.Process(int(marker.read_text()))
         p.kill()
         p.wait(timeout=3)
-        assert wait_for(
-            lambda: not child.is_running() or child.status() == psutil.STATUS_ZOMBIE, 3
-        )
+        assert wait_for(lambda: exited(child), 3)
         jobs.worker()
         state = jobs.status(id)
         assert (
@@ -161,7 +167,7 @@ def test_cancel_active_with_descendant(isolated):
             future.result(timeout=6)
             assert jobs.status(job_id)["status"] == "cancelled"
             assert wait_for(
-                lambda: not proc.is_running() or proc.status() == psutil.STATUS_ZOMBIE,
+                lambda: exited(proc),
                 2,
             )
         finally:
