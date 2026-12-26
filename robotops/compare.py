@@ -244,7 +244,8 @@ def render_diff(report, out):
 body{max-width:1060px;background:#10161a;color:#edf5f4;margin:40px auto;padding:0 4%;font:15px/1.65 -apple-system,sans-serif}b,.PASS{color:#76e3be}h1{letter-spacing:-1px}p,.SKIP,small{color:#afc2cd}article{background:#1b272d;padding:15px 20px;margin:18px 0;border-radius:12px}
 .WARN{color:#ffcc82}.FAIL{color:#ff9f9f}summary{cursor:pointer;font-size:17px;font-weight:600}details{border-bottom:1px solid #30404a;padding:14px 0}table{width:100%;text-align:left;font-variant-numeric:tabular-nums;border-collapse:collapse}td,th{padding:9px 5px;overflow-wrap:anywhere}tr+tr{border-top:1px solid #30404a}td{width:33%}input{background:#1b272d;border:1px solid #384951;padding:10px;border-radius:6px;color:white;font:inherit;box-sizing:border-box;max-width:100%}section{overflow-x:auto}
 a{color:#76e3be;white-space:nowrap}article,p{word-break:keep-all}label{display:inline-flex;align-items:center;margin:8px;gap:6px}input[type=checkbox]{width:18px;height:18px;accent-color:#76e3be}details table{table-layout:fixed}details td{vertical-align:top}details td:first-child{width:26%}details td:not(:first-child){width:37%}summary{overflow-wrap:anywhere}
-@media(max-width:640px){body{margin-top:24px}h1{font-size:26px}details tr:first-child{display:none}details table,details tbody,details tr.row:not([hidden]),details td{display:block}details td:first-child,details td:not(:first-child){width:auto}details td:first-child{background:#1b272d;border-radius:6px;padding:10px}details td:not(:first-child):before{display:block;color:#afc2cd;font-size:12px}details td:nth-child(2):before{content:"이전"}details td:nth-child(3):before{content:"이후"}details tr+tr{padding:10px 0}}
+button{cursor:pointer;background:#24363e;color:#edf5f4;border:1px solid #58727d;border-radius:6px;padding:10px 14px;font:inherit}button:hover{background:#304b56}.filters{display:flex;align-items:center;flex-wrap:wrap;gap:8px}.filters input[type=search]{flex:1 1 175px;min-width:0}.filters label{margin:0}.filters button{white-space:nowrap}.mode{font-size:14px;color:#afc2cd}.mode strong{color:#edf5f4}.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:12px}.stats article{margin:0}.stats strong{display:block}.stats span{white-space:nowrap;display:inline-block;margin-right:10px}
+@media(max-width:640px){body{margin-top:24px}h1{font-size:26px}details tr:first-child{display:none}details table,details tbody,details tr.row:not([hidden]),details td{display:block}details td:first-child,details td:not(:first-child){width:auto}details td:first-child{background:#1b272d;border-radius:6px;padding:10px}details td:not(:first-child):before{display:block;color:#afc2cd;font-size:12px}details td:nth-child(2):before{content:attr(data-heading)}details td:nth-child(3):before{content:attr(data-heading)}details tr+tr{padding:10px 0}}
 </style><b>ROBOTOPS　/　AUDIT DIFF</b><h1>검사 결과 비교</h1>""",
         f"<p>{describe(a)}　→　{describe(b)}</p>",
     ]
@@ -256,6 +257,9 @@ a{color:#76e3be;white-space:nowrap}article,p{word-break:keep-all}label{display:i
         body.append(
             f"<p>결과 해시가 없어 내용 변경 여부를 대조할 수 없는 시연이 이전 {a['without_digest']}편, 이후 {b['without_digest']}편입니다.</p>"
         )
+    strict = report["strict"]
+    mode = "엄격 판정" if strict else "기본 판정"
+    body.append(f'<p class="mode">판정 기준　<strong>{mode}</strong></p>')
     reasons = report["gate_reasons"]
     if reasons:
         why = " · ".join(REASONS[x] for x in reasons)
@@ -264,11 +268,43 @@ a{color:#76e3be;white-space:nowrap}article,p{word-break:keep-all}label{display:i
         )
     else:
         body.append("<article><b>자동 판정 통과</b></article>")
+    labels = {
+        "same": "일치",
+        "different": "변경",
+        "invalid": "유효하지 않음",
+        "missing": "기록 없음",
+    }
+    alignment = report["alignment"]
+    common = sum(alignment["axis"].values())
+    body.append(f'<h2>공통 시연 {common:,}편의 비교 조건</h2><div class="stats">')
+    for key, heading in (("axis", "시각·프레임 번호"), ("rules", "검사 규칙")):
+        body.append(f"<article><strong>{heading}</strong>")
+        for state, n in alignment[key].items():
+            if n or state == "same":
+                shade = "PASS" if state == "same" else "WARN"
+                body.append(f'<span class="{shade}">{labels[state]} {n:,}편</span>')
+        body.append("</article>")
+    body.append("</div>")
+    if alignment["axis"]["different"] or alignment["axis"]["invalid"]:
+        body.append(
+            '<p class="WARN">시각이나 프레임 번호가 달라졌거나 유효하지 않은 시연은 문제 행 대조에서 제외했습니다.</p>'
+        )
+    if alignment["axis"]["missing"]:
+        rule = (
+            "엄격 판정에서는 행 지문이 빠진 시연을 문제 행 대조에서 제외합니다."
+            if strict
+            else "기본 판정에서는 시연 분류·행 수·시간축 종류가 같으면 행 번호로 대조합니다. 실제 시각과 프레임 번호의 일치 여부는 확인할 수 없습니다."
+        )
+        body.append(f'<p class="WARN">행 지문이 없는 기록이 있습니다. {rule}</p>')
+    if alignment["rules"]["different"] or alignment["rules"]["missing"]:
+        body.append(
+            "<p>검사 규칙의 일치가 확인되지 않은 시연은 규칙 변경으로 결과가 달라질 수 있습니다. 엄격 판정에서는 통과하지 않습니다.</p>"
+        )
     totals = report["frame_totals"]
     body.append(f"""<h2>문제 행 변화</h2><article>
 <strong class="WARN">추가 {totals["added"]:,}</strong>　·　<b>해제 {totals["cleared"]:,}</b>　·　유지 {totals["retained"]:,}
 <br>문제 행이 있는 검사 중 {totals["compared_checks"]:,}건 대조 · {totals["uncompared_checks"]:,}건 대조 불가　<a href="#items">세부 항목 보기</a></article>
-<p>같은 시연에서 분류·행 수·시간축 종류가 일치하고 양쪽에서 수행한 검사끼리 0부터 시작하는 행 번호를 비교합니다. 같은 행도 검사별로 셉니다. 해제는 해당 검사에서 더 이상 표시되지 않은 행입니다. 촬영 시각의 일치나 실제 문제의 해결을 보장하지 않습니다.</p>""")
+<p>시연 분류·행 수·시간축 종류가 같고 양쪽에서 실행한 검사끼리 0부터 시작하는 행 번호를 비교합니다. 행 지문에는 시간축 값과 명시된 프레임 번호가 들어갑니다. 시각 없이 자동으로 붙인 행 번호는 영상의 일치 여부를 알려주지 않습니다. 같은 행도 검사별로 셉니다. 해제는 해당 검사에서 더 이상 표시되지 않은 행입니다. 촬영 시각의 일치나 실제 문제의 해결을 보장하지 않습니다.</p>""")
     groups = report["groups"]
     body.append(
         f"<article>심각도 상승 {groups['regression']:,}건　·　심각도 하락 {groups['improvement']:,}건　·　새로 확인한 문제 {groups['new_issue']:,}건　·　이전 문제 확인 불가 {groups['unverified']:,}건</article>"
@@ -285,18 +321,18 @@ a{color:#76e3be;white-space:nowrap}article,p{word-break:keep-all}label{display:i
             f"<tr><td>{text(row['before'])}</td><td>{text(row['after'])}</td><td>{row['count']:,}</td></tr>"
         )
     body.append(
-        '</table><h2 id="items">시연과 검사 항목</h2><input type="search" aria-label="검색" id="q" placeholder="시연 ID 또는 검사명"><label><input type="checkbox" id="added">문제 행이 추가된 검사만 보기</label><p id="count"></p>'
+        '</table><h2 id="items">시연과 검사 항목</h2><div class="filters"><input type="search" aria-label="검색" id="q" placeholder="시연 ID 또는 검사명"><button type="button" id="reset">초기화</button><label><input type="checkbox" id="added">문제 행이 추가된 검사만 보기</label></div><p id="count" role="status"></p>'
     )
 
-    def group(label, items):
+    def group(label, items, headers=("이전", "이후")):
         if not items:
             return
         body.append(
-            f"<details {'open' if len(items) <= 12 else ''}><summary>{label} · {len(items):,}</summary><section><table><tr><th>시연</th><th>이전</th><th>이후</th></tr>"
+            f"<details {'open' if len(items) <= 12 else ''}><summary>{label} · {len(items):,}</summary><section><table><tr><th>시연</th><th>{headers[0]}</th><th>{headers[1]}</th></tr>"
         )
         for name, left, right, added in items:
             body.append(
-                f'<tr class="row" data-added="{int(added)}"><td>{name}</td><td>{left}</td><td>{right}</td></tr>'
+                f'<tr class="row" data-added="{int(added)}"><td>{name}</td><td data-heading="{headers[0]}">{left}</td><td data-heading="{headers[1]}">{right}</td></tr>'
             )
         body.append("</table></section></details>")
 
@@ -313,6 +349,14 @@ a{color:#76e3be;white-space:nowrap}article,p{word-break:keep-all}label{display:i
             (escape(r["id"]), episode(r["before"]), episode(r["after"]), False)
             for r in report["episodes"]
         ],
+    )
+    group(
+        "행 정보·검사 규칙 확인 필요",
+        [
+            (escape(r["id"]), labels[r["axis"]], labels[r["rules"]], False)
+            for r in report["alignment_details"]
+        ],
+        ("시각·프레임 번호", "검사 규칙"),
     )
     for key, label in NAMES.items():
         group(
@@ -334,19 +378,29 @@ const added=document.getElementById('added');
 const groups=[...document.querySelectorAll('details')];
 function filter(){
  let total=0;
- const query=q.value.trim().toLowerCase();
+ const query=q.value.trim().toLowerCase().split(/\\s+/);
+ const active=!!query[0]||added.checked;
  for(const group of groups){
   let found=0;
   for(const row of group.querySelectorAll('.row')){
-   row.hidden=(added.checked && row.dataset.added!=='1') || !row.cells[0].textContent.toLowerCase().includes(query);
+   row.hidden=(added.checked && row.dataset.added!=='1') || !query.every(word=>row.searchText.includes(word));
    if(!row.hidden)found++;
   }
   total+=found;group.hidden=!found;
-  group.open=(query||added.checked)?!!found:group.hasAttribute('data-start');
+  group.open=active?!!found:group.hasAttribute('data-start');
+  group.querySelector('summary').textContent=group.displayName+' · '+found.toLocaleString('ko-KR');
  }
- document.getElementById('count').textContent='표시할 세부 항목 '+total+'건 · 유지된 PASS와 SKIP은 위 통계에만 포함됩니다.';
+ document.getElementById('count').textContent=(total?'표시할 세부 항목 '+total.toLocaleString('ko-KR')+'건':active?'조건에 맞는 항목이 없습니다.':'세부 항목이 없습니다.')+' · 유지된 PASS와 SKIP은 위 통계에만 포함됩니다.';
 }
-groups.forEach(x=>{if(x.open)x.dataset.start='1'});q.oninput=filter;added.onchange=filter;filter();
+groups.forEach(group=>{
+ if(group.open)group.dataset.start='1';
+ group.displayName=group.querySelector('summary').textContent.split(' · ')[0];
+ for(const row of group.querySelectorAll('.row')){
+  row.searchText=Array.from(row.cells[0].childNodes,n=>n.textContent).join(' ').toLowerCase();
+ }
+});
+document.getElementById('reset').onclick=()=>{q.value='';added.checked=false;filter();q.focus()};
+q.oninput=filter;added.onchange=filter;filter();
 </script></html>""")
     with Path(out).open("x", encoding="utf-8") as f:
         f.write("".join(body))
