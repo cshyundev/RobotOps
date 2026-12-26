@@ -161,3 +161,49 @@ def test_source_edited_while_a_later_item_is_processed(scene, monkeypatch):
     with pytest.raises(RuntimeError, match="changed"):
         search.search_index(folder, 2)
     assert (folder / "frames.json").read_bytes() == previous
+
+
+def test_search_html_navigation_and_partial_results(scene):
+    sync = pytest.importorskip("playwright.sync_api")
+    folder, rows, _ = scene
+    rows["a"].title = "a.npz </script><script>window.injected=true</script>"
+    rows["c"].path.unlink()
+    search.search_index(folder, 2, allow_partial=True)
+    with sync.sync_playwright() as pw:
+        if not Path(pw.chromium.executable_path).is_file():
+            pytest.skip("no local Chromium")
+        browser = pw.chromium.launch()
+        page = browser.new_page(viewport={"width": 320, "height": 600}, offline=True)
+        page.set_default_timeout(3000)
+        errors = []
+        page.on("pageerror", lambda err: errors.append(str(err)))
+        page.goto((folder / "index.html").as_uri())
+        assert "1편" in page.inner_text("#partial")
+        assert not page.evaluate("window.injected")
+        page.click("#all")
+        cards = page.locator("section button")
+        assert cards.count() == 4
+        page.fill("#query", "a.npz")
+        assert cards.count() == 2
+        cards.first.click()
+        assert "#a?frame=0&cam=" in page.url
+        assert page.is_disabled("#prevFrame")
+        page.click("#nextFrame")
+        assert "#a?frame=3&cam=" in page.url
+        assert page.is_disabled("#nextFrame")
+        assert page.evaluate("document.documentElement.scrollWidth") <= 320
+        page.click("#back")
+        assert cards.count() == 2
+        page.fill("#query", "nothing")
+        assert page.is_visible("#empty")
+        page.click("#clearQuery")
+        assert cards.count() == 4
+        cards.first.click()
+        page.reload()
+        assert page.is_disabled("#prevFrame")
+        assert page.inner_text("h3") == rows["a"].title
+        page.evaluate("location.hash='absent'")
+        page.wait_for_selector("#notice")
+        assert cards.count() == 4
+        assert not errors
+        browser.close()
