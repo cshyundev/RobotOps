@@ -14,12 +14,12 @@ from urllib.parse import parse_qs, urlparse
 
 import numpy as np
 
+from .audit_inputs import dependencies, input_fingerprint
 from .checks import label_spans, validate
 from .data import capture_difference, catalog, load
 from .geometry import visuals
 from .playback import Playback
 from .review import issues, neighbors, overview
-from .search import source_stamp
 from .util import file_stamp
 
 WEB = Path(__file__).with_name("web")
@@ -84,6 +84,25 @@ class StaleResult(ValueError):
     """A client tried to combine media from two different versions of a log."""
 
 
+def _revision(src):
+    return hashlib.sha256(
+        repr((src.title, input_fingerprint(src))).encode()
+    ).hexdigest()
+
+
+def _snapshot(src, revision):
+    """Pin eager arrays and record the identities of lazily opened directory frames."""
+    ep = load(src)
+    frames = {
+        name: {p.name: file_stamp(p) for p in folder.glob("*.jpg")}
+        for name, folder in ep.cameras.items()
+        if isinstance(folder, Path) and folder.is_dir()
+    }
+    if revision != _revision(src):
+        raise StaleResult("원본이 변경됐습니다. 새로고침 후 다시 확인하세요.")
+    return ep, frames
+
+
 def serve(port=8764, launch=True, rows=None, *, demo=False):
     dynamic = rows is None and not demo
     if demo:
@@ -106,41 +125,35 @@ def serve(port=8764, launch=True, rows=None, *, demo=False):
         if demo:
             if id != example.src.id:
                 raise ValueError("Unknown demo episode")
-            return example
-        return load(rows[id])
+            return example, {}
+        return _snapshot(rows[id], revision)
 
     versions = {}
 
-    def episode(id, expected=None, *, refresh=False):
-        from .data import ROBOTS, U
-
+    def episode(id, expected=None, *, refresh=False, image=None):
         with lock:
             src = rows[id]
             if demo:
-                return get(id, "demo"), "demo"
-            extra = []
-            if src.path.suffix.lower() == ".npz":
-                extra.append(src.path.with_name("metadata.json"))
-            if src.family == "UMI":
-                extra.extend(
-                    [
-                        U / f"reports/cup_{src.options['ep']:03}/robots/panda.npz",
-                        ROBOTS / "panda/panda.urdf",
-                    ]
-                )
-            if src.family == "G1":
-                extra.append(ROBOTS / "g1/g1_29dof.urdf")
-            info = tuple(file_stamp(p) for p in extra)
-            quick = (source_stamp(src, recursive=False), info)
+                return get(id, "demo")[0], "demo"
+            quick = (repr(src), tuple(file_stamp(p) for p in dependencies(src)))
             previous, revision = versions.get(id, (None, None))
             if refresh or quick != previous:
-                revision = hashlib.sha256(
-                    repr((source_stamp(src), info)).encode()
-                ).hexdigest()
+                revision = _revision(src)
                 versions[id] = (quick, revision)
             if expected is not None and expected != revision:
                 raise StaleResult("원본이 변경됐습니다. 새로고침 후 다시 확인하세요.")
-            return get(id, revision), revision
+            # A cache miss always rechecks nested files before accepting new arrays.
+            ep, frames = get(id, revision)
+            if image is not None:
+                index, cam = image
+                if cam in frames:
+                    name = f"{index}.jpg"
+                    path = ep.cameras[cam] / name
+                    if frames[cam].get(name, (str(path), None)) != file_stamp(path):
+                        raise StaleResult(
+                            "원본 영상이 변경됐습니다. 새로고침 후 다시 확인하세요."
+                        )
+            return ep, revision
 
     def finding(params):
         report = params["report"][0]
@@ -162,8 +175,10 @@ def serve(port=8764, launch=True, rows=None, *, demo=False):
 
     @lru_cache(320)
     def jpg(id, revision, index, cam):
-        e, _ = episode(id, revision)
+        with lock:
+            e, _ = get(id, revision)
         im = playback.frame(e, index, cam)
+        episode(id, revision, image=(index, cam))
         im.thumbnail((864, 540))
         s = io.BytesIO()
         im.save(s, "JPEG", quality=85)
@@ -290,16 +305,23 @@ def serve(port=8764, launch=True, rows=None, *, demo=False):
                             code=409,
                         )
                     try:
-                        png, count = region(
-                            episode(params["id"][0], expected)[0], params
-                        )
+                        id = params["id"][0]
+                        image = (int(params["i"][0]), params["cam"][0])
+                        ep, revision = episode(id, expected, image=image)
+                        png, count = region(ep, params)
+                        episode(id, revision, image=image)
                     finally:
                         segment_lock.release()
                     return self.send(png, "image/png", pixels=count)
                 if page not in ("episode", "mesh", "frame"):
                     return self.send({}, code=404)
                 id = params["id"][0]
-                e, revision = episode(id, expected, refresh=page == "episode")
+                image = (
+                    (int(params["i"][0]), params["cam"][0]) if page == "frame" else None
+                )
+                e, revision = episode(
+                    id, expected, refresh=page == "episode", image=image
+                )
                 if page == "episode":
                     obj = dict(**payload(e), demo=demo, revision=revision)
                     if "report" in params and not demo:
@@ -332,7 +354,7 @@ def serve(port=8764, launch=True, rows=None, *, demo=False):
                         )
                     )
                 return self.send(
-                    jpg(id, revision, int(params["i"][0]), params["cam"][0]),
+                    jpg(id, revision, *image),
                     "image/jpeg",
                 )
             except (BrokenPipeError, ConnectionResetError):
