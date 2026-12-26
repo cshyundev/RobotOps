@@ -207,3 +207,58 @@ def test_search_html_navigation_and_partial_results(scene):
         assert cards.count() == 4
         assert not errors
         browser.close()
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("id", "foreign"),
+        ("cam", ""),
+        ("frame", False),
+        ("frame", 3),
+        ("family", "Other"),
+        ("title", "unrelated"),
+        ("thumb", "broken!"),
+        ("thumb", "bm90IGEgSlBFRw=="),
+        ("revision", "previous"),
+        ("device", None),
+        ("device", []),
+    ],
+)
+def test_recompute_incompatible_checkpoint(scene, tmp_path, field, value):
+    from robotops.util import write
+
+    folder, rows, calls = scene
+    search.search_index(folder, 2)
+    manifest = read(folder / "frames.json")
+    file = next((tmp_path / "state/search-cache").glob("*.json"))
+    checkpoint = read(file)
+    checkpoint.pop("digest")
+    part = (
+        checkpoint["model"]
+        if field in ("revision", "device")
+        else checkpoint["rows"][0]
+    )
+    part[field] = value
+    write(file, dict(**checkpoint, digest=search._hash(checkpoint)))
+    assert search.search_index(folder, 2)["reused"] == 2
+    assert len(calls) == 4
+    assert read(folder / "frames.json") == manifest
+
+
+@pytest.mark.parametrize("name", ["index.html", "embeddings.npy", "frames.json"])
+def test_detect_bad_staged_files_before_publishing(scene, monkeypatch, name):
+    folder, _, _ = scene
+    search.search_index(folder, 1)
+    files = ("index.html", "embeddings.npy", "frames.json")
+    previous = {k: (folder / k).read_bytes() for k in files}
+    original = search.save
+
+    def corrupt(stage, *args, **kwargs):
+        original(stage, *args, **kwargs)
+        (stage / name).write_bytes(b"{}")
+
+    monkeypatch.setattr(search, "save", corrupt)
+    with pytest.raises(ValueError):
+        search.search_index(folder, 2)
+    assert previous == {k: (folder / k).read_bytes() for k in files}

@@ -44,20 +44,66 @@ def _hash(record):
     ).hexdigest()
 
 
-def _cached(file):
+def _checkpoint_rows(rows, src, count):
+    from PIL import Image
+
+    if not isinstance(rows, list) or not 1 <= len(rows) <= count:
+        return False
+    previous = -1
+    for row in rows:
+        if (
+            not isinstance(row, dict)
+            or row.get("id") != src.id
+            or row.get("family") != src.family
+            or row.get("title") != src.title
+            or type(row.get("frame")) is not int
+            or row["frame"] <= previous
+            or not isinstance(row.get("cam"), str)
+            or not row["cam"].strip()
+            or row["cam"] != rows[0]["cam"]
+            or not isinstance(row.get("thumb"), str)
+        ):
+            return False
+        previous = row["frame"]
+        raw = base64.b64decode(row["thumb"], validate=True)
+        if not raw.endswith(b"\xff\xd9"):
+            return False
+        with Image.open(io.BytesIO(raw), formats=["JPEG"]) as image:
+            if image.width > 164 or image.height > 108:
+                return False
+            image.load()
+    return True
+
+
+def _cached(file, src, count, revision):
+    from PIL import Image
+
     try:
         data = read(file)
         if (
             not isinstance(data, dict)
             or data.pop("digest", None) != _hash(data)
             or data["key"] != file.stem
+            or not isinstance(data["model"], dict)
+            or data["model"].get("revision") != revision
+            or not isinstance(data["model"].get("device"), str)
+            or not data["model"]["device"].strip()
+            or not _checkpoint_rows(data["rows"], src, count)
         ):
             return None
         features = np.asarray(data["vectors"], dtype=np.float32)
         if not _valid(features, len(data["rows"])):
             return None
         return data["rows"], features, data["model"]
-    except (ValueError, KeyError, OSError, TypeError, OverflowError):
+    except (
+        ValueError,
+        KeyError,
+        OSError,
+        TypeError,
+        OverflowError,
+        Image.DecompressionBombError,
+        SyntaxError,
+    ):
         return None
 
 
@@ -141,7 +187,7 @@ def search_index(
                     # v2 uses the camera-wide normalized RGB conversion.
                     key = _hash([2, stamp, count, revision, device])
                     file = STATE / "search-cache" / (key + ".json")
-                    cached = None if force else _cached(file)
+                    cached = None if force else _cached(file, src, count, revision)
                     if cached is None:
                         part, vectors, model = _sample(src, count, hub, revision)
                         if source_stamp(src) != stamp:
@@ -188,6 +234,9 @@ def search_index(
                 len(ids),
                 stamps=stamps,
             )
+            from .search_records import verify_search
+
+            verify_search(stage)
             changed = [
                 k for k, stamp in stamps.items() if source_stamp(sources[k]) != stamp
             ]
