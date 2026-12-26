@@ -10,7 +10,13 @@ from pathlib import Path
 
 import psutil
 
-from .records import audit_running, checked_selection, load_complete, read_selection
+from .records import (
+    audit_running,
+    check_html,
+    checked_selection,
+    load_complete,
+    read_selection,
+)
 from .util import read
 
 
@@ -98,7 +104,7 @@ def watch(out, launch=False):
         )
         complete = data and count == data["total"]
         if not active and complete:
-            info, _, _ = load_complete(out)
+            info, _, _ = load_complete(out, verify_html=True)
             if launch and (out / "index.html").is_file():
                 webbrowser.open((out / "index.html").as_uri())
             print("전체 디코딩 종료", info["checks"], flush=True)
@@ -121,7 +127,14 @@ def watch(out, launch=False):
             if child is None:
                 time.sleep(1)
                 continue
-        if launch and not complete and (out / "index.html").is_file():
-            webbrowser.open((out / "index.html").as_uri())
-            launch = False
+        if launch and data and not complete and (out / "index.html").is_file():
+            try:
+                check_html(out, data)
+            except (ValueError, OSError):
+                # The writer replaces the HTML before publishing its summary.
+                # Retry on the next checkpoint, then enforce both at completion.
+                pass
+            else:
+                webbrowser.open((out / "index.html").as_uri())
+                launch = False
         time.sleep(2 if not count else 10)

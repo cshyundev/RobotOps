@@ -169,3 +169,91 @@ def test_watch_reports_child_exit_once(saved, monkeypatch):
     with pytest.raises(RuntimeError, match="audit.log"):
         night.watch(saved)
     assert launches
+
+
+@pytest.mark.parametrize("fault", ["missing", "wrong", "directory", "token", "symlink"])
+def test_bad_html_does_not_pass_or_launch(saved, monkeypatch, fault, capsys):
+    from robotops.audit_view import export
+
+    page = saved / "index.html"
+    original = page.read_bytes()
+    header = saved / "summary.json"
+    if fault == "missing":
+        page.unlink()
+    elif fault == "wrong":
+        page.write_bytes(original.replace(b"unit", b"edit"))
+    elif fault == "directory":
+        page.unlink()
+        page.mkdir()
+    elif fault == "symlink":
+        copy = saved.parent / "copy"
+        page.rename(copy)
+        page.symlink_to(copy)
+    else:
+        write(header, dict(read(header), html_sha256=None))
+    monkeypatch.setattr(night.webbrowser, "open", forbidden)
+    monkeypatch.setattr(night.subprocess, "Popen", forbidden)
+    with pytest.raises(ValueError, match="html"):
+        night.watch(saved, launch=True)
+    monkeypatch.setattr(sys, "argv", ["robotctl", "verify", "--audit", str(saved)])
+    with pytest.raises(SystemExit) as err:
+        cli.main()
+    assert err.value.code == 2 and "html" in capsys.readouterr().err
+    (saved.parent / "unit.npz").unlink()
+    recovered = saved.parent / "restored.html"
+    export(saved, recovered)
+    assert recovered.read_bytes() == original
+
+
+def test_html_digest_and_legacy_without_page(saved, monkeypatch, capsys):
+    from robotops.util import sha
+
+    page = saved / "index.html"
+    header = saved / "summary.json"
+    data = read(header)
+    assert data.pop("html_sha256") == sha(page)
+    monkeypatch.setattr(sys, "argv", ["robotctl", "verify", "--audit", str(saved)])
+    capsys.readouterr()
+    cli.main()
+    assert json.loads(capsys.readouterr().out)["html_verified"] is True
+    write(header, data)
+    page.unlink()
+    cli.main()
+    assert json.loads(capsys.readouterr().out)["html_verified"] is False
+    assert night.watch(saved) == 0
+
+
+def test_html_change_during_read_fails_verification(saved, monkeypatch):
+    from robotops import records
+
+    original = records.sha
+
+    def swap(path):
+        digest = original(path)
+        path.write_text("stale")
+        return digest
+
+    monkeypatch.setattr(records, "sha", swap)
+    with pytest.raises(ValueError, match="html"):
+        records.load_complete(saved, verify_html=True)
+
+
+def test_watch_avoids_opening_a_stale_checkpoint(saved, monkeypatch):
+    header = saved / "summary.json"
+    page = saved / "index.html"
+    original, body = read(header), page.read_bytes()
+    page.write_text("stale")
+    write(header, dict(original, completed=0, rows=0, checks={}))
+    opened = []
+
+    def finish(_):
+        assert not opened
+        page.write_bytes(body)
+        write(header, original)
+
+    monkeypatch.setattr(night, "running", lambda _: page.read_bytes() != body)
+    monkeypatch.setattr(night.webbrowser, "open", opened.append)
+    monkeypatch.setattr(night.time, "sleep", finish)
+    monkeypatch.setattr(night.subprocess, "Popen", forbidden)
+    assert night.watch(saved, True) == 0
+    assert opened == [page.as_uri()]

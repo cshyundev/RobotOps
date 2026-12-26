@@ -7,7 +7,7 @@ import re
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from .util import file_stamp, read
+from .util import file_stamp, read, sha
 
 
 def _digest(row):
@@ -180,7 +180,29 @@ def audit_running(path):
     return False
 
 
-def load_complete(path, *, with_fingerprints=False):
+def check_html(folder, header):
+    """Return False for legacy JSON and reject missing or mismatched saved pages."""
+    if "html_sha256" not in header:
+        return False
+    page = folder / "index.html"
+    expected = header["html_sha256"]
+    if not isinstance(expected, str) or not re.fullmatch(r"[0-9a-f]{64}", expected):
+        raise ValueError("Invalid html_sha256 in summary.json")
+    before = file_stamp(page)
+    if (
+        page.is_symlink()
+        or not page.is_file()
+        or sha(page) != expected
+        or file_stamp(page) != before
+    ):
+        raise ValueError(
+            f"Missing or changed index.html: {page}. "
+            "Use robotctl report AUDIT NEW.html to recover a separate copy from JSON."
+        )
+    return True
+
+
+def load_complete(path, *, with_fingerprints=False, verify_html=False):
     path = Path(path)
     if audit_running(path):
         raise ValueError(f"Audit still running: {path}")
@@ -229,6 +251,8 @@ def load_complete(path, *, with_fingerprints=False):
         checks=dict(stats.checks),
         without_digest=missing_hashes,
     )
+    if verify_html:
+        info["html_verified"] = check_html(path, header)
     if audit_running(path) or stamp != file_stamp(path / "summary.json"):
         raise ValueError(f"Audit changed during verification: {path}")
     return info, items, checks

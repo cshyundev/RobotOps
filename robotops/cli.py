@@ -366,7 +366,9 @@ def dispatch():
 
         if a.inputs:
             parser.error("--inputs is for inference jobs, not --audit")
-        info, records, _ = load_complete(a.audit, with_fingerprints=a.sources)
+        info, records, _ = load_complete(
+            a.audit, with_fingerprints=a.sources, verify_html=True
+        )
         if a.sources:
             from .audit_inputs import compare_sources
 

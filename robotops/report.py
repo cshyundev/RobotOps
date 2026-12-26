@@ -25,7 +25,9 @@ def summary(items, path, expected, deep, selection_sha256=None):
     path.mkdir(exist_ok=True, parents=True)
     with tempfile.TemporaryDirectory(dir=path) as tmp:
         stage = Path(tmp)
-        (stage / "index.html").write_text(body, encoding="utf-8")
+        html = body.encode("utf-8")
+        data["html_sha256"] = hashlib.sha256(html).hexdigest()
+        (stage / "index.html").write_bytes(html)
         write(stage / "summary.json", data)
         publish_files(stage, path, ("index.html", "summary.json"))
     return data

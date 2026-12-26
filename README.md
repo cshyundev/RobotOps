@@ -174,7 +174,9 @@ PASS는 실행한 규칙의 통과다. WARN은 사람이 확인할 후보, FAIL�
 
 ## 검사 전후 비교
 
-`./robotctl verify --audit ../Validation`은 완료된 검사 폴더 하나에서 요약과 JSON 기록이 맞는지 확인한다. 검사 중이거나 미완료, 손상된 기록이면 종료 코드 2를 반환한다. `consistent`는 기록의 일관성을 뜻한다. 데이터에 FAIL이 있어도 기록이 일치하면 종료 코드 0이므로 `checks`와 해시가 없는 시연 수 `without_digest`를 함께 확인한다. 원본 파일이나 HTML의 내용을 대조하지 않는다.
+`./robotctl verify --audit ../Validation`은 완료된 검사 폴더 하나에서 요약과 JSON 기록이 맞는지 확인한다. 검사 중이거나 미완료, 손상된 기록이면 종료 코드 2를 반환한다. `consistent`는 기록의 일관성을 뜻한다. 데이터에 FAIL이 있어도 기록이 일치하면 종료 코드 0이므로 `checks`와 해시가 없는 시연 수 `without_digest`를 함께 확인한다. 원본 파일을 열지 않는다. 0.19.1부터 생성한 요약에는 함께 저장한 `index.html`의 SHA-256이 있다. `verify --audit`과 완료된 검사를 확인하는 `watch`는 HTML이 바뀌거나 없어져도 코드 2로 중단한다. 검증 결과의 `html_verified`가 true면 저장된 해시와 일치하고, 해시가 없는 이전 요약은 false다. HTML과 요약이 함께 변경된 경우까지 보증하지는 않는다.
+
+HTML만 손상된 경우 `./robotctl report ../Validation ./restored.html`로 검증된 JSON에서 별도 문서를 만들 수 있다. 원본 데이터와 영상은 필요 없다. `diff`와 `report`는 계속 JSON 기록만 사용한다. 현재 원본과 검사 코드가 그대로라면 `audit OUT --resume`으로 기록을 재사용해 기존 폴더의 HTML과 요약도 갱신할 수 있다. 원본이나 규칙이 달라졌다면 재검사가 실행되므로, 기존 결과를 보존하려면 새 파일에 `report`를 사용한다.
 
 `./robotctl verify --audit ../Validation --sources`는 같은 폴더의 기록을 검증하고 현재 등록된 시연의 원본·검사 코드 지문도 대조한다. `sources.matched`는 일치한 편수이며 `sources.differences`에 차이가 하나라도 있으면 종료 코드 2를 반환한다. 기록이 일관되어 `consistent`가 true여도 현재 원본은 달라질 수 있다.
 
