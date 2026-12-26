@@ -92,7 +92,12 @@ def serve(port=8764, launch=True, rows=None, *, demo=False):
         example = sample()
         rows = {example.src.id: example.src}
         demo_report = report(example)
-    rows = catalog() if rows is None else rows
+    if dynamic:
+        try:
+            rows = catalog(diagnostics=[])
+        except (OSError, ValueError):
+            # The catalog route retries this read and shows a recoverable error.
+            rows = {}
     playback = Playback()
     lock = threading.Lock()
 
@@ -249,18 +254,31 @@ def serve(port=8764, launch=True, rows=None, *, demo=False):
                         neighbors(rows, params["id"][0], int(params["i"][0]))
                     )
                 if page == "catalog":
+                    details = []
+                    selected = rows
                     if dynamic:
-                        updated = catalog()
+                        selected = catalog(diagnostics=details)
                         with lock:
-                            rows = updated
+                            rows = selected
                             for key in versions.keys() - rows.keys():
                                 del versions[key]
-                    return self.send(
-                        [
-                            dict(id=s.id, family=s.family, title=s.title)
-                            for s in rows.values()
+                    episodes = [
+                        dict(id=s.id, family=s.family, title=s.title)
+                        for s in selected.values()
+                    ]
+                    if params.get("details") == ["1"]:
+                        # Paths and exception details stay in the local CLI.
+                        notes = [
+                            {
+                                k: d[k]
+                                for k in ("name", "status", "episodes", "declared")
+                                if k in d
+                            }
+                            for d in details
+                            if d["status"] != "ok"
                         ]
-                    )
+                        return self.send(dict(episodes=episodes, sources=notes))
+                    return self.send(episodes)
                 if page == "region" and not demo:
                     if self.headers.get("X-RobotOps-Preview") != "1":
                         return self.send({}, code=403)

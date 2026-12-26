@@ -19,6 +19,7 @@ function list(){
  const q=$('filter').value.toLowerCase(),fam=$('family').value;
  const rows=catalog.filter(x=>(!fam||x.family==fam)&&[x.title,x.family,x.id].join(' ').toLowerCase().includes(q));
  $('total').textContent=rows.length+' EP';
+ $('clearFilters').hidden=rows.length>0||catalog.length===0;
  $('list').replaceChildren(...rows.map(x=>{let b=el('button');b.title=x.id;b.append(el('small',x.family),document.createTextNode(x.title));if(x.id===nextId)b.className='chosen';b.onclick=()=>choose(x.id);return b}));
 }
 async function choose(id,at=null,camName=null,reference=null){
@@ -244,4 +245,41 @@ $('scene').onwheel=ev=>{if(scene){ev.preventDefault();zoom=Math.min(5,Math.max(.
 window.onresize=()=>{if(e){graph();render()}};
 document.onkeydown=ev=>{if(document.querySelector('dialog[open]') || ['INPUT','SELECT'].includes(ev.target.tagName))return;let b={Space:'play',ArrowLeft:'prev',ArrowRight:'next'}[ev.code];if(b){ev.preventDefault();$(b).click()}};
 $('save').onclick=()=>{if(!e)return;let a=el('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({episode:e.id,clock:e.clock,checks:e.checks},null,2)],{type:'application/json'}));a.download=e.id+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),500)};
-get('catalog').then(rows=>{catalog=rows;opts('family',[['','전체 데이터셋'],...Array.from(new Set(rows.map(x=>x.family)),f=>[f,f+'  ·  '+rows.filter(x=>x.family===f).length])]);list();let [slug,args]=location.hash.slice(1).split('?'),id=slug,opts0=new URLSearchParams(args);try{id=decodeURIComponent(slug)}catch{}if(rows.length){if(id&&!rows.some(x=>x.id===id)){list();document.querySelector('main').classList.add('loading');$('error').textContent='등록되지 않은 에피소드입니다. 왼쪽에서 다시 선택하세요.';$('title').textContent=id;return}choose(id||rows[0].id,opts0.has('frame')?Number(opts0.get('frame').trim()||NaN):null,opts0.get('cam'))}else {document.querySelector('main').classList.add('loading');$('title').textContent='robotctl add로 데이터셋을 등록하세요'}}).catch(err=>$('error').textContent=String(err));
+function sourceInfo(items){
+ $('sourceInfo').hidden=!items.length;
+ $('sourceSummary').textContent='등록 상태 · '+items.length+'건 확인';
+ const names={unavailable:'접근 불가',inconsistent:'목록 불일치',partial:'일부만 사용 가능'};
+ $('sourceStatus').replaceChildren(...items.map(item=>{
+  const count=item.declared!=null?item.episodes+' / '+item.declared+'편':item.episodes+'편';
+  const line=el('p');line.append(el('b',item.name),el('br'),document.createTextNode((names[item.status]||item.status)+' · '+count));
+  return line
+ }));
+}
+function recovery(title,guide,reason='',fresh=false){
+ document.querySelector('aside').classList.add('empty');
+ $('recovery').querySelector('code').textContent=fresh?'robotctl add sample /path/to/data':'robotctl sources';
+ document.querySelector('main').classList.add('loading');
+ $('title').textContent=title;$('error').textContent=reason;
+ $('guide').textContent=guide;$('recovery').hidden=false;
+}
+$('reloadCatalog').onclick=()=>location.reload();
+$('clearFilters').onclick=()=>{$('family').value=$('filter').value='';list();$('filter').focus()};
+$('save').disabled=$('near').disabled=true;
+get('catalog?details=1').then(({episodes:rows,sources})=>{
+ catalog=rows;sourceInfo(sources);
+ opts('family',[['','전체 데이터셋'],...Array.from(new Set(rows.map(x=>x.family)),f=>[f,f+'  ·  '+rows.filter(x=>x.family===f).length])]);
+ list();
+ if(!rows.length){
+  recovery('열 수 있는 시연이 없습니다',sources.length?'등록 상태를 확인하고 경로를 복구한 다음 목록을 다시 읽으세요.':'터미널에서 데이터 경로를 등록한 다음 목록을 다시 읽으세요.','',!sources.length);
+  return
+ }
+ const [slug,args]=location.hash.slice(1).split('?'),params=new URLSearchParams(args);
+ let id=slug;
+ try{id=decodeURIComponent(slug)}catch{}
+ if(id&&!rows.some(x=>x.id===id)){
+  document.querySelector('main').classList.add('loading');
+  $('error').textContent='등록되지 않은 에피소드입니다. 목록에서 다시 선택하세요.';
+  $('title').textContent=id;return
+ }
+ choose(id||rows[0].id,params.has('frame')?Number(params.get('frame').trim()||NaN):null,params.get('cam'))
+}).catch(err=>recovery('시연 목록을 읽지 못했습니다','터미널에서 등록 오류를 확인하고 수정한 다음 목록을 다시 읽으세요.',String(err)));
