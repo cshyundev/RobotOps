@@ -37,3 +37,65 @@ def test_seek_exact_ordinal(tmp_path, vfr):
     assert not errors
     with pytest.raises(IndexError):
         video_frame(p, len(frames))
+
+
+def test_playback_offsets_seek_and_eviction(tmp_path):
+    from robotops.data import Episode, Source
+    from robotops.playback import Playback
+
+    paths = [tmp_path / f"{k}.mp4" for k in range(2)]
+    for p in paths:
+        movie(p, [i + (8 if i >= 25 else 0) for i in range(60)])
+    episode = Episode(
+        Source("a", "Test", "a", paths[0]),
+        np.arange(52),
+        "index",
+        cameras=dict(left=paths[0], right=paths[1]),
+        meta={"offsets": {"right": 7}},
+    )
+    player = Playback(1)
+    with av.open(str(paths[0])) as f:
+        ref = [v.to_image().tobytes() for v in f.decode(video=0)]
+    for cam, offset in [("left", 0), ("right", 7), ("left", 0)]:
+        previous = next(iter(player.cursors.values()), None)
+        for i in [0, 1, 2, 15, 20, 25, 27, 48, 51, 49, 14]:
+            assert player.frame(episode, i, cam).tobytes() == ref[i + offset]
+        if previous:
+            assert previous.file is None
+    for i in [-1, 52]:
+        with pytest.raises(IndexError):
+            player.frame(episode, i, "left")
+    player.close()
+    assert not player.cursors
+    with pytest.raises(RuntimeError):
+        player.frame(episode, 0, "left")
+
+
+def test_concurrent_playback(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from robotops.data import Episode, Source
+    from robotops.playback import Playback
+
+    paths = [tmp_path / f"{k}.mp4" for k in range(3)]
+    for p in paths:
+        movie(p, range(24))
+    episode = Episode(
+        Source("a", "Test", "a", paths[0]),
+        np.arange(24),
+        "index",
+        cameras=dict(enumerate(paths)),
+    )
+    player = Playback(2)
+    with av.open(str(paths[0])) as f:
+        ref = [v.to_image().tobytes() for v in f.decode(video=0)]
+    indices = [(i % 3, i * 5 % 24) for i in range(42)]
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        result = list(
+            pool.map(
+                lambda item: player.frame(episode, item[1], item[0]).tobytes(), indices
+            )
+        )
+    assert result == [ref[i] for _, i in indices]
+    assert len(player.cursors) <= 2
+    player.close()

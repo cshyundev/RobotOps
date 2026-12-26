@@ -15,6 +15,7 @@ import numpy as np
 from .checks import validate
 from .data import catalog, load
 from .geometry import mesh_data
+from .playback import Playback
 from .review import neighbors, overview
 
 WEB = Path(__file__).with_name("web")
@@ -57,7 +58,8 @@ def payload(e):
 
 
 def serve(port=8764, launch=True, rows=None):
-    rows = rows or catalog()
+    rows = catalog() if rows is None else rows
+    playback = Playback()
     lock = threading.Lock()
 
     @lru_cache(2)
@@ -71,7 +73,7 @@ def serve(port=8764, launch=True, rows=None):
     @lru_cache(320)
     def jpg(id, index, cam):
         e = episode(id)
-        im = e.frame(index, cam)
+        im = playback.frame(e, index, cam)
         im.thumbnail((864, 540))
         s = io.BytesIO()
         im.save(s, "JPEG", quality=85)
@@ -162,4 +164,8 @@ def serve(port=8764, launch=True, rows=None):
     print(url, flush=True)
     if launch:
         webbrowser.open(url)
-    server.serve_forever()
+    try:
+        server.serve_forever()
+    finally:
+        server.server_close()
+        playback.close()
