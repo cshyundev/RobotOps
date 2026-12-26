@@ -7,6 +7,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import uuid
 from contextlib import contextmanager
@@ -70,29 +71,33 @@ def _transition(id):
 def submit(spec, launch=True, parent=None):
     spec, description = plan(spec, verify_assets=True)
     id = uuid.uuid4().hex[:16]
-    folder = job(id)
-    folder.mkdir(parents=True)
-    write(folder / "job.json", spec)
-    write(folder / "plan.json", description)
-    pkg = Path(__file__).parent
-    for p in pkg.glob("*.py"):
-        (folder / "source").mkdir(exist_ok=True)
-        shutil.copyfile(p, folder / "source" / p.name)
-    write(
-        folder / "state.json",
-        dict(
-            id=id,
-            parent=parent,
-            title=spec.get("title") or id,
-            created=now(),
-            status="queued",
-            spec_sha256=sha(folder / "job.json"),
-            source_sha256=evidence.sources(folder / "source"),
-            step_sha256=[],
-            step=0,
-            total=len(spec["steps"]),
-        ),
-    )
+    ROOT.mkdir(parents=True, exist_ok=True)
+    # Keep state.json below the worker's scan depth until all files are ready.
+    with tempfile.TemporaryDirectory(dir=ROOT, prefix=".submit-") as staging:
+        folder = Path(staging) / id
+        folder.mkdir()
+        write(folder / "job.json", spec)
+        write(folder / "plan.json", description)
+        pkg = Path(__file__).parent
+        (folder / "source").mkdir()
+        for p in pkg.glob("*.py"):
+            shutil.copyfile(p, folder / "source" / p.name)
+        write(
+            folder / "state.json",
+            dict(
+                id=id,
+                parent=parent,
+                title=spec.get("title") or id,
+                created=now(),
+                status="queued",
+                spec_sha256=sha(folder / "job.json"),
+                source_sha256=evidence.sources(folder / "source"),
+                step_sha256=[],
+                step=0,
+                total=len(spec["steps"]),
+            ),
+        )
+        folder.rename(job(id))
     if launch:
         wake()
     return id

@@ -18,13 +18,17 @@ def read(path):
 def write(path, value):
     path = Path(path)
     path.parent.mkdir(exist_ok=True, parents=True)
-    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
-        f.write(
-            json.dumps(
-                value, ensure_ascii=False, allow_nan=False, indent=2, default=str
-            ).encode()
-        )
-    os.replace(f.name, path)
+    raw = json.dumps(
+        value, ensure_ascii=False, allow_nan=False, indent=2, default=str
+    ).encode()
+    tmp = tempfile.NamedTemporaryFile(dir=path.parent, delete=False)
+    try:
+        with tmp:
+            tmp.write(raw)
+        os.replace(tmp.name, path)
+    except BaseException:
+        Path(tmp.name).unlink(missing_ok=True)
+        raise
 
 
 def sha(path):
