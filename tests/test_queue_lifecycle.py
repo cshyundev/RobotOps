@@ -188,3 +188,92 @@ def test_spec_edit_after_submit_stops_work(isolated):
     jobs.worker()
     assert not marker.exists()
     assert jobs.status(job_id)["status"] == "failed"
+
+
+@pytest.mark.parametrize("change", ["edit", "delete", "add", "replace_dir", "symlink"])
+def test_resume_checks_saved_outputs_before_skipping(isolated, change):
+    allow = isolated / "allow"
+    marker = isolated / "downstream"
+    id = jobs.submit(
+        dict(
+            steps=[
+                command("open('result','w').write('abc')"),
+                command(
+                    f"open({str(allow)!r}).close();open({str(marker)!r},'w').close()"
+                ),
+            ]
+        )
+    )
+    jobs.worker()
+    assert jobs.status(id)["step"] == 1
+    allow.touch()
+    path = jobs.job(id) / "step-00/result"
+    if change == "edit":
+        path.write_text("xyz")
+    elif change == "delete":
+        path.unlink()
+    elif change == "add":
+        path.with_name("more").touch()
+    elif change == "replace_dir":
+        path.parent.rename(path.parent.with_name("old"))
+    else:
+        path.unlink()
+        path.symlink_to(allow)
+    with pytest.raises(ValueError, match="step-00"):
+        jobs.resume(id)
+    assert not marker.exists() and jobs.status(id)["status"] == "failed"
+
+
+def test_source_removal_blocks_job(isolated):
+    id = jobs.submit(dict(steps=[command("pass")]))
+    (jobs.job(id) / "source/jobs.py").unlink()
+    jobs.worker()
+    assert jobs.status(id)["status"] == "failed"
+
+
+def test_later_step_cannot_rewrite_results(isolated):
+    id = jobs.submit(
+        dict(
+            steps=[
+                command("open('x','w').write('a')"),
+                command("open('../step-00/x','w').write('b')"),
+            ]
+        )
+    )
+    jobs.worker()
+    assert jobs.status(id)["status"] == "failed"
+    assert "step-00/x" in jobs.status(id)["error"]
+
+
+def test_verify_and_retry(isolated):
+    id = jobs.submit(dict(steps=[command("open('f','w').write('ok')")]))
+    jobs.worker()
+    folder = jobs.job(id)
+    assert jobs.verify(id) == dict(id=id, verified=True, steps=1, files=1)
+    (folder / "evidence/step-00.json").write_text("{}")
+    with pytest.raises(ValueError, match="evidence"):
+        jobs.verify(id)
+    new = jobs.retry(id)
+    assert jobs.status(new)["parent"] == id
+    (folder / "job.json").write_text("{}")
+    with pytest.raises(ValueError, match="specification"):
+        jobs.retry(id)
+
+
+def test_edit_after_resume_before_execution(isolated):
+    ok = isolated / "ok"
+    id = jobs.submit(
+        dict(
+            steps=[
+                command("open('f','w').write('before')"),
+                command(f"open({str(ok)!r}).close()"),
+            ]
+        )
+    )
+    jobs.worker()
+    ok.touch()
+    jobs.resume(id)
+    (jobs.job(id) / "step-00/f").write_text("after")
+    jobs.worker()
+    assert jobs.status(id)["status"] == "failed"
+    assert "step-00/f" in jobs.status(id)["error"]

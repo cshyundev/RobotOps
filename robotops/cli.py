@@ -37,6 +37,7 @@ def dispatch():
         "status": [],
         "logs": ["id"],
         "results": ["id"],
+        "verify": ["id"],
         "preview": ["id", "out"],
         "retry": ["id"],
         "resume": ["id"],
@@ -202,8 +203,10 @@ def dispatch():
         print(dest)
     elif c == "results":
         show([str(p) for p in jobs.job(a.id).glob("step-*/*")])
+    elif c == "verify":
+        show(jobs.verify(a.id))
     elif c == "retry":
-        print(jobs.submit(read(jobs.job(a.id) / "job.json"), parent=a.id))
+        print(jobs.retry(a.id))
     elif c == "resume":
         jobs.resume(a.id)
     elif c == "cancel":

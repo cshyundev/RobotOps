@@ -15,6 +15,7 @@ from pathlib import Path
 import psutil
 import yaml
 
+from . import evidence
 from .planning import config, plan
 from .util import STATE, read, sha, write
 
@@ -86,6 +87,8 @@ def submit(spec, launch=True, parent=None):
             created=now(),
             status="queued",
             spec_sha256=sha(folder / "job.json"),
+            source_sha256=evidence.sources(folder / "source"),
+            step_sha256=[],
             step=0,
             total=len(spec["steps"]),
         ),
@@ -115,10 +118,23 @@ def wake():
         )
 
 
+def verify(id):
+    with _transition(id) as state:
+        if state["status"] != "completed":
+            raise ValueError("Verification requires a completed job")
+        _, files = evidence.check(job(id), state)
+        return dict(id=id, verified=True, steps=state["step"], files=len(files))
+
+
+def retry(id):
+    return submit(evidence.specification(job(id), status(id)), parent=id)
+
+
 def resume(id):
     with _transition(id) as s:
         if s["status"] not in ("failed", "interrupted", "cancelled"):
             raise ValueError("Resume requires a stopped job")
+        evidence.check(job(id), s, runnable=True)
         s.update(status="queued", resumed=now())
         folder = job(id)
         (folder / "cancel").unlink(missing_ok=True)
@@ -149,20 +165,16 @@ def execute(id, lock_fd):
         s.update(status="running", pid=os.getpid())
         write(state, s)
     try:
-        if s.get("spec_sha256") and sha(folder / "job.json") != s["spec_sha256"]:
-            raise ValueError("Job specification changed after submission")
-        spec = config(read(folder / "job.json"))
-        if len(spec["steps"]) != s["total"]:
-            raise ValueError("Job step count changed")
-        for file in (folder / "source").glob("*.py"):
-            if sha(file) != sha(Path(__file__).with_name(file.name)):
-                raise ValueError("Source changed, submit retry as a new job")
+        spec, _ = evidence.check(folder, s, runnable=True)
+        spec = config(spec)
         for j, step in enumerate(spec["steps"]):
             if j < s["step"]:
                 continue
             if (folder / "cancel").exists():
                 raise InterruptedError()
             out = folder / f"step-{j:02}"
+            if out.is_symlink():
+                raise ValueError(f"Linked step: {out}")
             out.mkdir(exist_ok=True)
             if step["task"] == "command":
                 cmd = step["argv"]
@@ -241,8 +253,10 @@ def execute(id, lock_fd):
                 if p.returncode:
                     raise RuntimeError(f"step {j} returned {p.returncode}, see run.log")
             s.pop("child", None)
+            evidence.record(folder, s, j)
             s.update(step=j + 1)
             write(state, s)
+        evidence.check(folder, dict(s, status="completed"))
         s.update(status="completed")
     except InterruptedError:
         s.update(status="cancelled")
