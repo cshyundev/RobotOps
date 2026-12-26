@@ -184,6 +184,7 @@ def test_real_browser(tmp_path):
                 tmp_path / "b.npz",
                 t=np.arange(10) / 10,
                 rgb=np.full((10, 10, 10, 3), 200, np.uint8),
+                **{f"cam{k}": np.full((10, 8, 8, 3), k, np.uint8) for k in range(5)},
                 updated=np.arange(10),
                 frame_index=np.arange(10, dtype=np.uint64) + 2**63,
                 tiny=np.full(10, 39e-9),
@@ -208,6 +209,20 @@ def test_real_browser(tmp_path):
             }""")
                 == 200
             )
+            page.select_option("#camera", "*")
+            sync.expect(page.locator("#photos img[src]")).to_have_count(6)
+            for width in (320, 1440):
+                page.set_viewport_size({"width": width, "height": 850})
+                assert page.locator("#photos img").evaluate_all("""imgs=>{
+                    const panel=document.getElementById('photos').getBoundingClientRect();
+                    return imgs.every(im=>{
+                        const r=im.getBoundingClientRect();
+                        return r.width>80&&r.height>80&&r.top>=panel.top-1&&r.bottom<=panel.bottom+1
+                    })
+                }""")
+            page.select_option("#camera", "cam4")
+            sync.expect(page.locator("#photos img[src]")).to_have_count(1)
+            assert page.locator("#photos img").get_attribute("alt") == "cam4 · 8"
             assert not errors
         finally:
             proc.terminate()

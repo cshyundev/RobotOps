@@ -80,6 +80,13 @@ function cameras(){
  $('cameraStatus').textContent='';
  delete $('photos').dataset.frame;
  $('photos').className='screen'+(names.length>1?' multi':'');$('photos').replaceChildren();
+ const cols=Math.min(4,Math.ceil(Math.sqrt(names.length))||1);
+ const style=$('photos').style;
+ style.setProperty('--cameraCols',cols);
+ style.setProperty('--cameraRows',Math.ceil(names.length/cols));
+ const compactCols=names.length===2?1:2;
+ style.setProperty('--compactCols',compactCols);
+ style.setProperty('--compactRows',Math.ceil(names.length/compactCols));
  photos=names.map(name=>{let box=el('div'),im=el('img'),lab=el('span',name);box.append(im,lab);$('photos').append(box);return {name,im,lab,id:e.id,revision:e.revision}});
  if(!photos.length)$('photos').textContent='연결된 카메라 없음';
 }
@@ -142,7 +149,7 @@ function requestPhotos(index,replace=false){
    group.forEach((p,k)=>{
     const im=images[k]||new Image();
     p.im.replaceWith(im);p.im=im;
-    p.lab.textContent=p.name+'  ·  '+(images[k]?'':'읽기 실패 · ')+index;
+    p.lab.title=p.lab.textContent=p.name+'  ·  '+(images[k]?'':'읽기 실패 · ')+index;
    });
    $('photos').dataset.frame=String(index);
    const missing=images.filter(x=>!x).length;
