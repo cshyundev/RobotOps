@@ -36,8 +36,22 @@ def _submitted(job_id, *, queue_only=False):
 
 
 def dispatch():
-    parser = argparse.ArgumentParser(prog="robotctl")
-    sub = parser.add_subparsers(dest="cmd", required=True)
+    from .cli_help import DESCRIPTIONS, NOTES, guide, release
+
+    parser = argparse.ArgumentParser(
+        prog="robotctl",
+        description="RobotOps · 로봇 시연 검사와 실험 관리",
+        epilog=guide(),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument(
+        "-V",
+        "--version",
+        action="version",
+        version=f"RobotOps {release()}",
+        help="RobotOps 버전 표시",
+    )
+    sub = parser.add_subparsers(dest="cmd", required=True, metavar="COMMAND")
     for name, args in {
         "catalog": [],
         "similar": ["id"],
@@ -81,11 +95,22 @@ def dispatch():
         "lineage": ["id", "registry"],
         "remote": ["host", "file"],
     }.items():
-        p = sub.add_parser(name)
+        p = sub.add_parser(
+            name,
+            description=DESCRIPTIONS.get(name),
+            epilog=NOTES.get(name),
+            formatter_class=argparse.RawDescriptionHelpFormatter,
+        )
         for key in args:
             p.add_argument(key)
         if name in ("check", "audit", "issues"):
-            p.add_argument("--deep", action="store_true")
+            p.add_argument(
+                "--deep",
+                action="store_true",
+                help="저장된 전체 디코딩 결과 읽기"
+                if name == "issues"
+                else "영상 전체 디코딩 포함",
+            )
         if name == "export":
             p.add_argument(
                 "--portable",
@@ -150,8 +175,10 @@ def dispatch():
             p.add_argument("--limit", type=int, default=40)
             p.add_argument("--offset", type=int, default=0)
         if name == "audit":
-            p.add_argument("--ids", nargs="+")
-            p.add_argument("--resume", action="store_true")
+            p.add_argument("--ids", nargs="+", help="선택할 시연 ID 목록")
+            p.add_argument(
+                "--resume", action="store_true", help="변경되지 않은 검사 기록 재사용"
+            )
             p.add_argument(
                 "--json",
                 action="store_true",
@@ -187,9 +214,17 @@ def dispatch():
                 default="auto",
                 help="특징 추출 장치 선택 (기본 auto)",
             )
-            p.add_argument("--ids", nargs="+")
-            p.add_argument("--allow-partial", action="store_true")
-            p.add_argument("--force", action="store_true")
+            p.add_argument("--ids", nargs="+", help="선택할 시연 ID 목록")
+            p.add_argument(
+                "--allow-partial",
+                action="store_true",
+                help="일부 시연에 실패해도 색인 저장",
+            )
+            p.add_argument(
+                "--force",
+                action="store_true",
+                help="시연별 색인 캐시를 쓰지 않고 대표 프레임 다시 읽기",
+            )
         if name == "wait":
             p.add_argument(
                 "--timeout",

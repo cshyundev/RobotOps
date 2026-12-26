@@ -8,6 +8,7 @@ from collections import Counter
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
+from .cli_help import release
 from .data import BENCH, W, catalog
 from .hub import MODELS, resolve_snapshot
 from .util import STATE
@@ -16,6 +17,7 @@ from .weights import inspect_snapshot
 
 def doctor(gpu=False, weights=None):
     result = {
+        "robotops": release(),
         "python": sys.version.split()[0],
         "system": platform.system(),
         "state": str(STATE),
