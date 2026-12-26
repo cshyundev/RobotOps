@@ -1,5 +1,6 @@
 """Loopback-only episode inspector. No arbitrary filesystem or shell endpoints."""
 
+import hashlib
 import io
 import json
 import mimetypes
@@ -18,6 +19,8 @@ from .data import capture_difference, catalog, load
 from .geometry import mesh_data
 from .playback import Playback
 from .review import neighbors, overview
+from .search import source_stamp
+from .util import file_stamp
 
 WEB = Path(__file__).with_name("web")
 
@@ -77,7 +80,12 @@ def payload(e):
     )
 
 
+class StaleEpisode(ValueError):
+    """A client tried to combine media from two different versions of a log."""
+
+
 def serve(port=8764, launch=True, rows=None, *, demo=False):
+    dynamic = rows is None and not demo
     if demo:
         from .demo import report, sample
 
@@ -89,20 +97,49 @@ def serve(port=8764, launch=True, rows=None, *, demo=False):
     lock = threading.Lock()
 
     @lru_cache(2)
-    def get(id):
+    def get(id, revision):
         if demo:
             if id != example.src.id:
                 raise ValueError("Unknown demo episode")
             return example
         return load(rows[id])
 
-    def episode(id):
+    versions = {}
+
+    def episode(id, expected=None, *, refresh=False):
+        from .data import ROBOTS, U
+
         with lock:
-            return get(id)
+            src = rows[id]
+            if demo:
+                return get(id, "demo"), "demo"
+            extra = []
+            if src.path.suffix.lower() == ".npz":
+                extra.append(src.path.with_name("metadata.json"))
+            if src.family == "UMI":
+                extra.extend(
+                    [
+                        U / f"reports/cup_{src.options['ep']:03}/robots/panda.npz",
+                        ROBOTS / "panda/panda.urdf",
+                    ]
+                )
+            if src.family == "G1":
+                extra.append(ROBOTS / "g1/g1_29dof.urdf")
+            info = tuple(file_stamp(p) for p in extra)
+            quick = (source_stamp(src, recursive=False), info)
+            previous, revision = versions.get(id, (None, None))
+            if refresh or quick != previous:
+                revision = hashlib.sha256(
+                    repr((source_stamp(src), info)).encode()
+                ).hexdigest()
+                versions[id] = (quick, revision)
+            if expected is not None and expected != revision:
+                raise StaleEpisode("원본이 변경됐습니다. 새로고침 후 다시 확인하세요.")
+            return get(id, revision), revision
 
     @lru_cache(320)
-    def jpg(id, index, cam):
-        e = episode(id)
+    def jpg(id, revision, index, cam):
+        e, _ = episode(id, revision)
         im = playback.frame(e, index, cam)
         im.thumbnail((864, 540))
         s = io.BytesIO()
@@ -150,7 +187,7 @@ def serve(port=8764, launch=True, rows=None, *, demo=False):
             self.send_header(
                 "Cache-Control",
                 "no-store"
-                if mime in ("application/json", "image/png")
+                if mime in ("application/json", "image/png", "image/jpeg")
                 else "private, max-age=60",
             )
             self.send_header("Cross-Origin-Resource-Policy", "same-origin")
@@ -163,6 +200,7 @@ def serve(port=8764, launch=True, rows=None, *, demo=False):
             self.wfile.write(data)
 
         def do_GET(self):
+            nonlocal rows
             if self.headers.get("Host", "").split(":")[0] not in (
                 "127.0.0.1",
                 "localhost",
@@ -172,6 +210,7 @@ def serve(port=8764, launch=True, rows=None, *, demo=False):
                 url = urlparse(self.path)
                 page = url.path[1:] or "index.html"
                 params = parse_qs(url.query)
+                expected = params.get("rev", [None])[0]
                 if page in (
                     "index.html",
                     "style.css",
@@ -190,6 +229,12 @@ def serve(port=8764, launch=True, rows=None, *, demo=False):
                         neighbors(rows, params["id"][0], int(params["i"][0]))
                     )
                 if page == "catalog":
+                    if dynamic:
+                        updated = catalog()
+                        with lock:
+                            rows = updated
+                            for key in versions.keys() - rows.keys():
+                                del versions[key]
                     return self.send(
                         [
                             dict(id=s.id, family=s.family, title=s.title)
@@ -207,16 +252,18 @@ def serve(port=8764, launch=True, rows=None, *, demo=False):
                             code=409,
                         )
                     try:
-                        png, count = region(episode(params["id"][0]), params)
+                        png, count = region(
+                            episode(params["id"][0], expected)[0], params
+                        )
                     finally:
                         segment_lock.release()
                     return self.send(png, "image/png", pixels=count)
                 if page not in ("episode", "mesh", "frame"):
                     return self.send({}, code=404)
                 id = params["id"][0]
-                e = episode(id)
+                e, revision = episode(id, expected, refresh=page == "episode")
                 if page == "episode":
-                    return self.send(dict(**payload(e), demo=demo))
+                    return self.send(dict(**payload(e), demo=demo, revision=revision))
                 if page == "mesh":
                     return self.send(
                         dict(
@@ -228,10 +275,13 @@ def serve(port=8764, launch=True, rows=None, *, demo=False):
                         )
                     )
                 return self.send(
-                    jpg(id, int(params["i"][0]), params["cam"][0]), "image/jpeg"
+                    jpg(id, revision, int(params["i"][0]), params["cam"][0]),
+                    "image/jpeg",
                 )
             except (BrokenPipeError, ConnectionResetError):
                 pass
+            except StaleEpisode as ex:
+                self.send(dict(error=str(ex)), code=409)
             except Exception as ex:
                 self.send(dict(error=str(ex)), code=422)
 

@@ -2,7 +2,7 @@
 // A single-frame CPU preview. No queue access from the browser.
 (()=>{
  const modal=$('roi'), canvas=$('roiCanvas'), ctx=canvas.getContext('2d');
- let image,overlay,box,disk,anchor,step,busy=false,version=0;
+ let image,overlay,box,disk,anchor,step,revision,busy=false,version=0;
  const message=(text,good=false)=>{
   $('roiStatus').textContent=text;
   $('roiStatus').classList.toggle('good',good);
@@ -41,7 +41,7 @@
    step.camera=$('roiCamera').value;
   }
   update();message(region?'GrabCut 계산 중…':'원본 불러오는 중…');
-  const params=new URLSearchParams({id:step.id,cam:step.camera,i:step.frames[0]});
+  const params=new URLSearchParams({id:step.id,cam:step.camera,i:step.frames[0],rev:revision});
   if(region){
    params.set('box',box.join(','));
    if(disk)params.set('disk',disk.join(','));
@@ -108,6 +108,7 @@
  $('region').onclick=()=>{
   if(!e||e.demo||!e.cameras.length)return;
   stop();
+  revision=e.revision;
   step={task:'infer',id:e.id,models:['segment'],frames:[i],device:'cpu'};
   opts('roiCamera',e.cameras.map(name=>[name,name]));
   if($('camera').value!=='*')$('roiCamera').value=$('camera').value;

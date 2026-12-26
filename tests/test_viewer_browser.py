@@ -159,6 +159,27 @@ def test_real_browser(tmp_path):
             assert page.locator("#photos img").count() == 1
             page.click("#play")
             sync.expect(page.locator("#photos")).to_have_attribute("data-frame", "9")
+            # A refresh must switch the plot and the image to the same new input.
+            np.savez(
+                tmp_path / "b.npz",
+                t=np.arange(10) / 10,
+                rgb=np.full((10, 10, 10, 3), 200, np.uint8),
+                updated=np.arange(10),
+            )
+            page.evaluate("stop(); setFrame(8)")
+            sync.expect(page.locator("#cameraStatus")).to_have_text("1개 읽기 실패")
+            page.reload()
+            sync.expect(page.locator("#photos")).to_have_attribute("data-frame", "8")
+            page.select_option("#channel", "updated")
+            assert page.evaluate("e.signals.updated[i][0]") == 8
+            assert (
+                page.locator("#photos img").evaluate("""img => {
+                const ctx=document.createElement('canvas').getContext('2d');
+                ctx.drawImage(img,0,0);
+                return ctx.getImageData(0,0,1,1).data[0];
+            }""")
+                == 200
+            )
             assert not errors
         finally:
             proc.terminate()

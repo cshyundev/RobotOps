@@ -53,7 +53,7 @@ async function choose(id,at=null,camName=null){
  groups.sort((x,y)=>(pref.indexOf(x)+1||99)-(pref.indexOf(y)+1||99));
  opts('channel',groups.map(x=>[x,x]));dims();checklist();cameras();sceneInit();setFrame(Number.isFinite(at)?at:(issues[0]??Math.floor(n*.35)));
  if(e.robot && scene){
-  const d=await get(uri('mesh',id));if(tag!==request)return;
+  const d=await get(uri('mesh',id)+'&rev='+e.revision);if(tag!==request)return;
   for(const part of d.parts){
    const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(part.v,3));g.setIndex(part.f);g.computeVertexNormals();
    const dark=/link0|hand|rubber|ankle|wrist|knee|elbow|finger/.test(part.link);
@@ -68,7 +68,7 @@ function cameras(){
  $('cameraStatus').textContent='';
  delete $('photos').dataset.frame;
  $('photos').className='screen'+(names.length>1?' multi':'');$('photos').replaceChildren();
- photos=names.map(name=>{let box=el('div'),im=el('img'),lab=el('span',name);box.append(im,lab);$('photos').append(box);return {name,im,lab,id:e.id}});
+ photos=names.map(name=>{let box=el('div'),im=el('img'),lab=el('span',name);box.append(im,lab);$('photos').append(box);return {name,im,lab,id:e.id,revision:e.revision}});
  if(!photos.length)$('photos').textContent='연결된 카메라 없음';
 }
 function requestPhotos(index){
@@ -85,7 +85,7 @@ function requestPhotos(index){
   img.alt=p.name+' · '+index;
   img.onload=()=>resolve(img);
   img.onerror=()=>resolve(null);
-  img.src=uri('frame',p.id)+'&cam='+encodeURIComponent(p.name)+'&i='+index;
+  img.src=uri('frame',p.id)+'&rev='+p.revision+'&cam='+encodeURIComponent(p.name)+'&i='+index;
  }))).then(images=>{
   if(photos!==group||serial!==photoBatch)return;
   group.busy=false;
@@ -100,6 +100,7 @@ function requestPhotos(index){
    $('photos').dataset.frame=String(index);
    const missing=images.filter(x=>!x).length;
    $('cameraStatus').textContent=missing?missing+'개 읽기 실패':'';
+   $('cameraStatus').title=missing?'원본이 바뀌었다면 새로고침하세요.':'';
   }
   if(group.want!==index)requestPhotos(group.want);
  });
@@ -189,15 +190,26 @@ function graph(){
  c.fillStyle='#e1f5ef';c.fillRect(px(i),6,1,H-12);if(Number.isFinite(a[i])){c.beginPath();c.arc(px(i),py(a[i]),4,0,Math.PI*2);c.fill()}
  $('value').textContent=a[i]?.toFixed(5)??'—';$('readout').textContent='MIN '+lo.toFixed(4)+'   MAX '+hi.toFixed(4)+'    ·    '+(e.signals[$('channel').value][i].slice(0,8).map(x=>x?.toFixed(3)??'—').join('  '))
 }
-function setFrame(k){
- if(!e||!Number.isFinite(k))return;i=Math.max(0,Math.min(n-1,Math.round(k)));clearTimeout(timer);timer=setTimeout(()=>{if(e)history.replaceState(null,'','#'+encodeURIComponent(e.id)+'?frame='+i+'&cam='+encodeURIComponent($('camera').value))},140);$('idx').value=$('range').value=i;
+function rememberFrame(){
+ clearTimeout(timer);
+ if(!e)return;
+ const hash='#'+encodeURIComponent(e.id)+'?frame='+i+'&cam='+encodeURIComponent($('camera').value);
+ if(location.hash!==hash)history.replaceState(null,'',hash);
+}
+function setFrame(k,scrubbing=false){
+ if(!e||!Number.isFinite(k))return;
+ i=Math.max(0,Math.min(n-1,Math.round(k)));
+ clearTimeout(timer);
+ if(anim||scrubbing)timer=setTimeout(rememberFrame,140);
+ else rememberFrame();
+ $('idx').value=$('range').value=i;
  $('time').textContent=e.clock==='index'?'#'+i:(e.t[i]?.toFixed(3)??'—')+' / '+(e.t[n-1]?.toFixed(2)??'—')+' s';
  let l=clockOK&&e.clock!=='index'&&e.labels.find(x=>x.start_ms<=e.t[i]*1000&&x.end_ms>e.t[i]*1000);
  $('sub').textContent=[l?.label,...e.checks.filter(x=>x.frames.includes(i)).map(x=>'⚠ '+x.key)].filter(Boolean).join('  ·  ')||('Frame '+i+'   /   '+e.clock);
  if($('detail')&&!e.labels.length)$('detail').innerText=Object.entries(e.signals).slice(0,8).map(([k,a])=>k+'\n'+a[i].slice(0,6).map(v=>v?.toFixed(3)).join('  ')).join('\n\n')||'연결된 상태 없음';
  requestPhotos(i);render();graph()
 }
-function stop(){cancelAnimationFrame(anim);anim=0;$('play').textContent='▶'}
+function stop(){if(anim)rememberFrame();cancelAnimationFrame(anim);anim=0;$('play').textContent='▶'}
 function play(){
  if(!e||!clockOK||n<2||$('drawer').open)return;if(anim)return stop();if(i===n-1)setFrame(0);
  let start=performance.now(),base=i;$('play').textContent='Ⅱ';
@@ -208,7 +220,8 @@ function play(){
  }anim=requestAnimationFrame(step)
 }
 $('play').onclick=play;$('prev').onclick=()=>{stop();setFrame(i-1)};$('next').onclick=()=>{stop();setFrame(i+1)};
-$('idx').onchange=$('range').oninput=ev=>{stop();setFrame(+ev.target.value)};
+$('idx').onchange=$('range').oninput=ev=>{stop();setFrame(+ev.target.value,ev.type==='input')};
+$('range').onchange=rememberFrame;
 $('jump').onclick=()=>{stop();setFrame(issues.find(k=>k>i)??issues[0])};
 $('camera').onchange=()=>{if(e){cameras();setFrame(i)}};
 $('speed').onchange=()=>{if(anim){stop();play()}};

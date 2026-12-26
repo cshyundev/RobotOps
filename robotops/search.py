@@ -17,7 +17,7 @@ from .hub import Hub, snapshot
 from .util import STATE, file_stamp, read, sha, write
 
 
-def source_stamp(src):
+def source_stamp(src, *, recursive=True):
     p = src.path
     paths = {
         p,
@@ -32,7 +32,9 @@ def source_stamp(src):
             paths.add(src.options[key])
     facts = []
     for path in sorted(paths):
-        for item in [path, *sorted(path.rglob("*"))] if path.is_dir() else [path]:
+        for item in (
+            [path, *sorted(path.rglob("*"))] if recursive and path.is_dir() else [path]
+        ):
             facts.append(file_stamp(item))
     return hashlib.sha256(repr((src, facts)).encode()).hexdigest()
 
