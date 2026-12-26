@@ -58,6 +58,11 @@ async function choose(id,at=null,camName=null,reference=null){
  opts('channel',groups.map(x=>[x,x]));dims();checklist();cameras();sceneInit();setFrame(Number.isFinite(at)?at:(issues[0]??Math.floor(n*.35)));
  if(e.robot && scene){
   const d=await get(uri('mesh',id)+'&rev='+e.revision);if(tag!==request)return;
+  if(d.warnings?.length||!d.parts.length){
+   const msg=d.warnings?.length?'로봇 형상 '+d.warnings.length+'개를 표시하지 못했습니다. '+d.warnings.slice(0,3).join(' / '):'URDF에 표시할 외형이 없습니다.';
+   $('error').textContent=[$('error').textContent,msg].filter(Boolean).join('　');
+   $('sceneTitle').textContent=d.parts.length?'로봇 자세 · 일부 형상 누락':'3D 궤적 · 형상 없음';
+  }
   for(const part of d.parts){
    const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(part.v,3));g.setIndex(part.f);g.computeVertexNormals();
    const dark=/link0|hand|rubber|ankle|wrist|knee|elbow|finger/.test(part.link);

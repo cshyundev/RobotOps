@@ -16,7 +16,7 @@ import numpy as np
 
 from .checks import label_spans, validate
 from .data import capture_difference, catalog, load
-from .geometry import mesh_data
+from .geometry import visuals
 from .playback import Playback
 from .review import issues, neighbors, overview
 from .search import source_stamp
@@ -306,7 +306,7 @@ def serve(port=8764, launch=True, rows=None, *, demo=False):
                 if page == "mesh":
                     return self.send(
                         dict(
-                            parts=mesh_data(e.robot["path"]),
+                            **visuals(e.robot["path"]),
                             matrix={
                                 k: clean(m[:, :3, :].reshape(len(e), 12))
                                 for k, m in e.robot["links"].items()

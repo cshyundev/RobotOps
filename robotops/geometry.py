@@ -7,6 +7,8 @@ from pathlib import Path
 import numpy as np
 from scipy.spatial.transform import Rotation
 
+from .util import file_stamp
+
 
 def pose(rotation, xyz):
     r = np.asarray(rotation)
@@ -200,43 +202,105 @@ def fk(path, angles, names):
     return links
 
 
-def mesh_data(path):
+def _mesh_path(base, mesh):
+    filename = mesh.get("filename", "").removeprefix("package://")
+    if not filename:
+        return None
+    path = (base / filename).resolve()
+    return path if path.is_relative_to(base) else None
+
+
+def visuals(path):
     path = Path(path).resolve()
     xml = path.read_bytes()
     signatures = []
     for mesh in ET.fromstring(xml).findall("link/visual/geometry/mesh"):
-        file = (path.parent / mesh.get("filename").removeprefix("package://")).resolve()
-        if file.is_relative_to(path.parent) and file.is_file():
-            st = file.stat()
-            signatures.append((str(file), st.st_mtime_ns, st.st_size))
+        try:
+            file = _mesh_path(path.parent, mesh)
+            if file is not None:
+                signatures.append(file_stamp(file))
+        except (OSError, RuntimeError, ValueError):
+            # Resolve other parts even if one path cannot be inspected or cached.
+            return _meshes.__wrapped__(path, xml, ())
     return _meshes(path, xml, tuple(signatures))
+
+
+def mesh_data(path):
+    return visuals(path)["parts"]
+
+
+def _dimension(shape, key):
+    value = float(shape.get(key, "nan"))
+    if not np.isfinite(value) or value <= 0:
+        raise ValueError("Expected a positive visual dimension")
+    return value
+
+
+def _visual_shape(shape, base):
+    import trimesh
+
+    if shape.tag == "box":
+        size = vector(shape.get("size", ""))
+        if np.any(size <= 0):
+            raise ValueError("Expected positive box dimensions")
+        return trimesh.creation.box(extents=size)
+    if shape.tag == "sphere":
+        return trimesh.creation.icosphere(
+            subdivisions=2, radius=_dimension(shape, "radius")
+        )
+    if shape.tag == "cylinder":
+        return trimesh.creation.cylinder(
+            radius=_dimension(shape, "radius"),
+            height=_dimension(shape, "length"),
+            sections=32,
+        )
+    if shape.tag != "mesh":
+        raise ValueError("Unsupported visual shape")
+    path = _mesh_path(base, shape)
+    if path is None or not path.is_file():
+        raise ValueError("Missing mesh file")
+    obj = trimesh.load(path, force="mesh", process=False, skip_materials=True)
+    if not len(obj.faces) or not np.isfinite(obj.vertices).all():
+        raise ValueError("Invalid mesh")
+    obj.merge_vertices(merge_tex=True, merge_norm=True)
+    if len(obj.faces) > 3500:
+        obj = obj.simplify_quadric_decimation(face_count=3500)
+    scale = vector(shape.get("scale", "1 1 1"))
+    if np.any(scale == 0):
+        raise ValueError("Zero mesh scale")
+    obj.apply_scale(scale)
+    return obj
 
 
 @lru_cache(maxsize=5)
 def _meshes(path, xml, signatures):
-    import trimesh
-
-    base = Path(path).resolve().parent
-    res = []
+    parts = []
+    warnings = []
     for link in ET.fromstring(xml).findall("link"):
-        for vis in link.findall("visual"):
-            m = vis.find("geometry/mesh")
-            if m is None:
-                continue
-            p = (base / m.get("filename").removeprefix("package://")).resolve()
-            if not p.is_relative_to(base) or not p.is_file():
-                continue
-            obj = trimesh.load(p, force="mesh", process=False, skip_materials=True)
-            obj.merge_vertices(merge_tex=True, merge_norm=True)
-            if len(obj.faces) > 3500:
-                obj = obj.simplify_quadric_decimation(face_count=3500)
-            obj.apply_scale(vector(m.get("scale", "1 1 1")))
-            obj.apply_transform(origin(vis))
-            res.append(
-                dict(
-                    link=link.get("name"),
-                    v=obj.vertices.round(5).ravel().tolist(),
-                    f=obj.faces.ravel().tolist(),
+        name = link.get("name")
+        for i, vis in enumerate(link.findall("visual")):
+            try:
+                shapes = vis.findall("geometry/*")
+                if len(shapes) != 1:
+                    raise ValueError("Expected one shape")
+                obj = _visual_shape(shapes[0], path.parent)
+                obj.apply_transform(origin(vis))
+                if (
+                    not np.isfinite(obj.vertices).all()
+                    or not len(obj.faces)
+                    or obj.faces.min() < 0
+                    or obj.faces.max() >= len(obj.vertices)
+                ):
+                    raise ValueError("Invalid vertices or faces")
+                parts.append(
+                    dict(
+                        link=name,
+                        v=obj.vertices.round(5).ravel().tolist(),
+                        f=obj.faces.ravel().tolist(),
+                    )
                 )
-            )
-    return res
+            except Exception as ex:
+                warnings.append(
+                    f"{name} · 형상 {i + 1} 표시 불가 ({type(ex).__name__})"
+                )
+    return dict(parts=parts, warnings=warnings)
