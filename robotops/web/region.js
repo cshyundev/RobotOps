@@ -2,16 +2,17 @@
 // A single-frame CPU preview. No queue access from the browser.
 (()=>{
  const modal=$('roi'), canvas=$('roiCanvas'), ctx=canvas.getContext('2d');
- let image,overlay,box,disk,anchor,step,revision,busy=false,version=0;
+ let image,overlay,box,disk,anchor,step,revision,busy=false,version=0,active,stale=false;
  const message=(text,good=false)=>{
   $('roiStatus').textContent=text;
   $('roiStatus').classList.toggle('good',good);
  };
  function update(){
-  $('roiSave').disabled=$('roiRun').disabled=!box||busy||!!anchor;
-  $('roiReset').disabled=!image||busy;
-  $('roiClear').disabled=!disk||busy;
-  $('roiCamera').disabled=busy;
+  $('roiSave').disabled=$('roiRun').disabled=stale||!box||busy||!!anchor;
+  $('roiReset').disabled=stale||!image||busy;
+  $('roiClear').disabled=stale||!disk||busy;
+  $('roiCamera').disabled=stale;
+  $('roiRetry').hidden=busy||stale||!!image;
   $('roiCoords').textContent=box?'BOX '+box.join(' ')+(disk?' · FG '+disk.join(' '):''):'';
   $('roiGuide').textContent=box&&!anchor?'사각형 안에서 물체의 중심을 누르면 주황색 원을 전경으로 고정합니다.':'물체와 주변 배경을 함께 포함하도록 사각형을 그리세요.';
  }
@@ -32,46 +33,67 @@
   anchor=disk=box=overlay=null;
   message('');draw();
  }
+ function discard(){
+  ++version;active?.abort();active=null;busy=false;
+  image?.close();image=overlay=box=disk=anchor=null;
+  canvas.width=canvas.height=1
+ }
  async function load(region){
-  if(busy)return;
-  const ticket=++version;
-  busy=true;
+  if(stale||!modal.open||region&&(!box||busy||!image))return;
   if(!region){
-   image=null;canvas.width=canvas.height=1;reset();
+   discard();
    step.camera=$('roiCamera').value;
   }
-  update();message(region?'GrabCut 계산 중…':'원본 불러오는 중…');
+  const ticket=++version,controller=new AbortController();
+  active=controller;busy=true;overlay=null;
+  draw();message(region?'GrabCut 계산 중…':'원본 불러오는 중…');
   const params=new URLSearchParams({id:step.id,cam:step.camera,i:step.frames[0],rev:revision});
   if(region){
    params.set('box',box.join(','));
    if(disk)params.set('disk',disk.join(','));
   }
+  const timeout=setTimeout(()=>controller.abort(),30000);
+  let bitmap;
   try{
-   const r=await fetch('region?'+params,{headers:{'X-RobotOps-Preview':'1'}});
-   if(!r.ok)throw Error((await r.json()).error||'원본을 읽지 못했습니다.');
-   const bitmap=await createImageBitmap(await r.blob());
-   if(ticket!==version){bitmap.close();return}
+   const r=await fetch('region?'+params,{headers:{'X-RobotOps-Preview':'1'},signal:controller.signal});
+   if(!r.ok){
+    const reason=await r.json();
+    if(ticket!==version)return;
+    stale=reason.stale===true;
+    throw Error(reason.error||'원본을 읽지 못했습니다.')
+   }
+   bitmap=await createImageBitmap(await r.blob());
+   if(ticket!==version||!modal.open)return;
    const {width,height}=bitmap;
    if(region){
-    if(width!==image.width||height!==image.height)throw Error('원본 크기가 바뀌었습니다. 창을 다시 여세요.');
-    overlay=document.createElement('canvas');
-    overlay.width=width;overlay.height=height;
-    const c=overlay.getContext('2d');c.drawImage(bitmap,0,0);bitmap.close();
+    if(width!==image.width||height!==image.height){
+     stale=true;throw Error('원본 크기가 바뀌었습니다. 새로고침 후 다시 확인하세요.')
+    }
+    const mask=document.createElement('canvas');
+    mask.width=width;mask.height=height;
+    const c=mask.getContext('2d');c.drawImage(bitmap,0,0);
     const rgba=c.getImageData(0,0,width,height),data=rgba.data;
     for(let k=0;k<data.length;k+=4){
      data[k+3]=data[k]?145:0;data[k]=35;data[k+1]=255;data[k+2]=170;
     }
-    c.putImageData(rgba,0,0);
+    c.putImageData(rgba,0,0);overlay=mask;
     const count=Number(r.headers.get('X-RobotOps-Pixels'));
     message(count?'민트색 마스크 · '+count.toLocaleString('ko-KR')+' px · 화면의 '+(100*count/(width*height)).toFixed(2)+'%':'빈 마스크입니다. 사각형 안에서 물체를 눌러 전경점을 지정하세요.',!!count);
    }else{
-    image=bitmap;canvas.width=width;canvas.height=height;
+    image=bitmap;bitmap=null;canvas.width=width;canvas.height=height;
     canvas.style.width='min(100%, '+(48*width/height)+'dvh)';
     canvas.style.height='auto';
     message('원본 '+width+' × '+height+' px');
    }
-  }catch(error){if(ticket===version)message(error.message)}
-  finally{if(ticket===version){busy=false;draw()}}
+  }catch(error){
+   if(ticket!==version)return;
+   const detail=controller.signal.aborted?'응답 시간이 초과됐습니다.':error instanceof TypeError?'연결을 확인하고 다시 시도하세요.':error.message;
+   message((region?'마스크 확인 실패 · ':'원본 읽기 실패 · ')+detail)
+  }finally{
+   clearTimeout(timeout);
+   bitmap?.close();
+   if(ticket===version){active=null;busy=false;draw()}
+  }
  }
  function position(event){
   const rect=canvas.getBoundingClientRect();
@@ -84,7 +106,7 @@
   draw();
  }
  canvas.onpointerdown=event=>{
-  if(!image||busy||!event.isPrimary||event.button!==0)return;
+  if(!image||busy||stale||!event.isPrimary||event.button!==0)return;
   const [x,y]=position(event);
   if(box&&!anchor){
    const [a,b,w,h]=box;
@@ -108,7 +130,7 @@
  $('region').onclick=()=>{
   if(!e||e.demo||!e.cameras.length)return;
   stop();
-  revision=e.revision;
+  stale=false;revision=e.revision;
   step={task:'infer',id:e.id,models:['segment'],frames:[i],device:'cpu'};
   opts('roiCamera',e.cameras.map(name=>[name,name]));
   if($('camera').value!=='*')$('roiCamera').value=$('camera').value;
@@ -116,16 +138,14 @@
   modal.showModal();load(false);
  };
  $('roiClose').onclick=()=>modal.close();
- modal.onclose=()=>{
-  ++version;busy=false;image?.close();image=overlay=box=disk=anchor=null;
-  canvas.width=canvas.height=1;
- };
+ modal.onclose=()=>{if(!modal.open)discard()};
+ $('roiRetry').onclick=()=>load(false);
  $('roiCamera').onchange=()=>load(false);
  $('roiReset').onclick=reset;
  $('roiClear').onclick=()=>{disk=overlay=null;message('');draw()};
  $('roiRun').onclick=()=>load(true);
  $('roiSave').onclick=()=>{
-  if(!box||busy)return;
+  if(!box||busy||stale||anchor)return;
   const spec={title:step.id+' · GrabCut #'+step.frames[0],steps:[{...step,box,...(disk?{foreground_disks:[disk]}:{})}]};
   const link=el('a');
   link.href=URL.createObjectURL(new Blob([JSON.stringify(spec,null,2)],{type:'application/json'}));

@@ -389,7 +389,7 @@ def serve(port=8764, launch=True, rows=None, *, demo=False):
             except (BrokenPipeError, ConnectionResetError):
                 pass
             except StaleResult as ex:
-                self.send(dict(error=str(ex)), code=409)
+                self.send(dict(error=str(ex), stale=True), code=409)
             except Exception as ex:
                 self.send(dict(error=str(ex)), code=422)
 

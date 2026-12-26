@@ -241,7 +241,14 @@ def check_region(page, tmp_path, sync, base):
         ).status
         == 422
     )
+    page.route("**/region?*", lambda r: r.abort(), times=1)
     page.click("#region")
+    sync.expect(page.locator("#roiStatus")).to_contain_text("원본 읽기 실패")
+    page.click("#roiRetry")
+    sync.expect(page.locator("#roiStatus")).to_contain_text("10 × 10 px")
+    page.evaluate(
+        "document.getElementById('roiClose').click();document.getElementById('region').click()"
+    )
     sync.expect(page.locator("#roiStatus")).to_contain_text("10 × 10 px")
     canvas = page.locator("#roiCanvas")
     rect = canvas.bounding_box()
@@ -281,6 +288,15 @@ def check_region(page, tmp_path, sync, base):
     sync.expect(page.locator("#roiStatus")).to_contain_text("빈 마스크")
     page.click("#roiReset")
     assert page.locator("#roiSave").is_disabled()
+    page.mouse.move(*pixel(1, 1))
+    page.mouse.down()
+    page.mouse.move(*pixel(8, 8))
+    page.mouse.up()
+    os.utime(tmp_path / "a.npz", None)
+    page.click("#roiRun")
+    sync.expect(page.locator("#roiStatus")).to_contain_text("변경")
+    assert page.locator("#roiSave").is_disabled()
+    assert page.locator("#roiRun").is_disabled()
     assert not (tmp_path / "state/jobs").exists()
     assert not (tmp_path / "state/inference").exists()
     page.keyboard.press("Escape")
