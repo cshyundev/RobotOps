@@ -131,3 +131,24 @@ def test_segment_summary_from_actual_masks(results):
     write(manifest, [row])
     with pytest.raises(ValueError, match="binary"):
         preview.render(root, dest)
+
+
+def test_legacy_offscreen_track_not_drawn_after_return(results):
+    root, _ = results
+    manifest = root / "predictions.json"
+    data = np.array([[[5, 5, 1]], [[48, 4, 1]], [[47, 5, 1]]], dtype=np.float32)
+    file = root / "track.npy"
+    np.save(file, data)
+    row = read(manifest)[0]
+    row.update(task="track", shape=list(data.shape), sha256=sha(file))
+    write(manifest, [row])
+    preview.render(root, root / "out.html")
+    text = (root / "out.html").read_text()
+    assert text.count("경계 이탈 1개 제외") == 2
+    assert text.count("유효 추적점 0 / 1") == 2
+    data[1, 0, 2] = 0
+    np.save(file, data)
+    row["sha256"] = sha(file)
+    write(manifest, [row])
+    with pytest.raises(ValueError, match="visibility"):
+        preview.render(root, root / "out.html")

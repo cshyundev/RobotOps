@@ -83,6 +83,17 @@ def predictions(folder):
             or any(not np.isfinite(part).all() for part in x)
         ):
             raise ValueError(f"Invalid prediction shape or values: {task}")
+        if task == "track":
+            flags = x[:, :, 2]
+            if not np.all((flags == 0) | (flags == 1)) or np.any(
+                flags[1:] > flags[:-1]
+            ):
+                raise ValueError("Invalid track visibility flags")
+            if (
+                "valid_points" in row
+                and row["valid_points"] != flags.astype(bool).sum(axis=1).tolist()
+            ):
+                raise ValueError("Inconsistent track count")
         if task == "segment":
             if any(not np.all((part == 0) | (part == 1)) for part in x):
                 raise ValueError("Expected binary segmentation masks")
@@ -173,7 +184,10 @@ def render(folder, out, images=None):
             "<p>광류는 다음 입력 행까지의 픽셀 이동입니다. 민트색 선의 주황색 끝점이 도착 위치입니다. 0.35픽셀 미만은 생략했습니다.</p>"
         )
     if "track" in results:
-        html.append("<p>추적점은 첫 프레임에서 찾은 모서리입니다.</p>")
+        visible = np.ones(results["track"].shape[1], dtype=bool)
+        html.append(
+            "<p>첫 프레임의 모서리 중 현재까지 추적에 성공하고 화면 안에 남은 점을 표시합니다. 한 번 잃은 점은 다시 사용하지 않습니다.</p>"
+        )
     if "segment" in results:
         segment = next(r for r in meta if r["task"] == "segment")
         disks = segment.get("foreground_disks")
@@ -235,12 +249,21 @@ def render(folder, out, images=None):
         if "track" in results:
             vis = im.copy()
             draw = ImageDraw.Draw(vis)
-            for x, y, ok in results["track"][j]:
+            tracks = results["track"][j]
+            xs, ys, flags = tracks.T
+            visible &= (
+                (flags > 0) & (xs >= 0) & (ys >= 0) & (xs < im.width) & (ys < im.height)
+            )
+            hidden = int(flags.sum() - visible.sum())
+            for (x, y, _), ok in zip(tracks, visible, strict=True):
                 if ok:
                     draw.ellipse(
                         (x - 2, y - 2, x + 2, y + 2), fill="#6effa7", outline="#123b38"
                     )
-            html.append("<td>" + png(vis) + "</td>")
+            note = f"유효 추적점 {int(visible.sum())} / {len(visible)}"
+            if hidden:
+                note += f" · 경계 이탈 {hidden}개 제외"
+            html.append(f"<td>{png(vis)}<small>{note}</small></td>")
         if "segment" in results:
             mask = results["segment"][j].astype(bool)
             overlay = np.array(im)

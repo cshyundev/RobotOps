@@ -62,3 +62,20 @@ def test_foreground_disks_invalidate_only_segmentation(tmp_path):
     assert not h.last["cache_hit"]
     assert run(12) == a and h.last["cache_hit"]
     assert run(18) != a and not h.last["cache_hit"]
+
+
+@pytest.mark.parametrize("axis,sign", [(0, 1), (1, 1), (0, -1), (1, -1)])
+def test_tracking_exits_frame_permanently(tmp_path, axis, sign):
+    source = np.random.default_rng(123).integers(0, 255, (90, 116, 3), np.uint8)
+    offsets = [0, 2, 4, 6, 8, 10, 12, 14, 12, 10, 8, 6, 4, 2, 0]
+    images = [np.roll(source, sign * k, axis=axis) for k in offsets]
+    h = Hub("cpu", tmp_path)
+    tracks = h.run("track", images)
+    x, y, flag = tracks.transpose(2, 0, 1)
+    valid = flag.astype(bool)
+    assert not (valid & ((x < 0) | (y < 0) | (x >= 116) | (y >= 90))).any()
+    assert not np.any(np.diff(flag, axis=0) > 0)
+    assert 0 < valid[-1].sum() < valid[0].sum()
+    assert h.last["valid_points"] == valid.sum(axis=1).tolist()
+    np.testing.assert_array_equal(tracks, h.run("track", images))
+    assert h.last["cache_hit"]

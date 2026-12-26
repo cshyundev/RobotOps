@@ -155,8 +155,10 @@ hub.unload()
 | embedding | DINOv2 Base | CLS 특징 |
 | siglip | SigLIP 2 Base | 비전 인코더 풀링 특징 |
 | flow | Farnebäck | 연속 입력 쌍의 2D 변위 |
-| track | Shi–Tomasi 및 Lucas–Kanade | 2D 모서리와 추적 유효성 |
+| track | Shi–Tomasi 및 Lucas–Kanade | 원본 픽셀 좌표 x, y와 추적 유효 표시 0 또는 1 |
 | segment | GrabCut | x, y, 너비, 높이 박스 기반 마스크 |
+
+track 결과의 세 번째 값이 1인 점만 사용한다. 중심이 화면 밖으로 나가거나 추적이 실패하면 이후에도 해당 점의 유효 표시는 0이다. 이때 남은 좌표는 사용하지 않는다. valid_points는 입력 행별 유효 추적점 수다. 0.6.0 이하에서 계산한 추적 캐시는 새 버전에서 다시 계산한다.
 
 모델은 로컬에 있는 가중치를 사용한다. 미리 받을 때는 `./robotctl download depth REVISION`처럼 40자리 모델 커밋을 지정한다. 자동 장치 선택은 CUDA, MPS, CPU 순이다. 추론 배열을 재사용하기 전에 SHA-256, 크기, 형식과 유한값을 확인한다. 불완전한 캐시와 이전 버전의 무결성 정보가 없는 캐시는 처음 한 번 다시 계산한다. 추론 결과는 입력 RGB, 가중치 버전, 패키지 버전, 장치와 옵션에 따라 캐시한다. GPU 메모리가 부족하면 배치를 나눠 다시 시도한다. 1장도 처리할 수 없으면 실패를 기록한다. OpenCV는 macOS의 FFmpeg 라이브러리 중복을 피하려고 별도 프로세스로 실행한다.
 

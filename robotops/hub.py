@@ -126,7 +126,16 @@ def classical(task, ims, box=None, foreground_disks=None):
     out = [np.c_[pts[:, 0], ok]]
     for a, b in zip(gray, gray[1:]):
         pts, status, _ = cv.calcOpticalFlowPyrLK(a, b, pts, None)
-        ok &= status.ravel() > 0
+        # LK can report a successful fit when the patch still overlaps an
+        # edge but its center has left the image. Never revive a lost point.
+        x, y = pts[:, 0].T
+        ok &= (
+            (status.ravel() > 0)
+            & (x >= 0)
+            & (y >= 0)
+            & (x < b.shape[1])
+            & (y < b.shape[0])
+        )
         out.append(np.c_[pts[:, 0], ok])
     return np.array(out)
 
@@ -218,7 +227,10 @@ class Hub:
             md.version(p)
             for p in (["torch", "transformers"] if path else ["opencv-python-headless"])
         ]
-        h = hashlib.sha256(str((task, rev, box, device, versions, 3)).encode())
+        cache_version = 4 if task == "track" else 3
+        h = hashlib.sha256(
+            str((task, rev, box, device, versions, cache_version)).encode()
+        )
         if foreground_disks:
             h.update(repr(foreground_disks).encode())
         for im in ims:
@@ -298,6 +310,8 @@ class Hub:
             shape=list(y.shape),
             digest=h.hexdigest(),
         )
+        if task == "track":
+            self.last.update(valid_points=y[:, :, 2].astype(bool).sum(axis=1).tolist())
         if task == "segment":
             self.last.update(
                 box=box,
