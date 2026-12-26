@@ -348,3 +348,45 @@ open("ok","w").close()
     time.sleep(0.85)
     assert not (jobs.job(id) / "step-00/late").exists()
     assert jobs.verify(id)["files"] == 1
+
+
+def test_cancel_during_final_result_check_is_not_lost(isolated, monkeypatch):
+    ident = jobs.submit(dict(steps=[command("open('one','a').write('once')")]))
+    original = jobs.evidence.check
+
+    def check(folder, state, **kw):
+        result = original(folder, state, **kw)
+        if state["status"] == "completed":
+            jobs.cancel(ident)
+        return result
+
+    monkeypatch.setattr(jobs.evidence, "check", check)
+    jobs.worker()
+    assert jobs.status(ident)["status"] == "cancelled"
+    assert jobs.status(ident)["step"] == 1
+    monkeypatch.setattr(jobs.evidence, "check", original)
+    jobs.resume(ident)
+    jobs.worker()
+    assert jobs.verify(ident)["files"] == 1
+    assert (jobs.job(ident) / "step-00/one").read_text() == "once"
+
+
+@pytest.mark.parametrize("problem", ["permission", "nonzero", "timeout"])
+def test_broken_gpu_monitor_does_not_fail_cpu_job(isolated, monkeypatch, problem):
+    ident = jobs.submit(dict(steps=[command("import time; time.sleep(0.3)")]))
+
+    def probe(argv, **kw):
+        assert argv[0] == "/fake/nvidia-smi"
+        if problem == "permission":
+            raise PermissionError("denied")
+        if problem == "timeout":
+            raise subprocess.TimeoutExpired(argv, kw["timeout"])
+        return subprocess.CompletedProcess(argv, 7, "stale reading", "no driver")
+
+    monkeypatch.setattr(jobs.shutil, "which", lambda name: "/fake/nvidia-smi")
+    monkeypatch.setattr(jobs.subprocess, "run", probe)
+    jobs.worker()
+    state = jobs.status(ident)
+    assert state["status"] == "completed"
+    assert state["gpu_error"]
+    assert "gpu" not in state

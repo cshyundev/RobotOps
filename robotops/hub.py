@@ -58,6 +58,7 @@ def hardware():
                 text=True,
                 capture_output=True,
                 timeout=8,
+                errors="replace",
             )
             if q.returncode:
                 info["nvidia_error"] = (

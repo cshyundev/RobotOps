@@ -141,6 +141,8 @@ def resume(id):
             raise ValueError("Resume requires a stopped job")
         evidence.check(job(id), s, runnable=True)
         s.update(status="queued", resumed=now())
+        for key in ("ended", "error", "heartbeat", "rss_mb", "gpu", "gpu_error"):
+            s.pop(key, None)
         folder = job(id)
         (folder / "cancel").unlink(missing_ok=True)
         write(folder / "state.json", s)
@@ -156,6 +158,29 @@ def cancel(id):
             (job(id) / "cancel").touch()
         elif s["status"] != "cancelled":
             raise ValueError("Cancel requires a queued or running job")
+
+
+def _sample_gpu(state, tool):
+    # Optional telemetry should not determine whether a step succeeds.
+    state.pop("gpu", None)
+    state.pop("gpu_error", None)
+    try:
+        result = subprocess.run(
+            [tool, "--query-gpu=memory.used,utilization.gpu", "--format=csv,noheader"],
+            timeout=1,
+            capture_output=True,
+            text=True,
+            errors="replace",
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        state["gpu_error"] = str(exc)[:250]
+        return
+    if result.returncode:
+        state["gpu_error"] = (
+            result.stderr.strip()[:250] or f"nvidia-smi exited {result.returncode}"
+        )
+    else:
+        state["gpu"] = result.stdout.strip()
 
 
 def execute(id, lock_fd):
@@ -240,23 +265,11 @@ def execute(id, lock_fd):
                                 heartbeat=now(),
                             )
                             if gpu_tool:
-                                s["gpu"] = subprocess.run(
-                                    [
-                                        gpu_tool,
-                                        "--query-gpu=memory.used,utilization.gpu",
-                                        "--format=csv,noheader",
-                                    ],
-                                    timeout=5,
-                                    capture_output=True,
-                                    text=True,
-                                ).stdout.strip()
-                            write(state, s)
-                        except (
-                            psutil.Error,
-                            subprocess.TimeoutExpired,
-                            FileNotFoundError,
-                        ):
+                                _sample_gpu(s, gpu_tool)
+                        except psutil.Error:
                             pass
+                        else:
+                            write(state, s)
                         time.sleep(0.1)
                 finally:
                     p.stdin.close()
@@ -280,7 +293,11 @@ def execute(id, lock_fd):
         s.update(ended=now())
         s.pop("child", None)
         s.pop("pid", None)
-        write(state, s)
+        # A cancellation can arrive while hashing a large final output.
+        with _transition(id):
+            if s["status"] == "completed" and (folder / "cancel").exists():
+                s.update(status="cancelled")
+            write(state, s)
 
 
 def worker():
