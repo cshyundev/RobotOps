@@ -1,6 +1,7 @@
 import hashlib
 import json
 import os
+import shutil
 import tempfile
 from pathlib import Path
 
@@ -50,3 +51,32 @@ def write(path, value):
 def sha(path):
     with open(path, "rb") as f:
         return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def publish_files(stage, out, names):
+    """Install staged files in order, restoring earlier versions on a rename failure."""
+    # Keep previous files until the corresponding manifest has been installed.
+    # All files are on one volume. A hard link avoids copying large indexes.
+    backup = stage / "original"
+    backup.mkdir()
+    for name in names:
+        target = out / name
+        if target.is_symlink() or (target.exists() and not target.is_file()):
+            raise ValueError(f"Invalid output target: {target}")
+        if target.exists():
+            try:
+                os.link(target, backup / name)
+            except OSError:
+                shutil.copy2(target, backup / name)
+    replaced = []
+    try:
+        for name in names:
+            os.replace(stage / name, out / name)
+            replaced.append(name)
+    except BaseException:
+        for name in reversed(replaced):
+            if (backup / name).exists():
+                os.replace(backup / name, out / name)
+            else:
+                (out / name).unlink(missing_ok=True)
+        raise

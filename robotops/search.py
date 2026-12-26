@@ -6,7 +6,6 @@ import hashlib
 import io
 import json
 import os
-import shutil
 import tempfile
 from pathlib import Path
 
@@ -14,7 +13,7 @@ import numpy as np
 
 from .data import catalog, load
 from .hub import Hub, snapshot
-from .util import STATE, file_stamp, read, sha, write
+from .util import STATE, file_stamp, publish_files, read, sha, write
 
 
 def source_stamp(src, *, recursive=True):
@@ -37,35 +36,6 @@ def source_stamp(src, *, recursive=True):
         ):
             facts.append(file_stamp(item))
     return hashlib.sha256(repr((src, facts)).encode()).hexdigest()
-
-
-def _publish(stage, out):
-    # Keep previous files until the corresponding manifest has been installed.
-    # All files are on one volume. A hard link avoids copying large indexes.
-    names = ("embeddings.npy", "index.html", "frames.json")
-    backup = stage / "original"
-    backup.mkdir()
-    for name in names:
-        target = out / name
-        if target.is_symlink() or (target.exists() and not target.is_file()):
-            raise ValueError(f"Invalid index target: {target}")
-        if target.exists():
-            try:
-                os.link(target, backup / name)
-            except OSError:
-                shutil.copy2(target, backup / name)
-    replaced = []
-    try:
-        for name in names:
-            os.replace(stage / name, out / name)
-            replaced.append(name)
-    except BaseException:
-        for name in reversed(replaced):
-            if (backup / name).exists():
-                os.replace(backup / name, out / name)
-            else:
-                (out / name).unlink(missing_ok=True)
-        raise
 
 
 def _hash(record):
@@ -233,7 +203,7 @@ def search_index(
                     ),
                 )
                 raise RuntimeError(f"Source changed while indexing: {changed[:5]}")
-            _publish(stage, out)
+            publish_files(stage, out, ("embeddings.npy", "index.html", "frames.json"))
         (out / "last-error.json").unlink(missing_ok=True)
         return dict(
             frames=len(rows),

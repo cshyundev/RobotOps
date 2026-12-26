@@ -1,14 +1,14 @@
 """Idempotent scans with input fingerprints, atomic episode results and HTML."""
 
 import hashlib
-import os
+import tempfile
 from html import escape
 from pathlib import Path
 
 from .checks import validate
 from .data import catalog, load
 from .records import AuditTotals, _digest, read_selection, validate_record
-from .util import file_stamp, read, sha, write
+from .util import file_stamp, publish_files, read, sha, write
 
 
 def summary(items, path, expected, deep, selection_sha256=None):
@@ -39,7 +39,6 @@ def summary(items, path, expected, deep, selection_sha256=None):
     data = dict(total=expected, deep=deep, **stats.fields())
     if selection_sha256 is not None:
         data["selection_sha256"] = selection_sha256
-    write(path / "summary.json", data)
     table = "".join(
         "<tr><td>"
         + escape(f)
@@ -64,9 +63,12 @@ def summary(items, path, expected, deep, selection_sha256=None):
         + "".join(x[2] for x in sorted(details, reverse=True))
         + "</html>"
     )
-    tmp = path / "index.tmp"
-    tmp.write_text(body)
-    os.replace(tmp, path / "index.html")
+    path.mkdir(exist_ok=True, parents=True)
+    with tempfile.TemporaryDirectory(dir=path) as tmp:
+        stage = Path(tmp)
+        (stage / "index.html").write_text(body, encoding="utf-8")
+        write(stage / "summary.json", data)
+        publish_files(stage, path, ("index.html", "summary.json"))
     return data
 
 
