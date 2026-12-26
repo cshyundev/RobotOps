@@ -543,10 +543,11 @@ def load(src):
             f.visititems(visit)
     elif ext == ".npz":
         with np.load(p, allow_pickle=False) as z:
-            from .signals import MARKER, restore_signals
+            from .signals import MARKER, check_unmarked, restore_signals
 
             if MARKER in z.files:
                 return _paths(restore_signals(src, z))
+            check_unmarked(p)
             a = {}
             for k in z:
                 v = z[k]
