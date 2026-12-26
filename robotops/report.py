@@ -37,17 +37,22 @@ def fingerprint(e, deep):
     return combined(input_fingerprint(e.src), rules_fingerprint(deep))
 
 
-def audit(path, ids=None, deep=False, resume=False):
+def audit(path, ids=None, deep=False, resume=False, *, selection_sha256=None):
     import fcntl
 
     path = Path(path).resolve()
+    if selection_sha256 is not None:
+        if not resume:
+            raise ValueError("--selection-sha256 requires --resume")
+        if not path.is_dir():
+            raise ValueError("Missing audit folder for saved selection")
     path.mkdir(parents=True, exist_ok=True)
     with (path / ".audit.lock").open("a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as ex:
             raise RuntimeError(f"Audit already running in {path}") from ex
-        return _audit(path, ids, deep, resume)
+        return _audit(path, ids, deep, resume, selection_sha256)
 
 
 def _row_axis(e, checks):
@@ -140,15 +145,20 @@ def _episode_result(src, id, deep, dest, resume, rules):
     return item
 
 
-def _audit(path, ids, deep, resume):
-    path = Path(path)
-    path.mkdir(parents=True, exist_ok=True)
+def prepare_audit(path, ids, deep, resume, selection_sha256=None):
+    """Resolve the requested selection without starting a scan or writing reports."""
     has_summary = (path / "summary.json").exists()
     if has_summary and not resume:
         raise FileExistsError("Use a new output directory or --resume")
     selection_path = path / "selection.json"
     existing = set((path / "episodes").glob("*.json"))
     stored = read_selection(selection_path) if selection_path.exists() else None
+    if selection_sha256 is not None and (
+        stored is None or _digest(stored) != selection_sha256
+    ):
+        raise ValueError(
+            "Saved selection.json is missing or changed. Check the selected episodes before resuming."
+        )
     if stored is None and (has_summary or existing):
         raise ValueError(
             "Missing selection.json. Preserve the report and use a new output directory."
@@ -185,6 +195,12 @@ def _audit(path, ids, deep, resume):
         raise ValueError(
             "Unexpected audit records for this selection. Use a new output directory."
         )
+    return stored, rows, ids, paths
+
+
+def _audit(path, ids, deep, resume, selection_sha256=None):
+    stored, rows, ids, paths = prepare_audit(path, ids, deep, resume, selection_sha256)
+    selection_path = path / "selection.json"
     if stored is None or "result_sha256" not in stored:
         selection = {"ids": ids, "deep": deep}
         selection["result_sha256"] = _digest(selection)

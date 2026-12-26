@@ -11,6 +11,7 @@ from pathlib import Path
 import psutil
 
 from .records import (
+    _digest,
     audit_running,
     check_html,
     checked_selection,
@@ -49,6 +50,19 @@ def _resume_once(out, data):
         latest = read(header) if header.exists() else None
         if data != latest or audit_running(out):
             return None
+        from .report import prepare_audit
+
+        selection = read_selection(out / "selection.json")
+        if not selection["deep"]:
+            raise ValueError("Expected a saved deep selection")
+        if data:
+            checked_selection(out, data)
+        token = _digest(selection)
+        # Reject missing sources before concurrent observers each launch a child.
+        # Pin the same selection in the child after it acquires the writer lock.
+        prepare_audit(out, None, True, True, token)
+        if audit_running(out) or (read(header) if header.exists() else None) != data:
+            return None
         print("검사가 실행 중이지 않아 저장 지점부터 재개합니다.", flush=True)
         with open(out / "audit.log", "a") as log:
             return subprocess.Popen(
@@ -60,6 +74,8 @@ def _resume_once(out, data):
                     str(out),
                     "--deep",
                     "--resume",
+                    "--selection-sha256",
+                    token,
                 ],
                 pass_fds=(lease.fileno(),),
                 stdin=subprocess.DEVNULL,
@@ -162,12 +178,10 @@ def watch(out, launch=False):
                     f"검사가 중단되었습니다. {out / 'audit.log'} 파일을 확인하세요."
                 )
             selection = out / "selection.json"
-            if not selection.is_file() or not read_selection(selection)["deep"]:
+            if not selection.is_file():
                 raise ValueError(
                     "No saved deep selection. Start with robotctl audit OUT --deep --ids ID ..."
                 )
-            if data:
-                checked_selection(out, data)
             child = _resume_once(out, data)
             if child is None:
                 time.sleep(1)

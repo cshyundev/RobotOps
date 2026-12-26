@@ -84,7 +84,13 @@ def test_watch_resumes_selection_once(saved, monkeypatch):
     monkeypatch.setattr(night.subprocess, "Popen", launch)
     monkeypatch.setattr(night.time, "sleep", lambda _: None)
     assert night.watch(saved) == 0
-    assert len(calls) == 1 and calls[0][-3:] == [str(saved), "--deep", "--resume"]
+    assert len(calls) == 1 and calls[0][-5:] == [
+        str(saved),
+        "--deep",
+        "--resume",
+        "--selection-sha256",
+        read(saved / "selection.json")["result_sha256"],
+    ]
 
 
 def test_verify_saved_audit_without_original_files(saved, monkeypatch, capsys):
@@ -257,3 +263,88 @@ def test_watch_avoids_opening_a_stale_checkpoint(saved, monkeypatch):
     monkeypatch.setattr(night.subprocess, "Popen", forbidden)
     assert night.watch(saved, True) == 0
     assert opened == [page.as_uri()]
+
+
+def test_watch_identifies_missing_source_before_launch(saved, monkeypatch):
+    (saved / "summary.json").unlink()
+    monkeypatch.setattr(report, "catalog", lambda: {})
+    monkeypatch.setattr(night.subprocess, "Popen", forbidden)
+    monkeypatch.setattr(night, "running", lambda out: None)
+    with pytest.raises(ValueError, match="Unavailable episodes.*unit"):
+        night.watch(saved)
+    assert not (saved / "audit.log").exists()
+
+
+def test_watch_rechecks_after_catalog_lookup(saved, monkeypatch):
+    header = saved / "summary.json"
+    original = read(header)
+    header.unlink()
+    cat = report.catalog
+
+    def finish():
+        write(header, original)
+        return cat()
+
+    monkeypatch.setattr(report, "catalog", finish)
+    monkeypatch.setattr(night.subprocess, "Popen", forbidden)
+    assert night._resume_once(saved, None) is None
+
+
+@pytest.mark.parametrize("change", ["replace", "delete", "mode", "wrong-token"])
+def test_pinned_resume_never_expands_selection(tmp_path, monkeypatch, change):
+    folder = tmp_path / "before-summary"
+    selection = folder / "selection.json"
+    initial = dict(ids=["one", "two"], deep=True)
+    write(selection, initial)
+    token = report._digest(initial)
+    if change == "replace":
+        write(selection, dict(initial, ids=["two", "one"]))
+    elif change == "delete":
+        selection.unlink()
+    elif change == "mode":
+        write(selection, dict(initial, deep=False))
+    else:
+        token = "1" * 64
+    monkeypatch.setattr(report, "catalog", forbidden)
+    monkeypatch.setattr(report, "load", forbidden)
+    with pytest.raises(ValueError, match="selection.json"):
+        report.audit(folder, resume=True, deep=True, selection_sha256=token)
+    assert not (folder / "episodes").exists()
+
+
+def test_cli_pinned_resume_and_interrupt(saved, monkeypatch, capsys):
+    token = read(saved / "selection.json")["result_sha256"]
+    call = ["robotctl", "audit", str(saved), "--deep"]
+    monkeypatch.setattr(sys, "argv", [*call, "--selection-sha256", token])
+    with pytest.raises(SystemExit) as exit:
+        cli.main()
+    assert exit.value.code == 2 and "requires --resume" in capsys.readouterr().err
+    pinned = [*call, "--resume", "--selection-sha256", token]
+    monkeypatch.setattr(sys, "argv", pinned)
+    monkeypatch.setattr(report, "load", forbidden)
+    cli.main()
+    assert "1/1 unit" in capsys.readouterr().out
+    assert read(saved / "summary.json")["completed"] == 1
+
+    def interrupt(*args, **kwargs):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(report, "audit", interrupt)
+    monkeypatch.setattr(sys, "argv", call)
+    with pytest.raises(SystemExit) as exit:
+        cli.main()
+    assert (
+        exit.value.code == 130
+        and "--selection-sha256 " + token in capsys.readouterr().err
+    )
+
+
+def test_watch_finished_failed_check_is_not_a_crash(saved, monkeypatch, capsys):
+    np.savez(saved.parent / "unit.npz", timestamp=[0.0, 0.0, 1.0])
+    report.audit(saved, deep=True, resume=True)
+    monkeypatch.setattr(night.subprocess, "Popen", forbidden)
+    monkeypatch.setattr(night, "running", lambda out: None)
+    assert night.watch(saved) == 2
+    out = capsys.readouterr().out
+    assert "전체 디코딩 종료" in out and "FAIL" in out
+    assert night.snapshot(saved)["verified"]

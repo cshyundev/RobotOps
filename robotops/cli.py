@@ -146,6 +146,10 @@ def dispatch():
         if name == "audit":
             p.add_argument("--ids", nargs="+")
             p.add_argument("--resume", action="store_true")
+            p.add_argument(
+                "--selection-sha256",
+                help="With --resume, require the saved selection digest before scanning",
+            )
         if name == "selftest":
             p.add_argument("--models", action="store_true")
         if name == "doctor":
@@ -396,14 +400,27 @@ def dispatch():
         from .report import audit
 
         try:
-            report = audit(a.out, a.ids, a.deep, a.resume)
+            report = audit(
+                a.out, a.ids, a.deep, a.resume, selection_sha256=a.selection_sha256
+            )
         except KeyboardInterrupt:
             print("검사를 중단했습니다.", file=sys.stderr)
             if (Path(a.out) / "selection.json").is_file():
                 args = ["audit", str(Path(a.out).absolute())]
                 if a.deep:
                     args.append("--deep")
-                print(_command(*args, "--resume"), file=sys.stderr)
+                args.append("--resume")
+                from .records import _digest, read_selection
+
+                token = a.selection_sha256
+                if token is None:
+                    try:
+                        token = _digest(read_selection(Path(a.out) / "selection.json"))
+                    except (OSError, ValueError):
+                        pass
+                if token is not None:
+                    args.extend(["--selection-sha256", token])
+                print(_command(*args), file=sys.stderr)
             sys.exit(130)
         show(report)
         if report["checks"].get("FAIL"):
