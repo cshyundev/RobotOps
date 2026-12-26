@@ -109,10 +109,12 @@ class AuditTotals:
     def __init__(self):
         self.checks = Counter()
         self.families = defaultdict(Counter)
+        self.records = {}
         self.presentation = self.rows = self.completed = 0
 
     def add(self, item):
         counts = Counter(c["status"] for c in item["checks"])
+        self.records[item["id"]] = item.get("result_sha256") or _digest(item)
         self.checks.update(counts)
         self.presentation += int(item.get("clock") == "presentation")
         self.rows += item.get("n", 0)
@@ -127,6 +129,7 @@ class AuditTotals:
 
     def fields(self):
         return dict(
+            records_sha256=_digest({"records": self.records}),
             presentation_episodes=self.presentation,
             completed=self.completed,
             rows=self.rows,
@@ -137,7 +140,10 @@ class AuditTotals:
     def matches(self, header):
         # Compare JSON types too. Python otherwise treats 1, 1.0 and True as equal.
         for key, value in self.fields().items():
-            if key in ("presentation_episodes", "families") and key not in header:
+            if (
+                key in ("presentation_episodes", "families", "records_sha256")
+                and key not in header
+            ):
                 continue
             if json.dumps(header.get(key), sort_keys=True) != json.dumps(
                 value, sort_keys=True

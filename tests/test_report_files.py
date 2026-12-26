@@ -68,3 +68,38 @@ def test_refuse_redirected_report_files(tmp_path, name):
         report.summary(rows("demo"), tmp_path, 1, False)
     assert keep.read_text() == "do not change"
     assert (tmp_path / name).is_symlink()
+
+
+def test_detect_mixed_run_even_with_matching_counts(tmp_path, monkeypatch):
+    import numpy as np
+
+    from robotops import data, review
+    from robotops.records import load_complete
+    from robotops.util import write
+
+    folder = tmp_path / "Validation"
+    monkeypatch.setenv("ROBOTOPS_REPORTS", str(tmp_path))
+    source = tmp_path / "signal.npz"
+
+    def save(index):
+        confidence = np.ones(5)
+        confidence[index] = 0.1
+        np.savez(source, t=np.arange(5), tracking_confidence=confidence)
+
+    save(1)
+    monkeypatch.setattr(
+        report,
+        "catalog",
+        lambda: {"demo": data.Source("demo", "Local", "unit", source)},
+    )
+    prior = report.audit(folder)
+    save(3)
+    current = report.audit(folder, resume=True)
+    assert prior["checks"] == current["checks"]
+    write(folder / "summary.json", prior)
+    with pytest.raises(ValueError, match="Summary"):
+        load_complete(folder)
+    assert not review.issues({})["report"]["consistent"]
+    assert report.audit(folder, resume=True) == current
+    assert review.issues({})["report"]["consistent"]
+    assert load_complete(folder)[0]["checks"] == current["checks"]
