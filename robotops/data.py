@@ -30,6 +30,18 @@ class Source:
     options: dict = field(default_factory=dict)
 
 
+def _check_rgb_shape(v):
+    if (
+        v.ndim != 4
+        or v.shape[-1] != 3
+        or not all(v.shape[1:3])
+        or v.dtype.kind not in "biuf"
+    ):
+        raise ValueError(
+            "Expected numeric RGB frames of shape N×H×W×3 with positive width and height"
+        )
+
+
 @dataclass
 class Episode:
     src: Source
@@ -42,6 +54,24 @@ class Episode:
     robot: dict = field(default_factory=dict)
     meta: dict = field(default_factory=dict)
 
+    _rgb_scale: dict = field(
+        default_factory=dict, init=False, repr=False, compare=False
+    )
+
+    def rgb_profile(self, cam):
+        """Use one scale for the whole camera, excluding damaged frames."""
+        v = self.cameras[cam]
+        _check_rgb_shape(v)
+        if v.dtype == np.uint8:
+            return 1, []
+        low = v.min(axis=(1, 2, 3))
+        high = v.max(axis=(1, 2, 3))
+        good = (low >= 0) & (high <= 255)
+        unit = v.dtype.kind == "b" or (v.dtype.kind == "f" and np.all(high[good] <= 1))
+        scale = 255 if unit else 1
+        self._rgb_scale[cam] = (id(v), scale)
+        return scale, np.flatnonzero(~good).tolist()
+
     def __len__(self):
         return len(self.t)
 
@@ -51,7 +81,20 @@ class Episode:
         cam = cam or next(iter(self.cameras))
         v = self.cameras[cam]
         if isinstance(v, np.ndarray):
-            return Image.fromarray(v[i].astype(np.uint8)).convert("RGB")
+            _check_rgb_shape(v)
+            frame = v[i]
+            if frame.dtype == np.uint8:
+                return Image.fromarray(frame)
+            source, scale = self._rgb_scale.get(cam, (None, None))
+            if source != id(v):
+                scale, _ = self.rgb_profile(cam)
+            if not (frame.min() >= 0 and frame.max() <= 255 / scale):
+                raise ValueError(f"Invalid RGB values in camera {cam!r}, row {i}")
+            if frame.dtype.kind == "f":
+                frame = np.rint(frame.astype(np.float64, copy=False) * scale)
+            elif frame.dtype.kind == "b":
+                frame = frame.astype(np.uint8) * scale
+            return Image.fromarray(frame.astype(np.uint8, copy=False))
         if v.is_dir():
             with Image.open(v / f"{i}.jpg") as im:
                 return im.convert("RGB")

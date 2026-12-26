@@ -157,6 +157,15 @@ def validate(e, deep=False, checks=()):
                 continue
             if isinstance(v, np.ndarray):
                 size = len(v)
+                scale, invalid_rgb = e.rgb_profile(name)
+                if invalid_rgb:
+                    add(
+                        key,
+                        "FAIL",
+                        f"{size} frames · 유한한 RGB 값 0~255 필요",
+                        invalid_rgb,
+                    )
+                    continue
             elif v.is_dir():
                 test(
                     key,
@@ -197,11 +206,10 @@ def validate(e, deep=False, checks=()):
                 if o.get("shared")
                 else size == n
             )
-            add(
-                key,
-                "PASS" if ok else "FAIL",
-                f"{size} frames · " + ("전체" if deep else "메타데이터"),
-            )
+            note = "전체" if deep else "메타데이터"
+            if isinstance(v, np.ndarray):
+                note = "RGB 0~1 → 0~255" if scale == 255 else "RGB 0~255"
+            add(key, "PASS" if ok else "FAIL", f"{size} frames · {note}")
         except Exception as ex:
             add(key, "FAIL", str(ex)[:180])
     if not e.cameras and not expected:
