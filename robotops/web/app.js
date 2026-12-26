@@ -134,7 +134,7 @@ function sceneInit(){
   $('reset').disabled=true;
   let box=el('div',undefined,'blank');box.id='detail';target.append(box);
   for(const [k,l] of e.labels.entries()){
-   const target=labelFrames[k],b=el('button',(l.start_ms/1000).toFixed(2)+'s  ·  '+l.label);
+   const target=labelFrames[k],b=el('button',(e.time_origin?'Δ ':'')+numberText(l.start_ms/1000,2)+'s  ·  '+l.label);
    b.disabled=target<0;
    b.onclick=()=>{stop();setFrame(target)};
    box.append(b,el('br'));
@@ -177,8 +177,39 @@ function render(){
 function dims(){
  const a=e.signals[$('channel').value];opts('dim',a?a[0].map((v,k)=>[k,'['+k+']']):[]);plotData()
 }
+function numberText(value,digits){
+ if(!Number.isFinite(value))return '—';
+ if(value!==0&&Math.abs(value)<10**(-digits))return value.toExponential(4);
+ return value.toFixed(digits)
+}
+function exactRows(key){
+ return Object.hasOwn(e.exact_integers||{},key)?e.exact_integers[key]:null
+}
+function rowText(key,row,count){
+ const exact=exactRows(key);
+ return exact?exact[row].slice(0,count).join('  '):e.signals[key][row].slice(0,count).map(v=>numberText(v,3)).join('  ')
+}
+let plotMin,plotMax,rangeText,exactColumn;
 function plotData(){
- const a=e.signals[$('channel').value];plots=a?a.map(v=>v[+$('dim').value]):[]
+ const key=$('channel').value,a=e.signals[key],dim=+$('dim').value,exact=exactRows(key);
+ plotMin=Infinity;plotMax=-Infinity;exactColumn=null;
+ if(exact){
+  // Subtract the common origin before converting 64-bit values to canvas coordinates.
+  exactColumn=exact.map(v=>v[dim]);
+  const origin=BigInt(exactColumn[0]);
+  let min=origin,max=origin;
+  plots=exactColumn.map(text=>{
+   const x=BigInt(text);
+   if(x<min)min=x;if(x>max)max=x;
+   return Number(x-origin)
+  });
+  plotMin=Number(min-origin);plotMax=Number(max-origin);
+  rangeText='MIN '+min+'   MAX '+max
+ }else{
+  plots=a?a.map(v=>v[dim]):[];
+  for(const v of plots)if(Number.isFinite(v)){plotMin=Math.min(plotMin,v);plotMax=Math.max(plotMax,v)}
+  rangeText='MIN '+numberText(plotMin,4)+'   MAX '+numberText(plotMax,4)
+ }
 }
 function canvas(id){
  let c=$(id),w=c.clientWidth,h=c.clientHeight;c.width=w*2;c.height=h*2;let ctx=c.getContext('2d');ctx.scale(2,2);return [ctx,w,h]
@@ -190,15 +221,17 @@ function graph(){
  s.fillStyle='#ffb966';for(let k of issues)s.fillRect(x(k)-1,6,3,17);
  const [c,W,H]=canvas('plot'),a=plots;
  if(!a.length){$('value').textContent='수치 채널 없음';$('readout').textContent='영상과 구간 정보만 제공';return}
- let lo=Infinity,hi=-Infinity;for(let v of a)if(Number.isFinite(v)){lo=Math.min(lo,v);hi=Math.max(hi,v)}
+ const lo=plotMin,hi=plotMax;
  if(!Number.isFinite(lo)){$('value').textContent='—';$('readout').textContent='선택한 축에 유효한 값이 없습니다.';return}
- const px=k=>16+(W-32)*k/Math.max(n-1,1),py=v=>H-12-(v-lo)/(hi-lo||1)*(H-26);
+ const scale=Number.isFinite(hi-lo)?1:0.5;
+ const px=k=>16+(W-32)*k/Math.max(n-1,1),py=v=>H-12-(v*scale-lo*scale)/(hi*scale-lo*scale||1)*(H-26);
  c.strokeStyle='#303c45';for(let k=0;k<=4;k++){c.beginPath();c.moveTo(16,12+k*(H-24)/4);c.lineTo(W-16,12+k*(H-24)/4);c.stroke()}
  c.strokeStyle='#6be2bd';c.lineWidth=1.5;c.beginPath();let on=false;
  a.forEach((v,k)=>{if(v===null){on=false;return}c[on?'lineTo':'moveTo'](px(k),py(v));on=true});c.stroke();
  c.fillStyle='#ffb966';for(let k of issues)if(Number.isFinite(a[k]))c.fillRect(px(k)-1,py(a[k])-2,4,4);
  c.fillStyle='#e1f5ef';c.fillRect(px(i),6,1,H-12);if(Number.isFinite(a[i])){c.beginPath();c.arc(px(i),py(a[i]),4,0,Math.PI*2);c.fill()}
- $('value').textContent=a[i]?.toFixed(5)??'—';$('readout').textContent='MIN '+lo.toFixed(4)+'   MAX '+hi.toFixed(4)+'    ·    '+(e.signals[$('channel').value][i].slice(0,8).map(x=>x?.toFixed(3)??'—').join('  '))
+ $('value').textContent=exactColumn?exactColumn[i]:numberText(a[i],5);
+ $('readout').textContent=rangeText+'    ·    '+rowText($('channel').value,i,8)
 }
 function rememberFrame(){
  clearTimeout(timer);
@@ -213,10 +246,11 @@ function setFrame(k,scrubbing=false){
  if(anim||scrubbing)timer=setTimeout(rememberFrame,140);
  else rememberFrame();
  $('idx').value=$('range').value=i;
- $('time').textContent=e.clock==='index'?'#'+i:(e.t[i]?.toFixed(3)??'—')+' / '+(e.t[n-1]?.toFixed(2)??'—')+' s';
+ $('time').textContent=e.clock==='index'?'#'+i:(e.time_origin?'Δ ':'')+numberText(e.t[i],3)+' / '+numberText(e.t[n-1],2)+' s';
+ $('time').title=e.time_origin?'첫 행 기준 · '+e.time_origin+' s':'';
  let l=clockOK&&e.clock!=='index'&&e.labels.find(x=>x.start_ms<=e.t[i]*1000&&x.end_ms>e.t[i]*1000);
  $('sub').textContent=[l?.label,...e.checks.filter(x=>x.frames.includes(i)).map(x=>'⚠ '+x.key)].filter(Boolean).join('  ·  ')||('Frame '+i+'   /   '+e.clock);
- if($('detail')&&!e.labels.length)$('detail').innerText=Object.entries(e.signals).slice(0,8).map(([k,a])=>k+'\n'+a[i].slice(0,6).map(v=>v?.toFixed(3)).join('  ')).join('\n\n')||'연결된 상태 없음';
+ if($('detail')&&!e.labels.length)$('detail').innerText=Object.entries(e.signals).slice(0,8).map(([k])=>k+'\n'+rowText(k,i,6)).join('\n\n')||'연결된 상태 없음';
  requestPhotos(i);render();graph()
 }
 function stop(){if(anim)rememberFrame();cancelAnimationFrame(anim);anim=0;$('play').textContent='▶'}

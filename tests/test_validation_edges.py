@@ -141,3 +141,40 @@ def test_invalid_frame_numbers(counter):
     assert (
         0 in result(episode(frame_index=np.asarray(counter)))["frame_index"]["frames"]
     )
+
+
+def test_wide_viewer_time_axis_and_integer_samples():
+    import json
+
+    from robotops.viewer import payload
+
+    start = 2**63 + 4
+    times = np.array([start, start + 1, start + 2], np.uint64)
+    e = episode(
+        frame_index=times, ordinary=np.arange(3), tiny=np.array([0.0, 39e-9, 1e-12])
+    )
+    e.t = times
+    e.labels = [
+        dict(start_ms=(start + 1) * 1000, end_ms=(start + 2) * 1000, label="move")
+    ]
+    view = payload(e)
+    json.dumps(view, allow_nan=False)
+    assert view["time_origin"] == str(start)
+    assert view["t"] == [0, 1, 2]
+    assert view["labels"] == [dict(start_ms=1000, end_ms=2000, label="move")]
+    assert view["exact_integers"] == {"frame_index": [[str(int(x))] for x in times]}
+    assert view["signals"]["tiny"][1][0] == 39e-9
+    np.testing.assert_array_equal(e.t, times)
+    assert result(e)["annotation.bounds"]["status"] == "PASS"
+    e.labels[0]["end_ms"] = (start + 4) * 1000
+    assert result(e)["annotation.bounds"]["frames"] == [1]
+
+
+def test_viewer_clock_does_not_drop_subnanosecond_steps():
+    from robotops.viewer import payload
+
+    e = episode()
+    e.t = np.array([0.0, 4e-10, 8e-10])
+    assert payload(e)["t"] == e.t.tolist()
+    e.t = np.array([1.1, 1.1 + 1e-10, 1.1 + 2e-10])
+    assert payload(e)["t"] == e.t.tolist()

@@ -175,6 +175,8 @@ def test_real_browser(tmp_path):
                 t=np.arange(10) / 10,
                 rgb=np.full((10, 10, 10, 3), 200, np.uint8),
                 updated=np.arange(10),
+                frame_index=np.arange(10, dtype=np.uint64) + 2**63,
+                tiny=np.full(10, 39e-9),
             )
             page.evaluate("stop(); setFrame(8)")
             sync.expect(page.locator("#cameraStatus")).to_have_text("1개 읽기 실패")
@@ -182,6 +184,12 @@ def test_real_browser(tmp_path):
             sync.expect(page.locator("#photos")).to_have_attribute("data-frame", "8")
             page.select_option("#channel", "updated")
             assert page.evaluate("e.signals.updated[i][0]") == 8
+            page.select_option("#channel", "frame_index")
+            assert page.inner_text("#value") == str(2**63 + 8)
+            assert str(2**63 + 9) in page.inner_text("#readout")
+            assert page.evaluate("plots[8]-plots[7]") == 1
+            page.select_option("#channel", "tiny")
+            assert float(page.inner_text("#value")) == 39e-9
             assert (
                 page.locator("#photos img").evaluate("""img => {
                 const ctx=document.createElement('canvas').getContext('2d');

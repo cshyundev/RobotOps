@@ -15,7 +15,7 @@ from urllib.parse import parse_qs, urlparse
 import numpy as np
 
 from .audit_inputs import dependencies, input_fingerprint
-from .checks import label_spans, validate
+from .checks import label_spans, validate, wide_integer
 from .data import capture_difference, catalog, load
 from .geometry import visuals
 from .playback import Playback
@@ -26,7 +26,11 @@ WEB = Path(__file__).with_name("web")
 
 
 def clean(a, precision=6):
-    x = np.asarray(a).astype(float).round(precision)
+    raw = np.asarray(a).astype(float, copy=False)
+    with np.errstate(over="ignore", invalid="ignore"):
+        x = raw.round(precision)
+    # Keep at least three significant digits for small signals.
+    x = np.where((np.abs(raw) < 10 ** (3 - precision)) | ~np.isfinite(x), raw, x)
     if np.isfinite(x).all():
         return x.tolist()
     return np.where(np.isfinite(x), x, None).tolist()
@@ -37,9 +41,19 @@ def payload(e):
         raise ValueError("빈 에피소드입니다.")
     if e.t.ndim != 1:
         raise ValueError("시각은 1차원 숫자 배열이어야 합니다")
-    _, invalid = label_spans(e.labels)
+    origin = int(e.t[0]) if wide_integer(e.t) else 0
+    spans, invalid = label_spans(e.labels, origin * 1000)
     invalid = set(invalid)
     data = {}
+    exact = {}
+    times = capture_difference(e.t, origin) if origin else e.t
+    # The clock also drives playback and the lookup of label boundaries.
+    axis = times.astype(float, copy=False)
+    timeline = (
+        axis.tolist()
+        if np.isfinite(axis).all()
+        else np.where(np.isfinite(axis), axis, None).tolist()
+    )
     for k, v in e.arrays.items():
         if (
             not v.ndim
@@ -54,20 +68,24 @@ def payload(e):
             x = capture_difference(x, x[0]) * 1e-9
             data[k + " Δs"] = clean(x, 9)
             continue
+        if wide_integer(x):
+            exact[k] = x.astype(str).tolist()
         data[k] = clean(x)
     return dict(
         id=e.src.id,
         family=e.src.family,
         title=e.src.title,
-        t=clean(e.t, 9),
+        t=timeline,
+        time_origin=str(origin) if origin else None,
+        exact_integers=exact,
         clock=e.clock,
         cameras=list(e.cameras),
         paths={k: clean(x) for k, x in e.paths.items()},
         signals=data,
         labels=[
             dict(
-                start_ms=float(row["start_ms"]),
-                end_ms=float(row["end_ms"]),
+                start_ms=float(spans[i, 0]),
+                end_ms=float(spans[i, 1]),
                 label=str(row.get("label", "")),
             )
             for i, row in enumerate(e.labels)

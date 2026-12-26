@@ -27,20 +27,31 @@ def windows(t, mask, horizon):
     return invalid[end + 1] == invalid[: len(end)]
 
 
-def label_spans(labels):
+def wide_integer(a):
+    # JavaScript numbers only represent every integer through 2**53 - 1.
+    return (
+        a.dtype.kind in "iu"
+        and a.dtype.itemsize == 8
+        and (int(a.max()) >= 2**53 or int(a.min()) <= -(2**53))
+    )
+
+
+def label_spans(labels, origin_ms=0):
     spans = np.empty((len(labels), 2), float)
     broken = []
     for i, entry in enumerate(labels):
         try:
             for j, k in enumerate(("start_ms", "end_ms")):
                 value = entry[k]
-                if (
-                    isinstance(value, bool)
-                    or not isinstance(value, (int, float, np.number))
-                    or not np.isfinite(value)
+                if isinstance(value, bool) or not isinstance(
+                    value, (int, float, np.integer, np.floating)
                 ):
                     raise ValueError(k)
-                spans[i, j] = value
+                if isinstance(value, np.integer):
+                    value = int(value)
+                spans[i, j] = value - origin_ms
+                if not np.isfinite(spans[i, j]):
+                    raise ValueError(k)
         except (TypeError, KeyError, ValueError, IndexError, OverflowError):
             broken.append(i)
             spans[i] = np.nan
@@ -320,7 +331,8 @@ def validate(e, deep=False, checks=()):
                 1,
             )
     if e.labels:
-        spans, broken = label_spans(e.labels)
+        origin = int(t[0]) if wide_integer(t) else 0
+        spans, broken = label_spans(e.labels, origin * 1000)
         if broken:
             add(
                 "annotation.bounds",
@@ -333,15 +345,16 @@ def validate(e, deep=False, checks=()):
             skip("annotation.bounds", "비교할 수 있는 초 단위 시각이 필요합니다")
         else:
             start, end = spans.T
-            upper = (t[-1] + (np.median(np.diff(t)) if n > 1 else 0)) * 1000
+            axis = (t.astype(object) - origin).astype(float) if origin else t
+            upper = (axis[-1] + (np.median(np.diff(axis)) if n > 1 else 0)) * 1000
             if e.clock == "presentation" and e.meta.get("duration_s"):
-                upper = e.meta["duration_s"] * 1000
+                upper = (e.meta["duration_s"] - origin) * 1000
             invalid = (start < 0) | (end <= start) | (end > upper + 1)
             add(
                 "annotation.bounds",
                 "WARN" if invalid.any() else "PASS",
                 f"{len(spans)}개 중 범위 밖 {invalid.sum()}개",
-                np.minimum(n - 1, np.searchsorted(t, start[invalid] / 1000)),
+                np.minimum(n - 1, np.searchsorted(axis, start[invalid] / 1000)),
             )
     if e.robot:
         r = e.robot
