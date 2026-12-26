@@ -1,5 +1,7 @@
 """Read-only projections of locally generated reports for the episode inspector."""
 
+import hashlib
+import json
 import math
 import os
 from pathlib import Path
@@ -7,6 +9,7 @@ from pathlib import Path
 import numpy as np
 
 from . import jobs
+from .inputs import clock_digest, image_digest
 from .records import AuditTotals, _digest, checked_selection, validate_record
 from .util import STATE, read
 
@@ -159,6 +162,85 @@ def _prediction(item):
     )
 
 
+def _prediction_file(item, step):
+    """Check only the displayed metadata, without hashing large tensor outputs."""
+    folder = jobs.job(item["id"])
+    name = f"step-{step:02}"
+    if step < 0 or folder.is_symlink() or (folder / name).is_symlink():
+        raise ValueError("Invalid job directory")
+
+    def contents(path):
+        if path.is_symlink() or not path.is_file():
+            raise ValueError("Missing or linked prediction record")
+        data = path.read_bytes()
+        return json.loads(data), hashlib.sha256(data).hexdigest()
+
+    rows, digest = contents(folder / name / "predictions.json")
+    if not isinstance(rows, list) or not rows:
+        raise ValueError("Invalid prediction list")
+    sealed = False
+    if "step_sha256" in item or "plan_sha256" in item:
+        if step > item["step"] or step >= item["total"]:
+            raise ValueError("Unexpected step")
+        if step < item["step"]:
+            folder = folder / "evidence"
+            if folder.is_symlink():
+                raise ValueError("Linked evidence directory")
+            records, stamp = contents(folder / (name + ".json"))
+            chain = item.get("step_sha256")
+            if (
+                not isinstance(chain, list)
+                or len(chain) != item["step"]
+                or chain[step] != stamp
+                or not isinstance(records, dict)
+                or records.get(name + "/predictions.json") != digest
+            ):
+                raise ValueError("Changed prediction record")
+            sealed = True
+    return rows, digest, sealed
+
+
+def check_job_frame(ep, playback, *, job_id, step, prediction, result, frame):
+    """Verify exactly the requested RGB frame and the selected time coordinates."""
+    try:
+        item = jobs.status(job_id)
+        rows, digest, sealed = _prediction_file(item, step)
+        if digest != result or not 0 <= prediction < len(rows):
+            raise ValueError("Stale output")
+        row = rows[prediction]
+        info = _prediction(row)
+        indices = info["frames"]
+        if ep.src.id != info["episode"] or frame not in indices:
+            raise ValueError("Changed selection")
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise ValueError(
+            "추론 기록이 변경됐거나 손상됐습니다. 실험 기록을 새로고침하세요."
+        ) from exc
+    hashes = row.get("images_sha256")
+    camera = info["camera"]
+    if not hashes and not sealed:
+        return (
+            "입력 해시가 없는 이전 기록입니다. 현재 원본과 같은지 확인할 수 없습니다."
+        )
+    if not isinstance(hashes, list) or len(hashes) != len(indices) or not camera:
+        raise ValueError("추론 기록에 입력 정보가 부족합니다.")
+    if (
+        max(indices) >= len(ep)
+        or ep.clock != row.get("clock")
+        or clock_digest(ep, indices) != row.get("times_sha256")
+    ):
+        raise ValueError("추론에 사용한 시간축이 달라졌습니다. 원본 시연을 확인하세요.")
+    try:
+        image = playback.frame(ep, frame, camera)
+    except (KeyError, IndexError, ValueError, OSError) as exc:
+        raise ValueError("추론에 사용한 영상이나 카메라를 읽을 수 없습니다.") from exc
+    if image_digest(image) != hashes[indices.index(frame)]:
+        raise ValueError("추론 당시와 영상이 다릅니다. 원본 시연을 확인하세요.")
+    if not sealed:
+        return "완료된 단계의 검증 기록이 없습니다. 현재 저장된 입력과 비교했습니다."
+    return None
+
+
 def _job_card(item, errors):
     key = item["id"]
     if item["status"] == "unreadable":
@@ -175,12 +257,21 @@ def _job_card(item, errors):
     summary["outputs"] = []
     for pred in sorted(jobs.job(key).glob("step-*/predictions.json")):
         try:
-            if pred.is_symlink() or pred.parent.is_symlink() or not pred.is_file():
-                raise ValueError("Missing or linked predictions")
-            rows = read(pred)
-            if not isinstance(rows, list) or not rows:
-                raise ValueError("Invalid prediction list")
-            summary["outputs"].extend([_prediction(p) for p in rows])
+            step = int(pred.parent.name.removeprefix("step-"))
+            if pred.parent.name != f"step-{step:02}":
+                raise ValueError("Noncanonical step path")
+            rows, digest, sealed = _prediction_file(item, step)
+            outputs = [
+                dict(
+                    **_prediction(p),
+                    step=step,
+                    prediction=i,
+                    result=digest,
+                    sealed=sealed,
+                )
+                for i, p in enumerate(rows)
+            ]
+            summary["outputs"].extend(outputs)
         except (OSError, ValueError, KeyError, TypeError):
             errors.append("추론 기록 읽기 실패 · " + key + " / " + pred.parent.name)
     return summary

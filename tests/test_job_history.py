@@ -117,3 +117,106 @@ def test_bad_predictions_confined_to_affected_page(history):
     outputs = page["jobs"][0]["outputs"]
     assert len(outputs) == 1 and outputs[0]["foreground_pixels"] == [1, 0]
     assert "do-not-send" not in json.dumps(page)
+
+
+@pytest.fixture
+def recorded(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    import numpy as np
+
+    from robotops import evidence, inputs
+    from robotops.data import Episode, Source
+    from robotops.playback import Playback
+
+    monkeypatch.setattr(jobs, "ROOT", tmp_path / "jobs")
+    folder = jobs.job(key(13))
+    row = dict(
+        id=key(13), status="completed", created="now", step=1, total=1, step_sha256=[]
+    )
+    rgb = np.zeros((7, 5, 8, 3), dtype=np.uint8)
+    ep = Episode(
+        Source("one", "Local", "one", Path("x")),
+        np.arange(7) * 0.2,
+        "recorded",
+        cameras=dict(rgb=rgb, right=rgb.copy()),
+    )
+    frames = [1, 4, 6]
+    inputs0, _ = inputs.capture(ep, "right", frames)
+    sample = dict(
+        task="segment",
+        device="cpu",
+        episode="one",
+        camera="right",
+        frames=frames,
+        foreground_pixels=[30, 0, 20],
+        **inputs0,
+    )
+    write(folder / "step-00/predictions.json", [sample])
+    evidence.record(folder, row, 0)
+    write(folder / "state.json", row)
+    item = review.job_history()["jobs"][0]["outputs"][0]
+    assert item["sealed"] and item["foreground_pixels"] == [30, 0, 20]
+    playback = Playback()
+
+    def check(**kwargs):
+        params = dict(
+            job_id=key(13), step=0, prediction=0, frame=4, result=item["result"]
+        )
+        return review.check_job_frame(ep, playback, **(params | kwargs))
+
+    yield ep, folder, check
+    playback.close()
+
+
+def test_jump_scopes_pixels_to_one_camera_and_times_to_selection(recorded):
+    ep, folder, check = recorded
+    ep.cameras["rgb"][4] += 100
+    ep.cameras["right"][1] += 100
+    ep.t[2] += 0.1
+    assert check() is None
+    with pytest.raises(ValueError, match="영상"):
+        check(frame=1)
+    ep.t[6] += 0.1
+    with pytest.raises(ValueError, match="시간축"):
+        check()
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        dict(job_id="../"),
+        dict(result="wrong"),
+        dict(step=-1),
+        dict(prediction=-1),
+        dict(frame=0),
+    ],
+)
+def test_reject_other_job_selection(recorded, changes):
+    _, _, check = recorded
+    with pytest.raises(ValueError, match="기록"):
+        check(**changes)
+
+
+@pytest.mark.parametrize("file", ["step-00/predictions.json", "evidence/step-00.json"])
+def test_metadata_modified_after_completion(recorded, file):
+    _, folder, check = recorded
+    target = folder / file
+    target.write_bytes(target.read_bytes() + b" ")
+    with pytest.raises(ValueError, match="기록"):
+        check()
+    result = review.job_history()
+    assert result["errors"] and not result["jobs"][0]["outputs"]
+
+
+def test_older_predictions_annotated(recorded):
+    ep, folder, check = recorded
+    state = jobs.status(folder.name)
+    state.pop("step_sha256")
+    write(folder / "state.json", state)
+    assert "완료된 단계" in check()
+    target = folder / "step-00/predictions.json"
+    rows = json.loads(target.read_bytes())
+    del rows[0]["images_sha256"]
+    write(target, rows)
+    assert "입력 해시" in check(result=sha(target))

@@ -100,3 +100,4 @@ aside.empty #family,aside.empty #filter,aside.empty #list{display:none}
 .jobBadge.failed,.jobBadge.interrupted{color:#ffb2a1;background:#472e2d}
 .jobBadge.queued{color:#ffce8a;background:#40372b}
 @media(max-width:560px){.jobTools{grid-template-columns:minmax(0,1fr) auto}}
+.jobInput{display:block;overflow-wrap:anywhere;margin:12px 0 4px;color:#b2c7d2}

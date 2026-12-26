@@ -19,7 +19,7 @@ from .checks import label_spans, validate, wide_integer
 from .data import capture_difference, catalog, load
 from .geometry import visuals
 from .playback import Playback
-from .review import issues, job_history, neighbors, overview
+from .review import check_job_frame, issues, job_history, neighbors, overview
 from .util import file_stamp
 
 WEB = Path(__file__).with_name("web")
@@ -379,6 +379,22 @@ def serve(port=8764, launch=True, rows=None, *, demo=False):
                 )
                 if page == "episode":
                     obj = dict(**payload(e), demo=demo, revision=revision)
+                    if "job" in params and not demo:
+                        try:
+                            warning = check_job_frame(
+                                e,
+                                playback,
+                                job_id=params["job"][0],
+                                step=int(params["step"][0]),
+                                prediction=int(params["prediction"][0]),
+                                result=params["result"][0],
+                                frame=int(params["frame"][0]),
+                            )
+                        except ValueError as ex:
+                            raise StaleResult(str(ex)) from ex
+                        episode(id, revision, refresh=True)
+                        if warning:
+                            obj["audit_warning"] = warning
                     if "report" in params and not demo:
                         from .report import fingerprint
 

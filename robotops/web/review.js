@@ -155,15 +155,24 @@ function renderJobs(obj){
   s.querySelector('h2').prepend(el('span',jobNames[j.status],'jobBadge '+j.status));
   if(j.waiting_for_models)s.append(el('p','이 뷰어 환경에는 '+obj.missing_model_packages.join(', ')+' 패키지가 없습니다. 모델 환경에서 같은 ROBOTOPS_HOME으로 robotctl worker를 실행하세요.','WARN'));
   if(j.error)s.append(el('p',j.error,'FAIL'));
+  let lastStep;
   for(const m of j.outputs){
+   const available=catalog.some(x=>x.id===m.episode);
+   if(lastStep!==m.step){
+    lastStep=m.step;
+    s.append(el('small',(m.step+1)+'단계 · '+m.episode+' · '+(m.camera||'기본 카메라')+' · #'+m.frames[0]+' 열기 · 입력 '+m.frames.length+'개','jobInput'));
+    if(!available)s.append(el('p','현재 목록에 없는 시연입니다.','WARN'));
+    if(!m.sealed)s.append(el('p','완료된 단계의 검증 기록이 없습니다.','WARN'));
+   }
+   const jump=frame=>goToFrame(m.episode,frame,m.camera,{job:j.id,step:m.step,prediction:m.prediction,result:m.result,frame});
    const b=el('button',m.task+' · '+m.device+(m.cache_hit?' · 캐시':'')+' ↗');
-   b.title=m.episode+' #'+m.frames[0];b.onclick=()=>goToFrame(m.episode,m.frames[0],m.camera);
-   b.disabled=!catalog.some(x=>x.id===m.episode);s.append(b);
+   b.title=m.episode+' #'+m.frames[0];b.onclick=()=>jump(m.frames[0]);
+   b.disabled=!available;s.append(b);
    if(m.task==='segment'&&Array.isArray(m.foreground_pixels)){
     const empty=m.frames.filter((_,k)=>m.foreground_pixels[k]===0);
     if(empty.length){
      const open=el('button','빈 마스크 '+empty.length+' / '+m.frames.length+' · #'+empty[0]+' ↗','WARN');
-     open.disabled=b.disabled;open.onclick=()=>goToFrame(m.episode,empty[0],m.camera);s.append(open);
+     open.disabled=b.disabled;open.onclick=()=>jump(empty[0]);s.append(open);
     }
    }
   }
