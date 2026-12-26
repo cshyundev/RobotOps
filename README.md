@@ -261,8 +261,23 @@ CPU 분석은 입력과 출력 배열을 한 프레임씩 전달한다. 대형 R
 - 각 작업의 step-00, step-01 폴더에 실제 결과를 둔다. completed는 실행 종료를 뜻한다. 데이터 검증 결과는 summary.json의 FAIL과 WARN을 확인한다. check와 audit을 CLI에서 직접 호출하면 FAIL이 있을 때 종료 코드 2를 반환한다.
 - 소스 ZIP에서 `./robotctl remote SSH_ALIAS examples/night.yaml --dry-run`으로 파일 목록과 실행 단계를 확인한다. 이 옵션은 원격 접속 없이 로컬에서 끝난다. 소스 트리와 uv.lock이 필요하다. `./robotctl remote SSH_ALIAS examples/night.yaml`은 명시적으로 지정한 호스트로 패키지 코드, 잠금 파일, YAML을 보낸다. 새 폴더에서 uv로 환경을 만들고 실행 후 결과를 rsync로 가져온다. 등록된 호스트 키, 비대화형 SSH, rsync, uv, 원격 데이터와 모델이 필요하다. 패키지 파일, 프로젝트 설정, 잠금 파일과 검토한 YAML을 다시 직렬화해 전송한다. YAML에는 비밀값을 넣지 않는다. 원본 영상, 모델 가중치와 로컬 레지스트리는 전송하지 않는다. 이 환경에서 실서버 검증은 하지 않았다.
 - `./robotctl lineage ID REGISTRY_URL`은 Robot Lineage SDK로 로컬 실행 영수증을 준비한다. 실제 게시에는 --publish와 해당 저장소 인증이 필요하다. 저장한 영수증과 참조 목록은 매번 완료 기록에서 다시 계산한 내용과 대조한다. 설정, 모델 제공자와 리비전, 소스나 결과의 변경 또는 대상 불일치를 발견하면 게시 요청 전에 중단한다. 작업별 잠금으로 동시 생성을 막고 같은 실행 ID를 유지한다. 0.4.1 이하 작업의 기존 영수증은 덮어쓰지 않는다. 이 도구가 로컬 파일에 임의의 정식 데이터 릴리스 ID를 부여하지 않는다.
-- `./robotctl inspect PATH OUT.json`은 로컬 Python 정의와 import, Markdown 또는 텍스트 PDF의 섹션과 키워드, 관련 링크 위치를 추출한다. 논문 내용 검증, OCR, 코드 실행은 수행하지 않는다. `--html OUT.html`을 함께 지정하면 로컬에서 열어 이름과 경로로 찾을 수 있다. JSON과 HTML은 기존 파일이나 심볼릭 링크를 덮어쓰지 않는다. 두 파일을 함께 요청하면 별도 위치에서 각각 쓰기를 마친 뒤 저장한다. 두 번째 저장이 실패하면 이번에 만든 첫 번째 파일을 회수한다. 프로세스 강제 종료나 전원 차단 시에는 일부가 남을 수 있다. `./robotctl lookup OUT.json "training config" --kind class`는 두 단어를 모두 포함하는 클래스를 검색한다. kind는 file, class, method, function, import, section, term, link, error 중 하나를 선택한다. 크기가 50 MiB를 넘는 파일과 파싱에 실패한 자료는 error 목록에서 확인한다. 프로젝트 전체를 스캔할 때 숨김 폴더와 빌드 결과, 심볼릭 링크는 건너뛴다.
 - `./robotctl mcp`는 stdio 서버다. 목록 조회, 단일 에피소드 검사, 저장된 경고 및 실패 조회(list_issues), 유사 장면 조회(find_similar), 작업 상태, 명시적으로 요청한 추론 제출을 제공한다. MCP 클라이언트가 셸 환경을 전달하지 않는 경우 실행 파일의 절대 경로와 ROBOTOPS_HOME, ROBOTOPS_REPORTS 등 사용자 설정을 클라이언트 설정에 명시한다. Mac의 로컬 실행 파일은 기본 상태와 보고서 위치를 자동으로 지정한다. 해당 프로젝트의 .agents/skills/robotops-local에서 사용 지침을 볼 수 있다.
+
+## 로컬 자료 색인과 원본 확인
+
+```sh
+./robotctl inspect ./robotops ./sources.json --html ./sources.html
+./robotctl lookup ./sources.json "geometry" --kind function --limit 20
+./robotctl verify --index ./sources.json --root ./robotops
+```
+
+`inspect`는 Python 정의와 import, Markdown 또는 텍스트 PDF의 섹션·키워드와 관련 링크 위치를 추출한다. 논문 내용 검증, OCR, 코드 실행은 수행하지 않는다. 숨김 파일·숨김 폴더와 node_modules, build, dist, `__pycache__`, 심볼릭 링크는 디렉터리 검색에서 제외한다. 크기가 50 MiB를 넘는 파일과 파싱 실패는 `--kind error`에서 확인한다.
+
+`--html`은 이름과 경로를 검색하는 오프라인 페이지를 만든다. JSON과 HTML은 기존 파일이나 심볼릭 링크를 덮어쓰지 않는다. 두 파일을 함께 요청하면 각각 임시 파일에 쓰기를 마친 뒤 저장한다. 두 번째 저장이 실패하면 이번에 만든 첫 번째 파일을 회수한다. 프로세스 강제 종료나 전원 차단 시에는 일부가 남을 수 있다.
+
+`lookup`은 이름과 경로에 검색어가 모두 포함된 항목을 찾는다. `--kind`에는 file, class, method, function, import, section, term, link, error 중 하나를 넣는다. `--offset`은 건너뛸 개수이며 `--limit`은 한 번에 1~200개다.
+
+`verify --index`의 `--root`에는 처음 색인한 디렉터리나 단일 파일의 현재 위치를 지정한다. 경로가 바뀌어도 같은 상대 경로와 SHA-256이면 `matched`로 센다. 파일 추가·누락·변경, 해시가 없거나 읽을 수 없는 파일 등은 `differences`에 표시하고 종료 코드 2를 반환한다. 색인 당시 파싱 오류는 `parse_errors`에 따로 표시한다. 이 검사는 파일 내용의 일치 여부만 확인한다. 색인의 설명이나 HTML이 정확하다는 보증은 아니다.
 
 ## 확장 지점
 

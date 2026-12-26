@@ -124,6 +124,16 @@ def dispatch():
             target = p.add_mutually_exclusive_group(required=True)
             target.add_argument("id", nargs="?")
             target.add_argument(
+                "--index",
+                metavar="JSON",
+                help="Check the source files of a saved inspect index",
+            )
+            p.add_argument(
+                "--root",
+                metavar="PATH",
+                help="Current source directory or file for --index",
+            )
+            target.add_argument(
                 "--audit",
                 metavar="DIR",
                 help="Check a complete saved audit without opening the sources",
@@ -288,6 +298,17 @@ def dispatch():
         print(jobs.export_preview(a.id, a.step, a.out))
     elif c == "results":
         show([str(p) for p in jobs.job(a.id).glob("step-*/*")])
+    elif c == "verify" and a.index is not None:
+        from .research import verify_sources
+
+        if not a.root or a.inputs or a.sources:
+            parser.error("use verify --index JSON --root PATH")
+        result = verify_sources(read(a.index), a.root)
+        show(result)
+        if result["differences"]:
+            sys.exit(2)
+    elif c == "verify" and a.root is not None:
+        parser.error("--root requires --index")
     elif c == "verify" and a.audit is not None:
         from .records import load_complete
 

@@ -1,6 +1,8 @@
 """Offline evidence index for a local source tree, Markdown or user-supplied PDF."""
 
 import ast
+import hashlib
+import io
 import json
 import os
 import re
@@ -8,7 +10,9 @@ import tempfile
 from contextlib import ExitStack
 from pathlib import Path
 
-from .util import sha
+from .util import file_stamp, sha
+
+MAX_BYTES = 50 * 2**20
 
 KINDS = (
     "file",
@@ -62,7 +66,13 @@ def sources(path):
             raise ValueError("Expected Python, Markdown or PDF")
         yield path
         return
-    for root, dirs, names in os.walk(path):
+    if not path.is_dir():
+        raise ValueError(f"Expected a source directory or file: {path}")
+
+    def failed(exc):
+        raise exc
+
+    for root, dirs, names in os.walk(path, onerror=failed):
         dirs[:] = sorted(
             k
             for k in dirs
@@ -90,12 +100,16 @@ def inspect(path):
         label = p.name if path.is_file() else str(p.relative_to(path))
         item = dict(file=label)
         try:
-            if p.stat().st_size > 50 * 2**20:
+            before = file_stamp(p)
+            if p.stat().st_size > MAX_BYTES:
                 result.append(dict(file=label, skipped="over 50 MiB"))
                 continue
-            item["sha256"] = sha(p)
+            raw = p.read_bytes()
+            if len(raw) > MAX_BYTES or file_stamp(p) != before:
+                raise ValueError("Source changed during inspection")
+            item["sha256"] = hashlib.sha256(raw).hexdigest()
             if p.suffix.lower() == ".py":
-                tree = ast.parse(p.read_bytes())
+                tree = ast.parse(raw)
                 item["definitions"] = definitions(tree)
                 item["imports"] = sorted(
                     {
@@ -114,9 +128,12 @@ def inspect(path):
                 if p.suffix.lower() == ".pdf":
                     from pypdf import PdfReader
 
-                    pages = [page.extract_text() or "" for page in PdfReader(p).pages]
+                    pages = [
+                        page.extract_text() or ""
+                        for page in PdfReader(io.BytesIO(raw)).pages
+                    ]
                 else:
-                    pages = [p.read_text(encoding="utf-8-sig")]
+                    pages = [raw.decode("utf-8-sig")]
                 item["sections"] = [
                     dict(page=i + 1, line=j + 1, text=line[:150])
                     for i, txt in enumerate(pages)
@@ -153,6 +170,50 @@ def inspect(path):
             item["error"] = str(ex)
         result.append(item)
     return dict(source=path.name, files=result)
+
+
+def verify_sources(index, path):
+    """Compare local files by content. Never open paths taken from the index."""
+    if not isinstance(index, dict) or not isinstance(index.get("files"), list):
+        raise ValueError("Expected a source index with a files list")
+    saved = {}
+    for i, item in enumerate(index["files"]):
+        _validate_file(item, i)
+        name = item["file"]
+        if name in saved:
+            raise ValueError(f"Duplicate file in source index: {name}")
+        saved[name] = item
+    path = Path(path).expanduser().resolve(strict=True)
+    single = path.is_file()
+    current = {p.name if single else str(p.relative_to(path)): p for p in sources(path)}
+    matched = 0
+    differences = []
+    for name in sorted(current.keys() | saved.keys()):
+        if name not in saved:
+            reason = "added"
+        elif name not in current:
+            reason = "missing"
+        elif not saved[name].get("sha256"):
+            reason = "no_digest"
+        else:
+            p = current[name]
+            try:
+                before = file_stamp(p)
+                if p.stat().st_size > MAX_BYTES:
+                    reason = "over_limit"
+                elif sha(p) != saved[name]["sha256"] or before != file_stamp(p):
+                    reason = "changed"
+                else:
+                    matched += 1
+                    continue
+            except OSError:
+                reason = "unreadable"
+        differences.append(dict(file=name, reason=reason))
+    return dict(
+        matched=matched,
+        differences=differences,
+        parse_errors=sorted(name for name, item in saved.items() if "error" in item),
+    )
 
 
 def export(path, dest, html=None):
