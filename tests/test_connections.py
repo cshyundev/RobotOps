@@ -1,4 +1,5 @@
 import asyncio
+import os
 import sys
 from pathlib import Path
 
@@ -9,20 +10,83 @@ from robotops.lineage import bridge
 from robotops.research import inspect
 
 
-def test_mcp():
+def test_mcp(tmp_path, monkeypatch):
+    import numpy as np
+
+    from robotops.util import write
+
+    monkeypatch.setenv("ROBOTOPS_REPORTS", str(tmp_path))
+    monkeypatch.setenv("ROBOTOPS_HOME", str(tmp_path))
+    monkeypatch.setenv("ROBOTOPS_WORKSPACE", str(tmp_path / "empty"))
+    monkeypatch.setenv("ROBOTOPS_BENCH", str(tmp_path / "empty"))
+    for key in ("one", "two"):
+        np.savez(tmp_path / f"{key}.npz", t=np.arange(3))
+    write(
+        tmp_path / "sources.json",
+        {k: str(tmp_path / f"{k}.npz") for k in ("one", "two")},
+    )
+    write(
+        tmp_path / "Validation/summary.json",
+        dict(completed=1, total=1, rows=3, deep=False, checks={"WARN": 1}),
+    )
+    write(
+        tmp_path / "Validation/episodes/test.json",
+        dict(
+            id="one",
+            checks=[
+                dict(status="WARN", key="example", count=1, note="example", frames=[2])
+            ],
+        ),
+    )
+    write(
+        tmp_path / "Search/frames.json",
+        dict(rows=[dict(id=k, frame=1) for k in ("one", "two")]),
+    )
+    np.save(tmp_path / "Search/embeddings.npy", np.eye(2))
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
 
     async def query():
         async with stdio_client(
             StdioServerParameters(
-                command=sys.executable, args=["-m", "robotops.cli", "mcp"]
+                command=sys.executable,
+                args=["-m", "robotops.cli", "mcp"],
+                env={k: v for k, v in os.environ.items() if k.startswith("ROBOTOPS_")},
             )
         ) as (r, w):
             async with ClientSession(r, w) as sess:
                 await sess.initialize()
-                assert len((await sess.list_tools()).tools) == 4
-                x = await sess.call_tool("list_episodes", {"query": "cup-252"})
+                assert {t.name for t in (await sess.list_tools()).tools} == {
+                    "list_episodes",
+                    "check_episode",
+                    "jobs_status",
+                    "enqueue_inference",
+                    "find_similar",
+                    "list_issues",
+                }
+                similar = await sess.call_tool(
+                    "find_similar", dict(episode_id="one", frame=1)
+                )
+                assert not similar.isError and "two" in similar.content[0].text
+                issue = await sess.call_tool("list_issues", {"episode_id": "one"})
+                assert not issue.isError and "WARN" in issue.content[0].text
+                assert (
+                    await sess.call_tool(
+                        "find_similar", dict(episode_id="one", frame=-1)
+                    )
+                ).isError
+                assert not (await sess.call_tool("jobs_status", {})).isError
+                assert not (
+                    await sess.call_tool("check_episode", {"episode_id": "two"})
+                ).isError
+                assert (
+                    await sess.call_tool(
+                        "enqueue_inference",
+                        {"episode_id": "missing", "model": "embedding", "frames": [0]},
+                    )
+                ).isError
+                assert not (tmp_path / "jobs").exists()
+                x = await sess.call_tool("list_episodes", {"query": "one"})
                 assert not x.isError
 
     asyncio.run(query())

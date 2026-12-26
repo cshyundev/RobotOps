@@ -15,6 +15,8 @@ def dispatch():
     sub = parser.add_subparsers(dest="cmd", required=True)
     for name, args in {
         "catalog": [],
+        "similar": ["id"],
+        "issues": [],
         "sources": [],
         "remove": ["name"],
         "relocate": ["name", "path"],
@@ -48,8 +50,15 @@ def dispatch():
         p = sub.add_parser(name)
         for key in args:
             p.add_argument(key)
-        if name in ("check", "audit"):
+        if name in ("check", "audit", "issues"):
             p.add_argument("--deep", action="store_true")
+        if name == "similar":
+            p.add_argument("--frame", type=int, required=True)
+            p.add_argument("--limit", type=int, default=8)
+        if name == "issues":
+            p.add_argument("--id")
+            p.add_argument("--limit", type=int, default=40)
+            p.add_argument("--offset", type=int, default=0)
         if name == "audit":
             p.add_argument("--ids", nargs="+")
             p.add_argument("--resume", action="store_true")
@@ -87,6 +96,14 @@ def dispatch():
         from .registry import change
 
         show(change(a.name, getattr(a, "path", None), replace=c == "relocate"))
+    elif c == "similar":
+        from .review import neighbors
+
+        show(neighbors(catalog(), a.id, a.frame, a.limit))
+    elif c == "issues":
+        from .review import issues
+
+        show(issues(catalog(), a.deep, a.id, a.limit, a.offset))
     elif c == "sources":
         details = []
         catalog(diagnostics=details)

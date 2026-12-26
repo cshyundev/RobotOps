@@ -102,7 +102,24 @@ def overview(rows):
     return result
 
 
-def neighbors(rows, id, frame):
+def issues(rows, deep=False, episode=None, limit=40, offset=0):
+    if not 1 <= limit <= 100 or offset < 0:
+        raise ValueError("Use a limit of 1..100 and non-negative offset")
+    folder = reports_dir() / ("Deep" if deep else "Validation")
+    report = _report(folder, rows)
+    if report is None:
+        raise ValueError(f"No saved report in {folder.name}. Run robotctl audit first.")
+    items = report.pop("issues")
+    if episode is not None:
+        items = [r for r in items if r["id"] == episode]
+        if episode not in rows and not items:
+            raise ValueError("Unknown episode ID")
+    return dict(report=report, count=len(items), items=items[offset : offset + limit])
+
+
+def neighbors(rows, id, frame, limit=8):
+    if not 1 <= limit <= 50 or frame < 0:
+        raise ValueError("Use a limit of 1..50 and non-negative frame number")
     if id not in rows:
         raise ValueError("알 수 없는 에피소드")
     folder = reports_dir() / "Search"
@@ -147,6 +164,6 @@ def neighbors(rows, id, frame):
             continue
         results.append(dict(**r, similarity=round(float(scores[pos]), 5)))
         used.add(key)
-        if len(results) == 8:
+        if len(results) == limit:
             break
     return {"reference": index[j], "results": results}

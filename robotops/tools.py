@@ -6,6 +6,7 @@ from .checks import validate
 from .data import catalog, load
 from .hub import MODELS
 from .jobs import list_jobs, submit
+from .review import issues, neighbors
 
 m = FastMCP("robotops")
 
@@ -25,6 +26,18 @@ def list_episodes(query: str = "", offset: int = 0):
 def check_episode(episode_id: str):
     """Quick validation. Includes up to 20 example rows per check."""
     return [{**r, "frames": r["frames"][:20]} for r in validate(load(episode_id))]
+
+
+@m.tool()
+def find_similar(episode_id: str, frame: int, limit: int = 8):
+    """Find distinct episodes near the closest indexed frame. No inference is run."""
+    return neighbors(catalog(), episode_id, frame, limit)
+
+
+@m.tool()
+def list_issues(deep: bool = False, episode_id: str | None = None, offset: int = 0):
+    """Read a saved report, 40 findings per page. Contains up to 12 example frame numbers per finding."""
+    return issues(catalog(), deep, episode_id, offset=offset)
 
 
 @m.tool()

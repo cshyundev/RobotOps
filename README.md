@@ -38,6 +38,9 @@ export ROBOTOPS_REPORTS="$PWD/my-reports"
 ```bash
 ./robotctl catalog --family G1
 ./robotctl check cup-252 --deep
+./robotctl issues --id cup-252
+./robotctl issues --deep --limit 10 --offset 0
+./robotctl similar cup-252 --frame 92 --limit 5
 ./robotctl audit ./audit-run --ids cup-252 mobile-0 g1-0
 ./robotctl export cup-252 ./cup-signals
 ./robotctl add copied ./cup-signals/signals.npz
@@ -98,6 +101,8 @@ PASS는 실행한 규칙의 통과다. WARN은 사람이 확인할 후보, FAIL�
 
 `audit OUT --deep --resume`은 에피소드마다 JSON을 저장하고 HTML과 summary.json을 갱신한다. 재개 시 경로, 파일 크기, 수정 시각, 옵션과 관련 소스 코드 지문을 활용한다. 동일 크기와 수정 시각을 유지한 변경을 탐지하려면 새 출력 폴더에서 전체 검사를 시작한다. 같은 폴더에 대한 두 번째 검사와 다른 검사 범위로 재개하는 요청은 거부한다. 첫 실행에서 --ids를 생략하면 전체 목록을 선택한다. 0.2의 --resume에서는 --ids를 생략하면 selection.json에 저장한 대상만 이어서 검사한다. 이전에 등록한 시연이 사라지면 해당 ID를 알린다. 결과 JSON의 내용이 바뀌었거나 확인용 해시가 없는 시연은 다시 검사한다. 빈 목록은 오류다. 작업 성공, 충돌, 동적 균형, 센서 교정의 절대 정확도, 학습 효과는 검증 대상에서 제외했다.
 
+`issues`는 저장된 검사에서 경고와 실패 사례를 가져온다. --deep으로 전체 검사, --id로 단일 시연을 선택한다. --limit은 1~100, --offset은 0부터 시작한다. 결과마다 첫 12개 행을 표시한다. `similar`는 요청한 행과 가장 가까운 대표 프레임을 reference에, 서로 다른 시연의 일치 후보를 results에 반환한다. --limit으로 1~50개를 선택한다. 두 명령 모두 새 추론을 실행하지 않는다.
+
 ## 추론과 검색
 
 ```python
@@ -134,7 +139,7 @@ hub.unload()
 - `./robotctl remote SSH_ALIAS examples/night.yaml`은 명시적으로 지정한 호스트로 패키지 코드, 잠금 파일, YAML을 보낸다. 새 폴더에서 uv로 환경을 만들고 실행 후 결과를 rsync로 가져온다. 등록된 호스트 키, 비대화형 SSH, rsync, uv, 원격 데이터와 모델이 필요하다. 원본 데이터나 토큰을 복사하지 않는다. 이 환경에서 실서버 검증은 하지 않았다.
 - `./robotctl lineage ID REGISTRY_URL`은 Robot Lineage SDK로 로컬 실행 영수증을 준비한다. 실제 게시에는 --publish와 해당 저장소 인증이 필요하다. 재시도 시 저장한 영수증을 사용한다. 소스, 설정, 모델 리비전과 결과 파일 해시를 기록한다. 이 도구가 로컬 파일에 임의의 정식 데이터 릴리스 ID를 부여하지 않는다.
 - `./robotctl inspect PATH OUT.json`은 로컬 Python 정의와 import, Markdown 또는 텍스트 PDF의 섹션과 키워드, 관련 링크 위치를 추출한다. 논문 내용 검증, OCR, 코드 실행은 수행하지 않는다.
-- `./robotctl mcp`는 stdio 서버다. 목록 조회, 단일 에피소드 검사, 작업 상태, 명시적으로 요청한 추론 제출을 제공한다. 해당 프로젝트의 .agents/skills/robotops-local에서 사용 지침을 볼 수 있다.
+- `./robotctl mcp`는 stdio 서버다. 목록 조회, 단일 에피소드 검사, 저장된 경고 및 실패 조회(list_issues), 유사 장면 조회(find_similar), 작업 상태, 명시적으로 요청한 추론 제출을 제공한다. MCP 클라이언트가 셸 환경을 전달하지 않는 경우 실행 파일의 절대 경로와 ROBOTOPS_HOME, ROBOTOPS_REPORTS 등 사용자 설정을 클라이언트 설정에 명시한다. Mac의 로컬 실행 파일은 기본 상태와 보고서 위치를 자동으로 지정한다. 해당 프로젝트의 .agents/skills/robotops-local에서 사용 지침을 볼 수 있다.
 
 ## 확장 지점
 
