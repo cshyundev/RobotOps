@@ -37,6 +37,8 @@ export ROBOTOPS_REPORTS="$PWD/my-reports"
 
 ## CLI
 
+소스 ZIP을 푼 macOS·Linux 환경은 uv가 필요하다. `./robotctl demo` 또는 `./robotctl view`를 처음 실행하면 잠금 파일로 .venv에 기본 패키지를 설치한다. 처음 설치할 때 로컬 패키지 캐시가 없으면 네트워크가 필요하다. gpu, index, plan, submit, worker, resume, retry, mcp를 처음 실행하면 models 의존성을 추가한다. 모델 가중치는 자동으로 받지 않는다. `ROBOTOPS_MODELS=0`은 추가 설치를 생략하고 `ROBOTOPS_MODELS=1`은 models까지 설치한다. 이미 설치한 패키지를 지우지 않는다. `doctor --gpu`에서 torch를 찾을 수 없으면 `./robotctl gpu`로 환경부터 준비한다.
+
 아래 예시는 이 폴더 기준이다. Mac에서는 동봉한 실행 파일을 쓴다. 다른 컴퓨터에서는 Python 3.12와 uv로 설치하고 robotctl을 사용한다. 실행 파일이 이동하면 uv로 새 환경을 만든다. 데이터와 가중치는 소스 배포본에 들어 있지 않다.
 
 ```bash

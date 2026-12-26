@@ -1,16 +1,52 @@
-#!/bin/zsh
+#!/bin/sh
+# Source distribution launcher for macOS and Linux. Keep the caller's cwd.
 set -eu
-root="${0:A:h}"
+self=$0
+while [ -L "$self" ]; do
+  link=$(readlink "$self")
+  case "$link" in
+    /*) self=$link ;;
+    *) self=$(dirname "$self")/$link ;;
+  esac
+done
+root=$(CDPATH='' cd -P "$(dirname "$self")" && pwd)
 export PATH="$HOME/.local/bin:$PATH"
 envpath="$root/../../work/env"
-if [[ ! -x "$envpath/bin/python" || ! -f "$envpath/.robotops-local" ]]; then
+if [ ! -x "$envpath/bin/python" ] || [ ! -f "$envpath/.robotops-local" ]; then
   export ROBOTOPS_HOME="${ROBOTOPS_HOME:-$HOME/.local/share/robotops}"
   envpath="$root/.venv"
-  if [[ ! -x "$envpath/bin/robotctl" ]]; then
-    UV_PROJECT_ENVIRONMENT="$envpath" uv sync --project "$root" --frozen --extra models
+  stamp="$envpath/.robotops-install"
+  profile=base
+  case "${1:-}" in
+    index|submit|mcp|plan|worker|resume|retry|gpu) profile=models ;;
+  esac
+  case "${ROBOTOPS_MODELS:-auto}" in
+    1) profile=models ;;
+    0) profile=base ;;
+    auto) ;;
+    *) echo "ROBOTOPS_MODELS must be auto, 0 or 1" >&2; exit 2 ;;
+  esac
+  key="$root $(cksum <"$root/uv.lock") $(cksum <"$root/pyproject.toml")"
+  prev=$(cat "$stamp" 2>/dev/null || true)
+  if [ "$prev" = "models $key" ]; then profile=models; fi
+  if [ ! -x "$envpath/bin/robotctl" ] || [ ! -x "$envpath/bin/python" ] || [ "$prev" != "$profile $key" ]; then
+    if ! command -v uv >/dev/null 2>&1; then
+      echo "RobotOps requires uv to set up this source checkout. See README.md." >&2
+      exit 1
+    fi
+    sync_project() {
+      UV_PROJECT_ENVIRONMENT="$envpath" uv sync --project "$root" --frozen --inexact "$@"
+    }
+    if [ "$profile" = models ]; then
+      sync_project --extra models
+    else
+      sync_project
+    fi
+    printf '%s\n' "$profile $key" > "$stamp.$$"
+    mv "$stamp.$$" "$stamp"
   fi
 fi
-if [[ -f "$root/../RobotOps.html" ]]; then
+if [ -f "$root/../RobotOps.html" ]; then
   export ROBOTOPS_REPORTS="${ROBOTOPS_REPORTS:-$root/..}"
 fi
 export PYTHONPATH="$root${PYTHONPATH:+:$PYTHONPATH}"
