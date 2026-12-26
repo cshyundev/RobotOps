@@ -1,7 +1,6 @@
 """Static, offline visual evidence for inference jobs."""
 
 import base64
-import hashlib
 import io
 import os
 import tempfile
@@ -14,6 +13,7 @@ from PIL import Image, ImageDraw
 
 from .arrays import finite, samples
 from .data import load
+from .inputs import clock_digest, image_digest
 from .playback import Playback
 from .util import read, sha
 
@@ -40,12 +40,6 @@ def depth_image(z, low, high):
     return Image.fromarray(rgb.astype("uint8"))
 
 
-def image_digest(image):
-    digest = hashlib.sha256(repr((image.mode, image.size)).encode())
-    digest.update(image.tobytes())
-    return digest.hexdigest()
-
-
 def predictions(folder):
     meta = read(folder / "predictions.json")
     if not isinstance(meta, list) or not meta or not isinstance(meta[0], dict):
@@ -65,7 +59,14 @@ def predictions(folder):
     for row in meta:
         if not isinstance(row, dict) or any(
             row.get(k) != m.get(k)
-            for k in ("episode", "camera", "frames", "images_sha256")
+            for k in (
+                "episode",
+                "camera",
+                "frames",
+                "images_sha256",
+                "clock",
+                "times_sha256",
+            )
         ):
             raise ValueError("Mismatched inference inputs")
         task = row.get("task")
@@ -174,6 +175,10 @@ def _render(folder, out, images, cursor):
     idx = m["frames"]
     if any(i >= len(ep) for i in idx) or m["camera"] not in ep.cameras:
         raise ValueError("Original input not available")
+    if "times_sha256" in m and (
+        m.get("clock") != ep.clock or m["times_sha256"] != clock_digest(ep, idx)
+    ):
+        raise ValueError("Original input time axis changed")
     html = [
         """<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>RobotOps · Inference</title>
  <style>body{margin:44px auto;padding:0 20px;max-width:1160px;font:15px/1.6 -apple-system,sans-serif;color:#eef3f7;background:#0f151a}b{color:#7de8be;letter-spacing:1px}section{overflow:auto}table{border-collapse:collapse;width:100%;text-align:left}td,th{padding:10px;border-bottom:1px solid #343e49}img{width:100%;min-width:135px;max-width:230px;border-radius:10px}p{color:#b4c4d0}code{color:#90eed8}.maps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));gap:22px}.maps>div{min-width:0}.matrix{font:13px ui-monospace,monospace;text-align:center;border-spacing:3px;border-collapse:separate}.matrix td,.matrix th{border:none;padding:10px 6px;border-radius:4px}h2{margin-top:32px}small{color:#96b3bd;white-space:nowrap;display:block}td{font-variant-numeric:tabular-nums}th{color:#beccd2;white-space:nowrap}</style>

@@ -125,7 +125,8 @@ def run(models=False):
                     message += " " + (job / "run.log").read_text()[-550:]
                 require(info["status"] == "completed", message)
                 require(
-                    json.loads(cli("verify", id))["verified"], "Verification failed"
+                    json.loads(cli("verify", id, "--inputs"))["input_frames"] == 3,
+                    "Input verification failed",
                 )
                 dest = job / "step-01"
                 predictions = read(dest / "predictions.json")

@@ -92,6 +92,12 @@ def dispatch():
             p.add_argument("--limit", type=int, default=40)
         if name == "inspect":
             p.add_argument("--html")
+        if name == "verify":
+            p.add_argument(
+                "--inputs",
+                action="store_true",
+                help="Check current inference frames and timestamps against the submitted plan",
+            )
         if name == "preview":
             p.add_argument("--step", type=int, default=0)
         if name == "submit":
@@ -232,7 +238,7 @@ def dispatch():
     elif c == "results":
         show([str(p) for p in jobs.job(a.id).glob("step-*/*")])
     elif c == "verify":
-        show(jobs.verify(a.id))
+        show(jobs.verify(a.id, inputs=a.inputs))
     elif c == "retry":
         print(jobs.retry(a.id))
     elif c == "resume":

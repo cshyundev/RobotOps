@@ -1,0 +1,109 @@
+"""Verify selected inputs before spending compute, including on a resumed run."""
+
+import os
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from robotops import jobs, registry
+from robotops.util import read, write
+
+
+@pytest.fixture
+def clip(tmp_path, monkeypatch):
+    monkeypatch.setattr(jobs, "ROOT", tmp_path / "jobs")
+    monkeypatch.setattr(registry, "STATE", tmp_path)
+    monkeypatch.setattr(jobs, "wake", lambda: None)
+    monkeypatch.setenv("ROBOTOPS_HOME", str(tmp_path))
+    monkeypatch.setenv("ROBOTOPS_WORKSPACE", str(tmp_path / "empty"))
+    monkeypatch.setenv("ROBOTOPS_BENCH", str(tmp_path / "empty"))
+    monkeypatch.setenv("PYTHONPATH", str(Path(__file__).resolve().parents[1]))
+    file = tmp_path / "data.npz"
+    write(tmp_path / "sources.json", {"clip": str(file)})
+    rgb = np.random.default_rng(40).integers(0, 256, (4, 32, 48, 3), dtype=np.uint8)
+    np.savez(file, rgb=rgb, timestamp=np.arange(4) / 30)
+    spec = {"steps": [dict(task="infer", models=["flow"], id="clip", frames=[0, 3])]}
+    return file, spec
+
+
+def change(file, what):
+    before = file.stat()
+    with np.load(file, allow_pickle=False) as z:
+        arrays = dict(z)
+    if what == "clock":
+        arrays["timestamp"][3] += 0.001
+    else:
+        arrays["rgb"][what, 0, 0, 0] ^= 1
+    np.savez(file, **arrays)
+    os.utime(file, ns=(before.st_atime_ns, before.st_mtime_ns))
+    assert file.stat().st_size == before.st_size
+    return file
+
+
+@pytest.mark.parametrize("what", [0, 3, "clock"])
+def test_submit_detects_changes_before_worker(clip, what):
+    file, spec = clip
+    job = jobs.submit(spec)
+    change(file, what)
+    jobs.worker()
+    state = jobs.status(job)
+    assert state["status"] == "failed" and state["step"] == 0
+    assert "input changed" in (jobs.job(job) / "run.log").read_text().lower()
+    assert not (jobs.job(job) / "step-00/flow.npy").exists()
+    jobs.resume(job)
+    jobs.worker()
+    assert jobs.status(job)["status"] == "failed"
+    fresh = jobs.retry(job)
+    jobs.worker()
+    assert jobs.verify(fresh, inputs=True)["input_frames"] == 2
+
+
+def test_verify_current_inputs_is_opt_in(clip):
+    file, spec = clip
+    job = jobs.submit(spec)
+    change(file, 1)
+    jobs.worker()
+    assert jobs.verify(job, inputs=True)["input_frames"] == 2
+    change(file, 3)
+    with pytest.raises(ValueError, match="frame 3"):
+        jobs.verify(job, inputs=True)
+    file.unlink()
+    assert jobs.verify(job)["verified"]
+
+
+def test_plan_file_has_own_digest(clip):
+    _, spec = clip
+    job = jobs.submit(spec)
+    folder = jobs.job(job)
+    plan = read(folder / "plan.json")
+    plan[0]["range"] = [0, 1]
+    write(folder / "plan.json", plan)
+    jobs.worker()
+    assert jobs.status(job)["status"] == "failed"
+    assert "plan" in jobs.status(job)["error"].lower()
+    assert not (folder / "step-00").exists()
+
+
+def test_unreadable_noninitial_input_cannot_enter_queue(clip):
+    file, spec = clip
+    rgb = np.zeros((4, 32, 48, 3), dtype=np.float32)
+    rgb[3, 0, 0, 0] = np.nan
+    np.savez(file, rgb=rgb)
+    with pytest.raises(ValueError, match="frame 3"):
+        jobs.submit(spec)
+    assert not jobs.list_jobs()
+
+
+def test_preview_detects_clock_change(clip, tmp_path, monkeypatch):
+    from robotops import data, preview
+
+    file, spec = clip
+    job = jobs.submit(spec)
+    jobs.worker()
+    change(file, "clock")
+    monkeypatch.setattr(
+        preview, "load", lambda key: data.load(data.Source(key, "Local", key, file))
+    )
+    with pytest.raises(ValueError, match="time"):
+        preview.render(jobs.job(job) / "step-00", tmp_path / "later.html")

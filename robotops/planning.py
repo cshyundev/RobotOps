@@ -184,6 +184,7 @@ def _storage(width, height, count, models):
 def plan(spec, *, verify_assets=False):
     from .data import catalog, load
     from .hub import snapshot
+    from .inputs import capture
 
     spec = copy.deepcopy(config(spec))
     sources = None
@@ -215,11 +216,17 @@ def plan(spec, *, verify_assets=False):
                 if max(idx) >= len(ep):
                     raise ValueError(f"steps[{i}]: frame outside 0..{len(ep) - 1}")
                 try:
-                    width, height = ep.frame(idx[0], cam).size
+                    if verify_assets:
+                        row["inputs"], (width, height) = capture(ep, cam, idx)
+                    else:
+                        width, height = ep.frame(idx[0], cam).size
                 except (OSError, IndexError, KeyError, ValueError) as ex:
-                    raise ValueError(
-                        f"steps[{i}]: cannot read {cam} frame {idx[0]}: {ex}"
-                    ) from ex
+                    message = (
+                        str(ex)
+                        if verify_assets
+                        else f"cannot read {cam} frame {idx[0]}: {ex}"
+                    )
+                    raise ValueError(f"steps[{i}]: {message}") from ex
                 row["storage"] = _storage(width, height, len(idx), step["models"])
                 if "box" in step:
                     x, y, w, h = step["box"]

@@ -41,6 +41,24 @@ def specification(folder, state):
     return read(path)
 
 
+def checked_plan(folder, state):
+    if "plan_sha256" not in state:
+        return None
+    path = folder / "plan.json"
+    if _file(path) != state["plan_sha256"]:
+        raise ValueError("Job plan changed after submission")
+    plan = read(path)
+    if (
+        not isinstance(plan, list)
+        or len(plan) != state["total"]
+        or not all(
+            isinstance(row, dict) and row.get("step") == i for i, row in enumerate(plan)
+        )
+    ):
+        raise ValueError("Inconsistent job plan")
+    return plan
+
+
 def _snapshot(folder, index):
     return {
         str(p.relative_to(folder)): _file(p)
@@ -58,6 +76,7 @@ def check(folder, state, *, runnable=False):
     spec = specification(folder, state)
     if state["id"] != folder.name or len(spec["steps"]) != state["total"]:
         raise ValueError("Job identity or step count changed")
+    plan = checked_plan(folder, state)
     code = sources(folder / "source")
     if state.get("source_sha256") != code:
         raise ValueError("Source snapshot missing or changed. Use retry for a new run")
@@ -80,6 +99,25 @@ def check(folder, state, *, runnable=False):
                 if stored.get(key) != actual.get(key)
             )
             raise ValueError(f"Result missing, added or changed: {changed}")
+        step = spec["steps"][i]
+        if plan is not None and step["task"] == "infer":
+            from .inputs import compare
+
+            meta = read(folder / f"step-{i:02}" / "predictions.json")
+            if (
+                not isinstance(meta, list)
+                or not all(isinstance(row, dict) for row in meta)
+                or [row.get("task") for row in meta] != step["models"]
+            ):
+                raise ValueError("Missing or unexpected inference results")
+            for row in meta:
+                if (row.get("episode"), row.get("camera"), row.get("frames")) != (
+                    step["id"],
+                    step["camera"],
+                    step.get("frames", [0]),
+                ):
+                    raise ValueError("Inference selection does not match job")
+                compare(plan[i].get("inputs"), row, step)
         results.update(actual)
     if state["status"] == "completed":
         if state["step"] != state["total"]:

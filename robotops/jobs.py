@@ -91,6 +91,7 @@ def submit(spec, launch=True, parent=None):
                 created=now(),
                 status="queued",
                 spec_sha256=sha(folder / "job.json"),
+                plan_sha256=sha(folder / "plan.json"),
                 source_sha256=evidence.sources(folder / "source"),
                 step_sha256=[],
                 step=0,
@@ -123,12 +124,19 @@ def wake():
         )
 
 
-def verify(id):
+def verify(id, *, inputs=False):
     with _transition(id) as state:
         if state["status"] != "completed":
             raise ValueError("Verification requires a completed job")
-        _, files = evidence.check(job(id), state)
-        return dict(id=id, verified=True, steps=state["step"], files=len(files))
+        spec, files = evidence.check(job(id), state)
+        summary = dict(id=id, verified=True, steps=state["step"], files=len(files))
+        if inputs:
+            from .inputs import verify_current
+
+            summary["input_frames"] = verify_current(
+                spec, evidence.checked_plan(job(id), state)
+            )
+        return summary
 
 
 def retry(id):
@@ -321,14 +329,18 @@ def worker():
 
 
 def step(id, j):
-    cfg = read(job(id) / "job.json")["steps"][j]
+    state = status(id)
+    cfg = evidence.specification(job(id), state)["steps"][j]
     path = job(id) / f"step-{j:02}"
     if cfg["task"] == "audit":
         from .report import audit
 
         result = audit(path, cfg.get("ids"), cfg.get("deep", False), True)
     elif cfg["task"] == "infer":
-        result = infer(cfg, path)
+        plan = evidence.checked_plan(job(id), state)
+        if plan is None or "inputs" not in plan[j]:
+            raise ValueError("Missing input plan. Use retry to create a new job.")
+        result = infer(cfg, path, expected=plan[j]["inputs"])
     elif cfg["task"] == "inspect":
         from .research import inspect
 
@@ -341,9 +353,10 @@ def step(id, j):
         raise ValueError(f"Audit found failures, see {path / 'index.html'}")
 
 
-def infer(cfg, path):
+def infer(cfg, path, *, expected=None):
     from .data import load
     from .frames import FrameStore
+    from .inputs import capture, compare
 
     cfg = dict(cfg)
     e = load(cfg["id"])
@@ -354,19 +367,21 @@ def infer(cfg, path):
     camera = cfg.get("camera") or next(iter(e.cameras))
     with FrameStore(path) as images:
         images.read(e, idx, camera)
+        observed, _ = capture(e, camera, idx, images=images)
+        if expected is not None:
+            compare(expected, observed, cfg)
         del e
-        return _run_inference(cfg, path, images, idx, camera)
+        return _run_inference(cfg, path, images, idx, camera, observed)
 
 
-def _run_inference(cfg, path, images, idx, camera):
+def _run_inference(cfg, path, images, idx, camera, observed):
     import numpy as np
 
     from .arrays import samples
     from .hub import Hub
     from .motion import write_results
-    from .preview import image_digest, render
+    from .preview import render
 
-    hashes = [image_digest(im) for im in images]
     hub = Hub(cfg.get("device", "auto"))
     r = []
     for task in cfg["models"]:
@@ -394,7 +409,7 @@ def _run_inference(cfg, path, images, idx, camera):
             rgb_spilled=images.spilled,
             frames=idx,
             sha256=sha(file),
-            images_sha256=hashes,
+            **observed,
         )
         if hub.last["device"] == "mps":
             import torch
