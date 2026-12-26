@@ -144,84 +144,106 @@ def _digest(row):
     return hashlib.sha256(canonical.encode()).hexdigest()
 
 
+def read_selection(path):
+    stored = read(path)
+    if (
+        not isinstance(stored, dict)
+        or type(stored.get("deep")) is not bool
+        or not isinstance(stored.get("ids"), list)
+        or not stored["ids"]
+        or not all(isinstance(k, str) and k for k in stored["ids"])
+        or len(set(stored["ids"])) != len(stored["ids"])
+        or ("result_sha256" in stored and stored["result_sha256"] != _digest(stored))
+    ):
+        raise ValueError("Invalid selection.json")
+    return stored
+
+
+def _episode_result(src, id, deep, dest, resume):
+    cached = {}
+    if resume and dest.exists():
+        try:
+            row = read(dest)
+            if (
+                isinstance(row, dict)
+                and row.get("id") == id
+                and row.get("family") == src.family
+                and isinstance(row.get("checks"), list)
+                and row["checks"]
+                and row.get("result_sha256") == _digest(row)
+            ):
+                cached = row
+        except ValueError:
+            pass
+    try:
+        e = load(src)
+        key = fingerprint(e, deep)
+        if cached.get("fingerprint") == key:
+            return cached
+        item = dict(
+            id=id,
+            family=src.family,
+            n=len(e),
+            clock=e.clock,
+            checks=validate(e, deep),
+            fingerprint=key,
+        )
+    except Exception as ex:
+        item = dict(
+            id=id,
+            family=src.family,
+            n=0,
+            checks=[
+                dict(key="reader", status="FAIL", note=str(ex), frames=[], count=0)
+            ],
+        )
+    # A storage error must not replace a good record with a reader failure.
+    item["result_sha256"] = _digest(item)
+    write(dest, item)
+    return item
+
+
 def _audit(path, ids, deep, resume):
     path = Path(path)
     path.mkdir(parents=True, exist_ok=True)
-    if (path / "summary.json").exists() and not resume:
+    has_summary = (path / "summary.json").exists()
+    if has_summary and not resume:
         raise FileExistsError("Use a new output directory or --resume")
-    rows = catalog()
     selection_path = path / "selection.json"
-    if resume and selection_path.exists() and ids is None:
-        stored = read(selection_path)
-        if (
-            not isinstance(stored, dict)
-            or not isinstance(stored.get("ids"), list)
-            or not all(isinstance(i, str) for i in stored["ids"])
-        ):
-            raise ValueError("Invalid selection.json")
+    existing = set((path / "episodes").glob("*.json"))
+    stored = read_selection(selection_path) if selection_path.exists() else None
+    if stored is None and (has_summary or existing):
+        raise ValueError(
+            "Missing selection.json. Preserve the report and use a new output directory."
+        )
+    if stored and resume and ids is None:
         ids = stored["ids"]
+    rows = catalog()
     ids = list(rows) if ids is None else list(ids)
     if not ids or len(set(ids)) != len(ids):
         raise ValueError("Select at least one unique episode")
     missing = [k for k in ids if k not in rows]
     if missing:
         raise ValueError(f"Unavailable episodes: {missing[:5]}")
-    selection = {"ids": ids, "deep": deep}
-    if selection_path.exists() and read(selection_path) != selection:
+    if stored and (stored["ids"] != ids or stored["deep"] is not deep):
         raise ValueError(
             "Different selection or check mode. Use a separate output directory."
         )
-    if (
-        resume
-        and not selection_path.exists()
-        and (path / "summary.json").exists()
-        and read(path / "summary.json")["deep"] != deep
-    ):
-        raise ValueError("Cannot mix quick and deep results")
-    write(selection_path, selection)
+    paths = {
+        id: path / "episodes" / (hashlib.sha256(id.encode()).hexdigest()[:20] + ".json")
+        for id in ids
+    }
+    if not existing.issubset(paths.values()):
+        raise ValueError(
+            "Unexpected audit records for this selection. Use a new output directory."
+        )
+    if stored is None or "result_sha256" not in stored:
+        selection = {"ids": ids, "deep": deep}
+        selection["result_sha256"] = _digest(selection)
+        write(selection_path, selection)
     items = []
     for i, id in enumerate(ids):
-        s = rows[id]
-        dest = (
-            path / "episodes" / (hashlib.sha256(id.encode()).hexdigest()[:20] + ".json")
-        )
-        try:
-            e = load(s)
-            key = fingerprint(e, deep)
-            try:
-                item = read(dest) if dest.exists() and resume else {}
-            except (ValueError, OSError):
-                item = {}
-            if (
-                not isinstance(item, dict)
-                or item.get("id") != id
-                or not isinstance(item.get("checks"), list)
-                or not item["checks"]
-                or item.get("result_sha256") != _digest(item)
-            ):
-                item = {}
-            if item.get("fingerprint") != key:
-                item = dict(
-                    id=id,
-                    family=s.family,
-                    n=len(e),
-                    clock=e.clock,
-                    checks=validate(e, deep),
-                    fingerprint=key,
-                )
-                item["result_sha256"] = _digest(item)
-                write(dest, item)
-            del e
-        except Exception as ex:
-            item = dict(
-                id=id,
-                family=s.family,
-                n=0,
-                checks=[
-                    dict(key="reader", status="FAIL", note=str(ex), frames=[], count=0)
-                ],
-            )
-            write(dest, item)
+        item = _episode_result(rows[id], id, deep, paths[id], resume)
         items.append(item)
         print(
             f"{i + 1}/{len(ids)} {id} "

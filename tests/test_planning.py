@@ -204,3 +204,63 @@ def test_resume_rechecks_rewritten_file_with_restored_mtime(source, tmp_path):
     assert f.stat().st_size == st.st_size
     os.utime(f, ns=(st.st_atime_ns, st.st_mtime_ns))
     assert report.audit(path, resume=True)["checks"]["FAIL"] == 1
+
+
+@pytest.mark.parametrize(
+    "damage", ["no_selection", "extra_record", "switched_id", "mode_number"]
+)
+def test_audit_preserves_previous_scope_on_damage(source, tmp_path, damage):
+    folder = tmp_path / "saved"
+    report.audit(folder)
+    source["new"] = data.Source("new", "Local", "new", source["demo"].path)
+    selection = folder / "selection.json"
+    record = next((folder / "episodes").glob("*.json"))
+    if damage == "no_selection":
+        selection.unlink()
+    elif damage == "extra_record":
+        record.with_name("extra.json").write_bytes(record.read_bytes())
+    elif damage == "switched_id":
+        selection.write_text('{"ids":["new"],"deep":false}')
+    else:
+        selection.write_text('{"ids":["demo"],"deep":0}')
+
+    def snapshot():
+        return {p: p.read_bytes() for p in folder.rglob("*") if p.is_file()}
+
+    before = snapshot()
+    with pytest.raises(ValueError):
+        report.audit(folder, resume=True)
+    assert before == snapshot()
+
+
+def test_reader_failure_can_be_checked_and_retried(source, tmp_path):
+    folder = tmp_path / "saved"
+    p = source["demo"].path
+    p.unlink()
+    assert report.audit(folder)["checks"] == {"FAIL": 1}
+    record = next((folder / "episodes").glob("*.json"))
+    failed = read(record)
+    assert failed["checks"][0]["key"] == "reader"
+    assert failed["result_sha256"] == report._digest(failed)
+    np.savez(p, t=np.arange(3), x=np.ones(3))
+    recovered = report.audit(folder, resume=True)
+    assert not recovered["checks"].get("FAIL") and recovered["rows"] == 3
+
+
+def test_audit_write_failure_keeps_previous_record(source, tmp_path, monkeypatch):
+    folder = tmp_path / "saved"
+    report.audit(folder)
+    record = next((folder / "episodes").glob("*.json"))
+    original = record.read_bytes()
+    np.savez(source["demo"].path, t=np.arange(6), x=np.zeros(6))
+    write = report.write
+
+    def fail_first(path, value):
+        if path == record and value.get("n") == 6:
+            raise OSError("simulated storage failure")
+        write(path, value)
+
+    monkeypatch.setattr(report, "write", fail_first)
+    with pytest.raises(OSError, match="storage"):
+        report.audit(folder, resume=True)
+    assert record.read_bytes() == original
