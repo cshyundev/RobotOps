@@ -4,6 +4,8 @@ import hashlib
 import tempfile
 from pathlib import Path
 
+import numpy as np
+
 from .audit_inputs import combined, input_fingerprint, rules_fingerprint
 from .audit_view import render
 from .checks import validate
@@ -46,6 +48,46 @@ def audit(path, ids=None, deep=False, resume=False):
         return _audit(path, ids, deep, resume)
 
 
+def _row_axis(e, checks):
+    """Identify ordered numeric timestamps and optional explicit frame numbers."""
+    if not len(e) or any(
+        c["key"] in {"clock", "timestamp.finite", "frame_index"}
+        and c["status"] == "FAIL"
+        for c in checks
+    ):
+        return None
+    digest = hashlib.sha256(b"robotops.axis.v1")
+    for key, values in (("time", e.t), ("frame_index", e.arrays.get("frame_index"))):
+        if values is None:
+            continue
+        x = np.asarray(values)
+        if (
+            x.shape not in ((len(e),), (len(e), 1))
+            or x.dtype.kind not in "iuf"
+            or not np.isfinite(x).all()
+        ):
+            return None
+        x = x.reshape(-1)
+        if not (x[1:] > x[:-1]).all():
+            return None
+        # Equal small numbers share a representation across file formats.
+        # Sub-nanosecond and high counter bits must survive a round trip.
+        if (
+            x.dtype.kind in "iu"
+            and x.dtype.itemsize == 8
+            and (int(x.max()) >= 2**53 or int(x.min()) <= -(2**53))
+        ):
+            data = x.astype("<u8" if int(x.min()) >= 0 else "<i8", copy=False)
+        else:
+            data = x.astype("<f8", copy=True)
+            if x.dtype.itemsize > 8 and not np.array_equal(x, data):
+                return None
+            data[data == 0] = 0.0
+        digest.update(f"{key}/{data.dtype.str}/{len(data)}/".encode())
+        digest.update(np.ascontiguousarray(data))
+    return digest.hexdigest()
+
+
 def _episode_result(src, id, deep, dest, resume, rules):
     cached = {}
     if resume and dest.exists():
@@ -77,6 +119,7 @@ def _episode_result(src, id, deep, dest, resume, rules):
             input_fingerprint=inputs,
             rules_fingerprint=rules,
         )
+        item["axis_sha256"] = _row_axis(e, item["checks"])
         if input_fingerprint(src) != inputs:
             raise ValueError("Source changed during audit. Retry with --resume")
         validate_record(item, selected=False)

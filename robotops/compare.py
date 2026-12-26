@@ -25,6 +25,11 @@ REASONS = {
     **NAMES,
     "current_failures": "이후 검사에 실패가 남아 있음",
     "different_modes": "검사 모드가 다름",
+    "different_axes": "시각 또는 프레임 번호 변경",
+    "invalid_axes": "유효하지 않은 행 정보",
+    "missing_axis_fingerprints": "행 지문 누락",
+    "different_rules": "검사 규칙 변경",
+    "missing_rule_fingerprints": "검사 규칙 지문 누락",
     "missing_digests": "결과 해시 누락",
     "different_episodes": "시연 목록 변경",
     "changed_metadata": "시연 분류·행 수·시간축 변경",
@@ -68,9 +73,48 @@ def _frame_delta(old, new, x, y):
     )
 
 
-def compare(before, after):
-    left, old, a = load_complete(before)
-    right, new, b = load_complete(after)
+def _match(old, new, key):
+    if key == "axis_sha256" and any(
+        not k["clock"] or k.get("axis_sha256", True) is None for k in (old, new)
+    ):
+        return "invalid"
+    if not old.get(key) or not new.get(key):
+        return "missing"
+    return "same" if old[key] == new[key] else "different"
+
+
+def _alignment(left, right, strict):
+    counts = dict(
+        axis=dict(same=0, different=0, missing=0, invalid=0),
+        rules=dict(same=0, different=0, missing=0),
+    )
+    details = []
+    blocked = set()
+    for name in sorted(left.keys() & right.keys()):
+        old, new = left[name], right[name]
+        axis = _match(old, new, "axis_sha256")
+        rules = _match(old, new, "rules_fingerprint")
+        counts["axis"][axis] += 1
+        counts["rules"][rules] += 1
+        if axis != "same" or rules != "same":
+            details.append(dict(id=name, axis=axis, rules=rules))
+        if axis in ("different", "invalid") or (strict and axis == "missing"):
+            blocked.add(name)
+    return counts, details, blocked
+
+
+def _metadata(records):
+    return {
+        name: {k: row[k] for k in ("family", "n", "clock")}
+        for name, row in records.items()
+    }
+
+
+def compare(before, after, *, strict=False):
+    left, previous, a = load_complete(before, with_fingerprints=True)
+    right, current, b = load_complete(after, with_fingerprints=True)
+    alignment, details, blocked = _alignment(previous, current, strict)
+    old, new = _metadata(previous), _metadata(current)
     groups = Counter()
     transitions = Counter()
     changed = []
@@ -92,7 +136,8 @@ def compare(before, after):
         if kind != "unchanged":
             delta = None
             if (x and x["frames"]) or (y and y["frames"]):
-                delta = _frame_delta(old.get(k[0]), new.get(k[0]), x, y)
+                if k[0] not in blocked:
+                    delta = _frame_delta(old.get(k[0]), new.get(k[0]), x, y)
                 if delta is None:
                     frame_totals["uncompared_checks"] += 1
                 else:
@@ -114,6 +159,17 @@ def compare(before, after):
         reasons.append("different_episodes")
     if meta:
         reasons.append("changed_metadata")
+    if alignment["axis"]["different"]:
+        reasons.append("different_axes")
+    if alignment["axis"]["invalid"]:
+        reasons.append("invalid_axes")
+    if strict:
+        if alignment["axis"]["missing"]:
+            reasons.append("missing_axis_fingerprints")
+        if alignment["rules"]["missing"]:
+            reasons.append("missing_rule_fingerprints")
+        if alignment["rules"]["different"]:
+            reasons.append("different_rules")
     for kind in (
         "regression",
         "new_issue",
@@ -127,6 +183,9 @@ def compare(before, after):
         reasons.append("new_affected_frames")
     return dict(
         frame_totals=frame_totals,
+        strict=strict,
+        alignment=alignment,
+        alignment_details=details,
         before=left,
         after=right,
         compared=groups.total(),

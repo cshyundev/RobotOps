@@ -3,6 +3,7 @@
 import fcntl
 import hashlib
 import json
+import re
 from collections import Counter, defaultdict
 from pathlib import Path
 
@@ -72,12 +73,18 @@ def validate_record(item, *, selected, strict=True):
     name = item["id"]
     if "result_sha256" in item and item["result_sha256"] != _digest(item):
         raise ValueError(f"Changed audit record: {name}")
+    axis = item.get("axis_sha256")
+    if axis is not None and (
+        not isinstance(axis, str) or not re.fullmatch(r"[0-9a-f]{64}", axis)
+    ):
+        raise ValueError(f"Invalid audit axis fingerprint: {name}")
     if "input_fingerprint" in item or "rules_fingerprint" in item:
         from .audit_inputs import combined
 
         inputs, rules = item.get("input_fingerprint"), item.get("rules_fingerprint")
         if not all(
-            isinstance(token, str) and len(token) == 64 for token in (inputs, rules)
+            isinstance(token, str) and re.fullmatch(r"[0-9a-f]{64}", token)
+            for token in (inputs, rules)
         ) or item.get("fingerprint") != combined(inputs, rules):
             raise ValueError(f"Invalid audit fingerprint: {name}")
     seen = set()
@@ -205,6 +212,8 @@ def load_complete(path, *, with_fingerprints=False):
         missing_hashes += int("result_sha256" not in item)
         items[name] = {k: item.get(k) for k in ("family", "n", "clock")}
         if with_fingerprints:
+            if "axis_sha256" in item:
+                items[name]["axis_sha256"] = item["axis_sha256"]
             for key in ("fingerprint", "input_fingerprint", "rules_fingerprint"):
                 items[name][key] = item.get(key)
         for c in item["checks"]:

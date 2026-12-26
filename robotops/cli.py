@@ -76,6 +76,11 @@ def dispatch():
         if name == "diff":
             p.add_argument("--html")
             p.add_argument("--gate", action="store_true")
+            p.add_argument(
+                "--strict",
+                action="store_true",
+                help="Gate and require matching recorded row and validation rule fingerprints",
+            )
             p.add_argument("--summary", action="store_true")
         if name == "similar":
             p.add_argument("--frame", type=int, required=True)
@@ -284,15 +289,17 @@ def dispatch():
     elif c == "diff":
         from .compare import compare, render_diff
 
-        result = compare(a.before, a.after)
+        result = compare(a.before, a.after, strict=a.strict)
         if a.html:
             render_diff(result, a.html)
         if a.summary:
             result = {
-                k: v for k, v in result.items() if k not in ("episodes", "changes")
+                k: v
+                for k, v in result.items()
+                if k not in ("episodes", "changes", "alignment_details")
             }
         show(result)
-        if a.gate and result["gate_reasons"]:
+        if (a.gate or a.strict) and result["gate_reasons"]:
             sys.exit(2)
     elif c == "audit":
         from .report import audit
