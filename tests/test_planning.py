@@ -264,3 +264,42 @@ def test_audit_write_failure_keeps_previous_record(source, tmp_path, monkeypatch
     with pytest.raises(OSError, match="storage"):
         report.audit(folder, resume=True)
     assert record.read_bytes() == original
+
+
+def test_selection_bound_to_summary_and_result_ranges(source, tmp_path, monkeypatch):
+    from robotops import review
+    from robotops.compare import compare
+    from robotops.util import write
+
+    monkeypatch.setenv("ROBOTOPS_REPORTS", str(tmp_path))
+    folder = tmp_path / "Validation"
+    report.audit(folder)
+    selection = folder / "selection.json"
+    saved = selection.read_bytes()
+    selection.unlink()
+    with pytest.raises(ValueError, match="selection"):
+        compare(folder, folder)
+    assert not review.issues({})["report"]["consistent"]
+    selection.write_bytes(saved)
+    record = next((folder / "episodes").glob("*.json"))
+    row = read(record)
+    row["checks"][0].update(status="WARN", count=1, frames=[9])
+    row["result_sha256"] = report._digest(row)
+    write(record, row)
+    report.audit(folder, resume=True)
+    assert read(record)["checks"][0]["frames"] == []
+    assert review.issues({})["report"]["consistent"]
+
+
+def test_resume_rejects_expanded_selection(source, tmp_path):
+    from robotops.util import write
+
+    folder = tmp_path / "saved"
+    report.audit(folder)
+    source["extra"] = data.Source("extra", "Local", "extra", source["demo"].path)
+    selection = dict(ids=["demo", "extra"], deep=False)
+    selection["result_sha256"] = report._digest(selection)
+    write(folder / "selection.json", selection)
+    with pytest.raises(ValueError, match="selection"):
+        report.audit(folder, resume=True)
+    assert read(folder / "summary.json")["total"] == 1

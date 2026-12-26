@@ -4,7 +4,7 @@ from collections import Counter
 from html import escape
 from pathlib import Path
 
-from .report import _digest
+from .records import AuditTotals, checked_selection, validate_record
 from .util import read
 
 SEVERITY = {"PASS": 0, "WARN": 1, "FAIL": 2}
@@ -37,71 +37,30 @@ def _load(path):
         or header.get("completed") != header["total"]
     ):
         raise ValueError(f"Expected a complete audit: {path}")
-    selection = path / "selection.json"
+    selection = checked_selection(path, header)
+    stats = AuditTotals()
     items = {}
     checks = {}
     missing_hashes = 0
     for file in sorted((path / "episodes").glob("*.json")):
         item = read(file)
-        if (
-            not isinstance(item, dict)
-            or not isinstance(item.get("id"), str)
-            or not item["id"]
-            or item["id"] in items
-            or not isinstance(item.get("family"), str)
-            or (item.get("clock") is not None and not isinstance(item["clock"], str))
-            or type(item.get("n")) is not int
-            or item["n"] < 0
-            or not isinstance(item.get("checks"), list)
-            or not item["checks"]
-        ):
-            raise ValueError(f"Invalid or duplicate episode: {file}")
-        if "result_sha256" in item:
-            if item["result_sha256"] != _digest(item):
-                raise ValueError(f"Changed audit record: {item['id']}")
-        else:
-            if selection.exists() and item.get("fingerprint"):
-                raise ValueError(f"Missing result digest: {item['id']}")
-            missing_hashes += 1
-        name = item["id"]
+        name = validate_record(item, selected=selection is not None)
+        if name in items:
+            raise ValueError(f"Duplicate episode: {file}")
+        stats.add(item)
+        missing_hashes += int("result_sha256" not in item)
         items[name] = {k: item.get(k) for k in ("family", "n", "clock")}
         for c in item["checks"]:
-            if (
-                not isinstance(c, dict)
-                or not isinstance(c.get("key"), str)
-                or not c["key"]
-                or (name, c["key"]) in checks
-                or c.get("status") not in ("PASS", "SKIP", "WARN", "FAIL")
-                or type(c.get("count")) is not int
-                or c["count"] < 0
-                or not isinstance(c.get("frames"), list)
-                or not all(type(i) is int and i >= 0 for i in c["frames"])
-                or not isinstance(c.get("note"), str)
-            ):
-                raise ValueError(f"Invalid or duplicate check: {name}")
             checks[name, c["key"]] = c
-    if selection.exists():
-        chosen = read(selection)
-        if (
-            not isinstance(chosen, dict)
-            or chosen.get("deep") is not header["deep"]
-            or not isinstance(chosen.get("ids"), list)
-            or not all(isinstance(k, str) for k in chosen["ids"])
-            or sorted(chosen["ids"]) != sorted(items)
-        ):
-            raise ValueError(f"Selection mismatch: {path}")
-    counts = Counter(c["status"] for c in checks.values())
-    if (
-        len(items) != header["total"]
-        or sum(v["n"] for v in items.values()) != header.get("rows")
-        or dict(counts) != header.get("checks")
-    ):
+    if selection is not None and selection != items.keys():
+        raise ValueError(f"Selection mismatch: {path}")
+    if not stats.matches(header):
         raise ValueError(f"Summary does not match episodes: {path}")
     info = dict(
         deep=header["deep"],
         episodes=len(items),
         rows=header["rows"],
-        checks=dict(counts),
+        checks=dict(stats.checks),
         without_digest=missing_hashes,
     )
     return info, items, checks

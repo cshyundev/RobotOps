@@ -1,12 +1,11 @@
 """Read-only projections of locally generated reports for the episode inspector."""
 
 import os
-from collections import Counter
 from pathlib import Path
 
 import numpy as np
 
-from .report import _digest
+from .records import AuditTotals, checked_selection, validate_record
 from .util import STATE, read
 
 
@@ -43,34 +42,26 @@ def _report(folder, available):
     result["updated"] = header.stat().st_mtime
     result["issues"] = []
     result["unreadable"] = 0
-    counts = Counter()
+    stats = AuditTotals()
     seen = set()
-    row_count = 0
+    selection_ok = True
+    try:
+        selection = checked_selection(folder, summary)
+    except (ValueError, OSError):
+        selection_ok = False
+        selection = None
     result["without_digest"] = 0
     for file in sorted((folder / "episodes").glob("*.json")):
         try:
             item = read(file)
-            key = item["id"]
-            if (
-                not isinstance(key, str)
-                or not key
-                or key in seen
-                or not isinstance(item["checks"], list)
-                or not item["checks"]
-            ):
-                raise ValueError("Invalid audit episode")
-            if "result_sha256" in item and item["result_sha256"] != _digest(item):
-                raise ValueError("Audit result digest mismatch")
+            modern = selection is not None or not selection_ok
+            key = validate_record(item, selected=modern, strict=modern)
+            if key in seen:
+                raise ValueError("Duplicate audit episode")
             pending = []
             for c in item["checks"]:
-                if c["status"] not in ("WARN", "FAIL", "PASS", "SKIP"):
-                    raise ValueError("Invalid check status")
                 if c["status"] not in ("WARN", "FAIL"):
                     continue
-                if not isinstance(c.get("frames", []), list) or any(
-                    type(i) is not int or i < 0 for i in c.get("frames", [])
-                ):
-                    raise ValueError("Invalid frame number")
                 pending.append(
                     dict(
                         id=key,
@@ -83,18 +74,17 @@ def _report(folder, available):
                         frames=c.get("frames", [])[:12],
                     )
                 )
-            row_count += item.get("n", 0)
+            stats.add(item)
             result["without_digest"] += int("result_sha256" not in item)
             result["issues"].extend(pending)
-            counts.update(c["status"] for c in item["checks"])
             seen.add(key)
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             result["unreadable"] += 1
     result["consistent"] = (
         not result["unreadable"]
-        and len(seen) == result["completed"]
-        and row_count == result["rows"]
-        and counts == Counter(result["checks"])
+        and selection_ok
+        and (selection is None or seen <= selection)
+        and stats.matches(summary)
     )
     result["issues"].sort(
         key=lambda x: (x["status"] != "FAIL", x["key"] == "annotation.bounds", x["id"])

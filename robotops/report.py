@@ -1,30 +1,21 @@
 """Idempotent scans with input fingerprints, atomic episode results and HTML."""
 
 import hashlib
-import json
 import os
-from collections import Counter, defaultdict
 from html import escape
 from pathlib import Path
 
 from .checks import validate
 from .data import catalog, load
+from .records import AuditTotals, _digest, read_selection, validate_record
 from .util import file_stamp, read, sha, write
 
 
-def summary(items, path, expected, deep):
-    totals = Counter()
-    groups = defaultdict(Counter)
+def summary(items, path, expected, deep, selection_sha256=None):
+    stats = AuditTotals()
     details = []
     for item in items:
-        counts = Counter(c["status"] for c in item["checks"])
-        totals.update(counts)
-        g = groups[item["family"]]
-        g["ep"] += 1
-        g["n"] += item["n"]
-        g.update(counts)
-        g["ep_fail"] += int(bool(counts["FAIL"]))
-        g["ep_warn"] += int(bool(counts["WARN"]))
+        counts = stats.add(item)
         issues = [c for c in item["checks"] if c["status"] in ("WARN", "FAIL")]
         lines = "".join(
             '<li><b class="%s">%s</b> %s · %s %s</li>'
@@ -44,17 +35,10 @@ def summary(items, path, expected, deep):
                 f'<details><summary>{escape(item["id"])}　{item["n"]:,} rows　 <b class="FAIL">{counts["FAIL"]} FAIL</b>　<b class="WARN">{counts["WARN"]} WARN</b>　{counts["SKIP"]} SKIP</summary><ul>{lines or "실행한 검사 중 경고 없음"}</ul></details>',
             )
         )
-    data = dict(
-        total=expected,
-        presentation_episodes=sum(
-            item.get("clock") == "presentation" for item in items
-        ),
-        completed=len(items),
-        deep=deep,
-        rows=sum(i["n"] for i in items),
-        checks=dict(totals),
-        families={f: dict(g) for f, g in groups.items()},
-    )
+    totals, groups = stats.checks, stats.families
+    data = dict(total=expected, deep=deep, **stats.fields())
+    if selection_sha256 is not None:
+        data["selection_sha256"] = selection_sha256
     write(path / "summary.json", data)
     table = "".join(
         "<tr><td>"
@@ -134,43 +118,14 @@ def audit(path, ids=None, deep=False, resume=False):
         return _audit(path, ids, deep, resume)
 
 
-def _digest(row):
-    canonical = json.dumps(
-        {k: v for k, v in row.items() if k != "result_sha256"},
-        sort_keys=True,
-        ensure_ascii=False,
-        default=str,
-    )
-    return hashlib.sha256(canonical.encode()).hexdigest()
-
-
-def read_selection(path):
-    stored = read(path)
-    if (
-        not isinstance(stored, dict)
-        or type(stored.get("deep")) is not bool
-        or not isinstance(stored.get("ids"), list)
-        or not stored["ids"]
-        or not all(isinstance(k, str) and k for k in stored["ids"])
-        or len(set(stored["ids"])) != len(stored["ids"])
-        or ("result_sha256" in stored and stored["result_sha256"] != _digest(stored))
-    ):
-        raise ValueError("Invalid selection.json")
-    return stored
-
-
 def _episode_result(src, id, deep, dest, resume):
     cached = {}
     if resume and dest.exists():
         try:
             row = read(dest)
             if (
-                isinstance(row, dict)
-                and row.get("id") == id
-                and row.get("family") == src.family
-                and isinstance(row.get("checks"), list)
-                and row["checks"]
-                and row.get("result_sha256") == _digest(row)
+                validate_record(row, selected=True) == id
+                and row["family"] == src.family
             ):
                 cached = row
         except ValueError:
@@ -216,6 +171,17 @@ def _audit(path, ids, deep, resume):
         raise ValueError(
             "Missing selection.json. Preserve the report and use a new output directory."
         )
+    if stored and resume and has_summary:
+        try:
+            header = read(path / "summary.json")
+        except ValueError:
+            header = {}  # Reconstruct a truncated summary from the saved records.
+        if (
+            isinstance(header, dict)
+            and "selection_sha256" in header
+            and header["selection_sha256"] != _digest(stored)
+        ):
+            raise ValueError("Saved selection differs from the audit summary")
     if stored and resume and ids is None:
         ids = stored["ids"]
     rows = catalog()
@@ -241,6 +207,7 @@ def _audit(path, ids, deep, resume):
         selection = {"ids": ids, "deep": deep}
         selection["result_sha256"] = _digest(selection)
         write(selection_path, selection)
+        stored = selection
     items = []
     for i, id in enumerate(ids):
         item = _episode_result(rows[id], id, deep, paths[id], resume)
@@ -253,5 +220,5 @@ def _audit(path, ids, deep, resume):
             flush=True,
         )
         if deep or i % 20 == 0:
-            summary(items, path, len(ids), deep)
-    return summary(items, path, len(ids), deep)
+            summary(items, path, len(ids), deep, stored["result_sha256"])
+    return summary(items, path, len(ids), deep, stored["result_sha256"])

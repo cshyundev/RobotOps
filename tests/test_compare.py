@@ -139,3 +139,98 @@ def test_html_escaped_and_cli_gate(tmp_path, monkeypatch, capsys):
     assert "&lt;script&gt;example()" in dest.read_text()
     with pytest.raises(FileExistsError):
         render_diff(compare(old, new), dest)
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [
+        "count",
+        "duplicate_frame",
+        "out_of_range",
+        "order",
+        "pass_frames",
+        "skip_frames",
+        "duplicate_check",
+        "negative",
+        "flag",
+        "non_integer_count",
+        "non_integer_frame",
+        "missing_digest",
+        "missing_pair",
+        "bad_selection",
+        "changed_family_totals",
+        "presentation",
+    ],
+)
+def test_diff_and_review_share_consistency_checks(tmp_path, monkeypatch, damage):
+    from robotops import review
+
+    monkeypatch.setenv("ROBOTOPS_REPORTS", str(tmp_path))
+    folder = audit(tmp_path / "Validation", "WARN")
+    other = audit(tmp_path / "copy", "WARN")
+    record = folder / "episodes/e.json"
+    header = folder / "summary.json"
+    item = read(record)
+    check = item["checks"][0]
+    summary = read(header)
+    if damage in (
+        "count",
+        "duplicate_frame",
+        "order",
+        "out_of_range",
+        "negative",
+        "flag",
+        "non_integer_frame",
+    ):
+        frames = {
+            "count": [0, 1],
+            "duplicate_frame": [1, 1],
+            "order": [2, 1],
+            "out_of_range": [4],
+            "negative": [-1],
+            "flag": [True],
+            "non_integer_frame": [1.0],
+        }[damage]
+        check.update(frames=frames, count=len(frames) if damage != "count" else 1)
+    if damage == "non_integer_count":
+        check.update(count=False)
+    if damage in ("pass_frames", "skip_frames"):
+        status = damage.split("_")[0].upper()
+        check.update(status=status, count=1, frames=[0])
+        summary["checks"] = {status: 1}
+        summary["families"]["sample"].pop("WARN")
+        summary["families"]["sample"].update({status: 1, "ep_warn": 0})
+    if damage == "duplicate_check":
+        item["checks"] *= 2
+        summary["checks"]["WARN"] = 2
+        summary["families"]["sample"]["WARN"] = 2
+    if damage == "bad_selection":
+        write(folder / "selection.json", dict(ids=["other"], deep=False))
+    if damage == "changed_family_totals":
+        summary["families"]["sample"]["n"] += 1
+    if damage == "presentation":
+        summary["presentation_episodes"] = 1
+    item["result_sha256"] = report._digest(item)
+    if damage in ("missing_digest", "missing_pair"):
+        del item["result_sha256"]
+        if damage == "missing_pair":
+            del item["fingerprint"]
+    write(record, item)
+    write(header, summary)
+    view = review.issues({})
+    assert not view["report"]["consistent"]
+    with pytest.raises(ValueError):
+        compare(folder, other)
+
+
+def test_legacy_reader_record_has_no_digest_and_cannot_pass_gate(tmp_path):
+    folder = audit(tmp_path / "reader", "FAIL", key="reader")
+    f = folder / "episodes/e.json"
+    item = read(f)
+    del item["fingerprint"], item["result_sha256"]
+    item.update(n=0)
+    write(f, item)
+    report.summary([item], folder, 1, False)
+    result = compare(folder, folder)
+    assert result["before"]["without_digest"] == 1
+    assert "missing_digests" in result["gate_reasons"]
