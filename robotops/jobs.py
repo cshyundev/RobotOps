@@ -61,6 +61,7 @@ def _read_state(folder, expected=None):
         or not re.fullmatch("[0-9a-f]{16}", item["id"])
         or (expected is not None and item["id"] != expected)
         or not isinstance(item.get("created"), str)
+        or any(k in item and not isinstance(item[k], str) for k in ("started", "title"))
         or type(item.get("step")) is not int
         or type(item.get("total")) is not int
         or not 0 <= item["step"] <= item["total"]

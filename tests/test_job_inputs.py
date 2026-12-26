@@ -187,7 +187,7 @@ def test_job_sources_cover_each_audit_and_expose_nonvisual_changes(
     target = tmp_path / "portable"
     jobs.export_job(ident, target)
     assert (
-        "robotctl verify --folder . --sources --inputs"
+        "robotctl verify --folder . <span>--sources --inputs</span>"
         in (target / "index.html").read_text()
     )
 

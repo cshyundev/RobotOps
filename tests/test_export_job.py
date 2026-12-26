@@ -209,3 +209,33 @@ def test_verify_sources_requires_an_audit_step(completed, monkeypatch, capsys):
     with pytest.raises(SystemExit) as err:
         cli.main()
     assert err.value.code == 2 and "--sources" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "key,value", [("title", 123), ("started", []), ("title", {"html": "example"})]
+)
+def test_reject_unreadable_display_metadata_before_export(
+    completed, tmp_path, key, value
+):
+    f = jobs.job(completed) / "state.json"
+    state = read(f)
+    write(f, {**state, key: value})
+    dest = tmp_path / "new"
+    with pytest.raises(ValueError, match="state"):
+        jobs.export_job(completed, dest)
+    assert not dest.exists()
+    assert jobs.list_jobs()[0]["status"] == "unreadable"
+
+
+def test_portable_page_formats_explicit_time_zone(completed, tmp_path):
+    f = jobs.job(completed) / "state.json"
+    state = read(f)
+    del state["title"]
+    state["started"] = "2026-12-27T04:03:02.987654+09:00"
+    write(f, state)
+    dest = tmp_path / "job copy"
+    jobs.export_job(completed, dest)
+    body = (dest / "index.html").read_text()
+    assert "2026-12-26 19:03:02 UTC" in body
+    assert state["started"] in body
+    assert f"<h1>{completed}</h1>" in body

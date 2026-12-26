@@ -1,5 +1,6 @@
 """Generate a self-contained, script-free entry point for a completed job copy."""
 
+from datetime import UTC, datetime
 from html import escape
 
 from .util import read
@@ -19,6 +20,7 @@ a{color:#89e7cb;text-underline-offset:4px}
 a:hover,a:focus-visible{color:white}
 nav{display:flex;gap:12px 24px;flex-wrap:wrap;margin-top:14px}
 footer{padding:25px 0 0;border:0;font-size:14px}
+code span{white-space:nowrap}
 code{display:block;padding:12px;background:#20302f;border-radius:6px;color:#e5f6ec}
 @media(max-width:500px){main{padding-top:28px}article{gap:10px}body{font-size:15px}}
 """
@@ -49,16 +51,27 @@ def _details(folder, step):
     return "로컬 명령", "명령이 남긴 파일은 해당 단계 폴더에서 확인하세요.", {}
 
 
+def _timestamp(value):
+    try:
+        dt = datetime.fromisoformat(value)
+        if dt.tzinfo is not None:
+            short = dt.astimezone(UTC).strftime("%Y-%m-%d %H:%M:%S UTC")
+            return f'<time datetime="{escape(value)}">{short}</time>'
+    except (ValueError, OverflowError):
+        pass
+    return escape(value)
+
+
 def render(folder, state):
     spec = read(folder / "job.json")
-    title = escape(state["title"] or state["id"])
+    title = escape(state.get("title") or state["id"])
     html = [
         f"""<!doctype html><html lang="ko"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{title} · RobotOps</title><style>{_STYLE}</style></head><body><main>
 <header><span>ROBOTOPS　 /　 작업 결과</span><h1>{title}</h1>
 <p>{state["id"]}　·　{state["total"]}단계 완료</p>
-<p>작업 시작　{escape(state.get("started", state["created"]))}</p></header>"""
+<p>작업 시작　{_timestamp(state.get("started") or state["created"])}</p></header>"""
     ]
     for j, step in enumerate(spec["steps"]):
         name = f"step-{j:02}"
@@ -79,7 +92,7 @@ def render(folder, state):
     local = ""
     if options:
         local = f"""<p>원본이 등록된 컴퓨터에서 현재 입력과 대조할 때는 아래 명령을 사용합니다. 검사 단계는 파일 정보와 검사 코드, 추론 단계는 선택한 영상과 시각을 확인합니다.</p>
-<code>robotctl verify --folder . {" ".join(options)}</code>"""
+<code>robotctl verify --folder . <span>{" ".join(options)}</span></code>"""
     html.append(f"""<footer><strong>복사본 검증</strong>
 <p>파일을 옮긴 뒤 이 폴더에서 아래 명령을 실행하면 저장된 결과를 확인할 수 있습니다. 원본 데이터나 모델은 필요하지 않습니다.</p>
 <code>robotctl verify --folder .</code>
