@@ -115,3 +115,27 @@ def test_presentation_clock_and_override(tmp_path):
     write(p.with_suffix(".json"), dict(timestamp=(np.arange(60) * 0.02).tolist()))
     e = load_dataset(p)[0]
     assert e.clock == "recorded" and e.t[30] == pytest.approx(0.6)
+
+
+@pytest.mark.parametrize(
+    "data,field",
+    [
+        ([], "object"),
+        ({"signals": []}, "signals"),
+        ({"signals": {"grip": ["a"]}}, "grip"),
+        ({"signals": {"grip": 1.5}}, "grip"),
+        ({"segments": 3}, "segments"),
+        ({"timestamp": True}, "timestamp"),
+        ({"timestamp": [False, True]}, "timestamp"),
+        ({"timestamp": [[0], [1]]}, "timestamp"),
+    ],
+)
+def test_invalid_sidecar_errors_name_field(tmp_path, data, field):
+    from robotops.data import load_dataset
+    from robotops.util import write
+
+    p = tmp_path / "clip.mp4"
+    movie(p, range(2))
+    write(p.with_suffix(".json"), data)
+    with pytest.raises(ValueError, match=field):
+        load_dataset(p)[0]

@@ -4,6 +4,8 @@ import csv
 import os
 import re
 import threading
+import zipfile
+import zlib
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
@@ -184,6 +186,77 @@ def video_frame(path, i):
     raise IndexError(i)
 
 
+def _timestamp(value):
+    if value.dtype.kind not in "iuf" or not (
+        value.ndim == 1 or (value.ndim == 2 and value.shape[1] == 1)
+    ):
+        raise ValueError("timestamp must be a numeric vector (N or N×1)")
+    return value.reshape(-1)
+
+
+def _annotations(e, side):
+    meta = read(side)
+    if not isinstance(meta, dict):
+        raise ValueError(f"{side.name} must contain a JSON object")
+    e.meta["sidecar"] = str(side)
+    e.labels = meta.get("segments", [])
+    if not isinstance(e.labels, list):
+        raise ValueError("segments must be a JSON array")
+    if "timestamp" in meta:
+        t = meta["timestamp"]
+        if not isinstance(t, list) or not all(type(x) in (int, float) for x in t):
+            raise ValueError("timestamp must be a flat numeric JSON array")
+        e.t = _timestamp(np.asarray(t))
+        e.clock = "recorded"
+    fields = meta.get("signals", {})
+    if not isinstance(fields, dict):
+        raise ValueError("signals must be a JSON object")
+    for key, values in fields.items():
+        try:
+            arr = np.asarray(values)
+        except (TypeError, ValueError, OverflowError) as error:
+            raise ValueError(f"Invalid signal {key!r}: {error}") from error
+        if not arr.ndim or arr.dtype.kind not in "biuf":
+            raise ValueError(f"Expected numeric array for signal {key!r}")
+        e.arrays[key] = arr
+
+
+def _add_numeric(arrays, key, value):
+    if key == "timestamp":
+        _timestamp(value)
+    if value.ndim and value.dtype.kind in "biuf":
+        arrays[key] = value
+
+
+def _stored_numeric(arrays, key, dataset):
+    if key == "timestamp" and (not dataset.ndim or dataset.dtype.kind not in "iuf"):
+        raise ValueError("Expected a numeric timestamp vector")
+    if dataset.ndim and dataset.dtype.kind in "biuf":
+        _add_numeric(arrays, key, dataset[:])
+
+
+def _npz(src, arrays):
+    from .signals import MARKER, check_unmarked, restore_signals
+
+    try:
+        z = np.load(src.path, allow_pickle=False)
+        if not isinstance(z, np.lib.npyio.NpzFile):
+            raise ValueError("expected a NumPy archive")
+        with z:
+            if len(set(z.files)) != len(z.files):
+                raise ValueError("duplicate member names")
+            if MARKER in z.files:
+                return restore_signals(src, z)
+            check_unmarked(src.path)
+            for key in z.files:
+                value = z[key]
+                if not isinstance(value, np.ndarray):
+                    raise ValueError(f"expected an array for {key!r}")
+                _add_numeric(arrays, key, value)
+    except (zipfile.BadZipFile, zlib.error, EOFError, ValueError) as error:
+        raise ValueError(f"Invalid NPZ {src.path.name}: {error}") from error
+
+
 def table(p, ep=None):
     import pyarrow.parquet as pq
 
@@ -194,10 +267,13 @@ def table(p, ep=None):
     for k, v in tab.to_pydict().items():
         try:
             a = np.asarray(v)
-        except ValueError:
+        except ValueError as error:
+            if k == "timestamp":
+                raise ValueError("Invalid Parquet timestamp column") from error
             continue
-        if a.dtype.kind in "biuf":
-            out[k] = a
+        _add_numeric(out, k, a)
+    if not out:
+        raise ValueError("No numeric Parquet columns")
     return out
 
 
@@ -483,13 +559,7 @@ def load(src):
         e.cameras["video"] = p
         side = o.get("annotation", p.with_suffix(".json"))
         if side.exists():
-            e.meta["sidecar"] = str(side)
-            meta = read(side)
-            e.labels = meta.get("segments", [])
-            if "timestamp" in meta:
-                e.t = np.array(meta["timestamp"], float)
-                e.clock = "recorded"
-            e.arrays = {k: np.asarray(v) for k, v in meta.get("signals", {}).items()}
+            _annotations(e, side)
         # Local standalone MP4s use the packet clock when available. For bulk
         # manifest scans only demux when rate estimates disagree.
         if e.clock != "recorded" and time_base and n and (variable or fam == "Local"):
@@ -511,7 +581,7 @@ def load(src):
         n = len(next(iter(a.values())))
         e = Episode(
             src,
-            a.get("timestamp", np.arange(n)).astype(float),
+            _timestamp(a["timestamp"]) if "timestamp" in a else np.arange(n),
             "recorded" if "timestamp" in a else "index",
             a,
             dict(o.get("videos", {})),
@@ -564,7 +634,15 @@ def load(src):
         import h5py
 
         with h5py.File(p) as f:
-            if "transforms/leftHand" in f:
+            if fam == "EgoDex" or all(
+                key in f
+                for key in (
+                    "transforms/leftHand",
+                    "transforms/rightHand",
+                    "transforms/camera",
+                    "camera/intrinsic",
+                )
+            ):
                 for k in ("camera", "leftHand", "rightHand"):
                     a[k] = f["transforms/" + k][:]
                 for k in ("leftHand", "rightHand"):
@@ -580,30 +658,22 @@ def load(src):
                 return e
 
             def visit(k, x):
-                if isinstance(x, h5py.Dataset) and x.ndim and x.dtype.kind in "biuf":
-                    a[k] = x[:]
+                if isinstance(x, h5py.Dataset):
+                    _stored_numeric(a, k, x)
 
             f.visititems(visit)
     elif ext == ".npz":
-        with np.load(p, allow_pickle=False) as z:
-            from .signals import MARKER, check_unmarked, restore_signals
-
-            if MARKER in z.files:
-                return _paths(restore_signals(src, z))
-            check_unmarked(p)
-            a = {}
-            for k in z:
-                v = z[k]
-                if v.ndim and v.dtype.kind in "biuf":
-                    a[k] = v
+        restored = _npz(src, a)
+        if restored is not None:
+            return _paths(restored)
     elif ext == ".zarr":
         import zarr
 
         root = zarr.open_group(str(p), mode="r")
 
         def visit(k, x):
-            if isinstance(x, zarr.Array) and x.ndim and x.dtype.kind in "biuf":
-                a[k] = x[:]
+            if isinstance(x, zarr.Array):
+                _stored_numeric(a, k, x)
 
         root.visititems(visit)
     else:
@@ -612,9 +682,16 @@ def load(src):
         if v.ndim == 4 and v.shape[-1] == 3:
             c[k] = a.pop(k)
     if p.with_suffix(".mp4").exists():
-        c["video"] = p.with_suffix(".mp4")
+        name = "video"
+        while name in c:
+            name += ".mp4"
+        c[name] = p.with_suffix(".mp4")
     t = next(
-        (a[k] for k in ("timestamp", "t", "t_s", "time") if k in a and a[k].ndim == 1),
+        (
+            _timestamp(a[k])
+            for k in ("timestamp", "t", "t_s", "time")
+            if k in a and (a[k].ndim == 1 or a[k].shape[1:] == (1,))
+        ),
         None,
     )
     if t is None:

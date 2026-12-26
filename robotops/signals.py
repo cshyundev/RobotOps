@@ -105,7 +105,8 @@ def restore_signals(src, z):
     digest = z[MARKER]
     raw = side.read_bytes() if side.is_file() else None
     if (
-        digest.shape != (32,)
+        not isinstance(digest, np.ndarray)
+        or digest.shape != (32,)
         or digest.dtype != np.uint8
         or raw is None
         or digest.tobytes() != hashlib.sha256(raw).digest()
@@ -140,9 +141,13 @@ def restore_signals(src, z):
     t = z[axis]
     arrays = {name: z[key] for key, name in names.items()}
     if (
-        t.ndim != 1
+        not isinstance(t, np.ndarray)
+        or t.ndim != 1
         or t.dtype.kind not in "iuf"
-        or any(not x.ndim or x.dtype.kind not in "biuf" for x in arrays.values())
+        or any(
+            not isinstance(x, np.ndarray) or not x.ndim or x.dtype.kind not in "biuf"
+            for x in arrays.values()
+        )
     ):
         raise ValueError("Invalid signal data")
     # Legacy v1 exports only linked their sidecar. Never accept a partial table.
