@@ -356,7 +356,14 @@ function sourceInfo(items){
  const names={unavailable:'접근 불가',inconsistent:'목록 불일치',partial:'일부만 사용 가능'};
  $('sourceStatus').replaceChildren(...items.map(item=>{
   const count=item.declared!=null?item.episodes+' / '+item.declared+'편':item.episodes+'편';
+  const types={file:'단일 데이터',folder:'일반 폴더',lerobot:'LeRobot'};
+  const details=[];
+  if(item.expected_kind)details.push('형식 변경 · '+types[item.expected_kind]+' → '+types[item.kind]);
+  if(item.conflicts)details.push('ID 충돌 '+item.conflicts+'건');
+  if(item.missing)details.push('등록 파일 누락 '+item.missing+'건');
+  if(item.not_local)details.push('로컬에 없는 시연 '+item.not_local+'편');
   const line=el('p');line.append(el('b',item.name),el('br'),document.createTextNode((names[item.status]||item.status)+' · '+count));
+  if(details.length)line.append(el('br'),document.createTextNode(details.join(' · ')));
   return line
  }));
 }

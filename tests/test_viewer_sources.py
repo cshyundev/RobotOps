@@ -1,5 +1,6 @@
 """Source visibility, recovery and empty states in the standalone viewer."""
 
+import hashlib
 import os
 import subprocess
 import sys
@@ -72,6 +73,38 @@ def test_empty_partial_and_recovered_catalog(tmp_path):
             page.reload()
             sync.expect(page.locator('#list [title="offline"]')).to_have_count(1)
             sync.expect(page.locator("#sourceInfo")).to_be_hidden()
+            group = tmp_path / "group"
+            group.mkdir()
+            np.savez(group / "new.npz", t=np.arange(2))
+            np.savez(group / "ok.npz", t=np.arange(2))
+            key = "set-f" + hashlib.sha256(b"new.npz").hexdigest()[:14]
+            write(
+                state / "sources.json",
+                {
+                    "set": {
+                        "path": str(group),
+                        "files": {"private-name.npz": "set-0", "ok.npz": "set-1"},
+                    },
+                    key: str(good),
+                    "old": {"path": str(lost), "files": {}},
+                },
+            )
+            page.reload()
+            summary = page.locator("#sourceInfo")
+            sync.expect(summary).to_be_visible()
+            if not summary.evaluate("x=>x.open"):
+                page.locator("#sourceInfo summary").click()
+            sync.expect(summary).to_contain_text("ID 충돌 1건")
+            sync.expect(summary).to_contain_text("등록 파일 누락 1건")
+            sync.expect(summary).to_contain_text("일반 폴더 → 단일 데이터")
+            with httpx.Client(base_url=url, trust_env=False) as client:
+                notes = client.get("catalog?details=1").json()["sources"]
+            assert notes[0]["conflicts"] == 1 and notes[0]["missing"] == 1
+            assert notes[1]["expected_kind"] == "folder" and notes[1]["kind"] == "file"
+            assert "private-name.npz" not in str(notes) and str(tmp_path) not in str(
+                notes
+            )
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             (state / "sources.json").write_text("{")
             page.reload()
             sync.expect(page.locator("#recovery")).to_be_visible()

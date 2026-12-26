@@ -312,15 +312,27 @@ def serve(port=8764, launch=True, rows=None, *, demo=False):
                     ]
                     if params.get("details") == ["1"]:
                         # Paths and exception details stay in the local CLI.
-                        notes = [
-                            {
+                        notes = []
+                        for d in details:
+                            if d["status"] == "ok":
+                                continue
+                            note = {
                                 k: d[k]
-                                for k in ("name", "status", "episodes", "declared")
+                                for k in (
+                                    "name",
+                                    "status",
+                                    "episodes",
+                                    "declared",
+                                    "not_local",
+                                    "expected_kind",
+                                    "kind",
+                                )
                                 if k in d
                             }
-                            for d in details
-                            if d["status"] != "ok"
-                        ]
+                            for category in ("missing", "conflicts"):
+                                if d.get(category):
+                                    note[category] = len(d[category])
+                            notes.append(note)
                         return self.send(dict(episodes=episodes, sources=notes))
                     return self.send(episodes)
                 if page == "region" and not demo:

@@ -102,7 +102,7 @@ def _kind(path):
     return "folder" if _directory(path) else "file"
 
 
-def _parse(name, config):
+def _parse(name, config, detail=None):
     from .data import discover
 
     if isinstance(config, str):
@@ -110,7 +110,9 @@ def _parse(name, config):
     _reserved(name, config)
     p = Path(config["path"])
     expected = _saved_kind(name, config)
-    if expected and p.exists() and _kind(p) != expected:
+    if expected and p.exists() and (actual := _kind(p)) != expected:
+        if detail is not None:
+            detail.update(expected_kind=expected, kind=actual)
         raise ValueError(
             f"Expected {expected} registration. Check the layout with "
             f"robotctl relocate {name} PATH --dry-run"
@@ -169,7 +171,7 @@ def registered_rows(occupied, config=None, *, exclude=None):
         try:
             if not isinstance(path, str) or not path:
                 raise ValueError("Invalid source path")
-            items = _parse(name, definition)
+            items = _parse(name, definition, info)
             collisions = {
                 s.id for s in items if s.id in seen or owners.get(s.id, set()) - {name}
             }
