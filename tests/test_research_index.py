@@ -41,3 +41,47 @@ def test_non_utf8_python(tmp_path):
     f = tmp_path / "test.py"
     f.write_bytes("# coding: latin-1\ndef café(): pass".encode("latin-1"))
     assert lookup(inspect(f), "café")["count"] == 1
+
+
+def test_imports_distinguish_relative_modules_and_show_lines(tmp_path):
+    f = tmp_path / "app.py"
+    f.write_text(
+        "from . import data as d, util\nfrom ..ops import task\nimport ops, json\nimport json as j\n"
+    )
+    data = inspect(f)
+    rows = lookup(data, kind="import")["items"]
+    assert {r["name"]: r["location"] for r in rows} == {
+        ".data": "L1",
+        ".util": "L1",
+        "..ops": "L2",
+        "ops": "L3",
+        "json": "L3, L4",
+    }
+    legacy = {"files": [{"file": "app.py", "imports": ["util"]}]}
+    assert lookup(legacy, kind="import")["items"][0]["location"] == ""
+
+
+def test_document_links_and_headers_have_locations(tmp_path):
+    f = tmp_path / "guide.md"
+    f.write_text(
+        "# Getting started\n```sh\n# inline comment\n```\n  ## Examples\n[Repo](https://github.com/robot-lab/demo)\nhttps://github.com/robot-lab/demo.\n"
+    )
+    data = inspect(f)
+    assert [
+        (r["name"], r["location"]) for r in lookup(data, kind="section")["items"]
+    ] == [("# Getting started", "p1 · L1"), ("## Examples", "p1 · L5")]
+    assert [(r["name"], r["location"]) for r in lookup(data, kind="link")["items"]] == [
+        ("https://github.com/robot-lab/demo", "p1 · L6")
+    ]
+
+
+@pytest.mark.parametrize(
+    "field,bad",
+    [
+        ("link_locations", {"https://github.com/a": [None, 1]}),
+        ("import_lines", {"math": [False]}),
+    ],
+)
+def test_invalid_locations_are_rejected(field, bad):
+    with pytest.raises(ValueError, match="index"):
+        lookup(dict(files=[dict(file="app.py", **{field: bad})]))

@@ -90,6 +90,58 @@ def sources(path):
                 yield p
 
 
+def _imports(tree):
+    modules = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names = [alias.name for alias in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            dots = "." * node.level
+            names = (
+                [dots + node.module]
+                if node.module
+                else [dots + alias.name for alias in node.names]
+            )
+        else:
+            continue
+        for name in names:
+            modules.setdefault(name, set()).add(node.lineno)
+    return {name: sorted(lines) for name, lines in sorted(modules.items())}
+
+
+_LINK = re.compile(r"https?://(?:github\.com|arxiv\.org|huggingface\.co)/[\w./-]+")
+_TITLE = re.compile(r"^(#{1,6}\s+|[0-9]+[. ]+\s*[A-Z]|Abstract|References)")
+
+
+def _document(pages, markdown):
+    sections = []
+    locations = {}
+    for page, txt in enumerate(pages, 1):
+        fence = None
+        for number, line in enumerate(txt.splitlines(), 1):
+            if markdown:
+                block = re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", line)
+                if block:
+                    token, rest = block.groups()
+                    if not fence:
+                        fence = token
+                    elif token.startswith(fence) and not rest.strip():
+                        fence = None
+                    continue
+                if fence or line.startswith(("    ", "\t")):
+                    continue
+                line = line.lstrip(" ")
+            if len(sections) < 250 and _TITLE.match(line):
+                sections.append(dict(page=page, line=number, text=line[:150]))
+            if len(locations) < 100:
+                for match in _LINK.finditer(line):
+                    url = match.group().rstrip(".")
+                    locations.setdefault(url, [page, number])
+                    if len(locations) == 100:
+                        break
+    return sections, locations
+
+
 def inspect(path):
     path = path.expanduser().resolve()
     if not path.exists():
@@ -111,19 +163,8 @@ def inspect(path):
             if p.suffix.lower() == ".py":
                 tree = ast.parse(raw)
                 item["definitions"] = definitions(tree)
-                item["imports"] = sorted(
-                    {
-                        x.module
-                        for x in ast.walk(tree)
-                        if isinstance(x, ast.ImportFrom) and x.module
-                    }
-                    | {
-                        k.name
-                        for x in ast.walk(tree)
-                        if isinstance(x, ast.Import)
-                        for k in x.names
-                    }
-                )
+                item["import_lines"] = _imports(tree)
+                item["imports"] = list(item["import_lines"])
             else:
                 if p.suffix.lower() == ".pdf":
                     from pypdf import PdfReader
@@ -134,22 +175,10 @@ def inspect(path):
                     ]
                 else:
                     pages = [raw.decode("utf-8-sig")]
-                item["sections"] = [
-                    dict(page=i + 1, line=j + 1, text=line[:150])
-                    for i, txt in enumerate(pages)
-                    for j, line in enumerate(txt.splitlines())
-                    if re.match(
-                        r"^(#{1,6} |[0-9]+[. ]+\s*[A-Z]|Abstract|References)", line
-                    )
-                ][:250]
-                item["links"] = sorted(
-                    set(
-                        re.findall(
-                            r"https?://(?:github\.com|arxiv\.org|huggingface\.co)/[\w./-]+",
-                            " ".join(pages),
-                        )
-                    )
-                )[:100]
+                item["sections"], item["link_locations"] = _document(
+                    pages, p.suffix.lower() == ".md"
+                )
+                item["links"] = sorted(item["link_locations"])
                 item["terms"] = {
                     term: [
                         i + 1 for i, x in enumerate(pages) if term.lower() in x.lower()
@@ -282,6 +311,21 @@ def _validate_file(item, i):
             require(isinstance(item[field], str), field)
     for field in ("imports", "links"):
         require(all(map(_text, item.get(field, []))), field)
+    for key, names in (("import_lines", "imports"), ("link_locations", "links")):
+        locations = item.get(key, {})
+        require(
+            isinstance(locations, dict)
+            and locations.keys() <= set(item.get(names, [])),
+            key,
+        )
+        for location in locations.values():
+            require(
+                isinstance(location, list)
+                and location
+                and all(map(_positive, location))
+                and (key != "link_locations" or len(location) == 2),
+                key,
+            )
     for d in item.get("definitions", []):
         require(
             isinstance(d, dict)
@@ -333,13 +377,15 @@ def entries(index):
                 f"L{d['line']}–{d['end']}",
             )
         for module in f.get("imports", []):
-            yield item("import", module)
+            lines = f.get("import_lines", {}).get(module, [])
+            yield item("import", module, ", ".join(f"L{line}" for line in lines))
         for section in f.get("sections", []):
             yield item(
                 "section", section["text"], f"p{section['page']} · L{section['line']}"
             )
         for url in f.get("links", []):
-            yield item("link", url)
+            loc = f.get("link_locations", {}).get(url)
+            yield item("link", url, f"p{loc[0]} · L{loc[1]}" if loc else "")
         for term, pages in f.get("terms", {}).items():
             if pages:
                 yield item(
