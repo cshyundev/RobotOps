@@ -20,6 +20,7 @@ dependencies = [
     "trimesh>=5.2.6",
     "fast-simplification>=0.2.0",
     "mcp>=1.20,<2",
+    "pydantic>=2,<3",
     "pypdf>=7.4.2",
     "jsonschema>=4.23,<5",
     "pyjwt[crypto]>=2.10,<3",

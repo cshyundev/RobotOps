@@ -362,6 +362,13 @@ CPU 분석은 입력과 출력 배열을 한 프레임씩 전달한다. 대형 R
 - `./robotctl lineage ID REGISTRY_URL`은 Robot Lineage SDK로 로컬 실행 영수증을 준비한다. 실제 게시에는 --publish와 해당 저장소 인증이 필요하다. 저장한 영수증과 참조 목록은 매번 완료 기록에서 다시 계산한 내용과 대조한다. 설정, 모델 제공자와 리비전, 소스나 결과의 변경 또는 대상 불일치를 발견하면 게시 요청 전에 중단한다. 작업별 잠금으로 동시 생성을 막고 같은 실행 ID를 유지한다. 0.4.1 이하 작업의 기존 영수증은 덮어쓰지 않는다. 이 도구가 로컬 파일에 임의의 정식 데이터 릴리스 ID를 부여하지 않는다.
 - `./robotctl mcp`는 stdio 서버다. 목록 조회, 단일 에피소드 검사, 저장된 경고 및 실패 조회(list_issues), 유사 장면 조회(find_similar), 작업 상태, 명시적으로 요청한 추론 제출을 제공한다. MCP 클라이언트가 셸 환경을 전달하지 않는 경우 실행 파일의 절대 경로와 ROBOTOPS_HOME, ROBOTOPS_REPORTS 등 사용자 설정을 클라이언트 설정에 명시한다. Mac의 로컬 실행 파일은 기본 상태와 보고서 위치를 자동으로 지정한다. 해당 프로젝트의 .agents/skills/robotops-local에서 사용 지침을 볼 수 있다.
 
+### MCP에서 카메라와 작업 고르기
+
+- `list_episodes(query="cup")`은 최대 40편을 돌려준다. `next_offset`이 null이 아니면 다음 호출의 `offset`에 넣는다. `check_episode(episode_id="cup-252")`에서 `video.`로 시작하는 검사 키로 카메라 이름을 확인한다.
+- 사용자가 추론을 명시적으로 요청했을 때만 `enqueue_inference`를 호출한다. 예를 들어 `episode_id="cup-252", camera="wrist", model="flow", frames=[77, 78]`은 지정한 카메라에서 CPU 광류 작업을 제출한다. `camera`를 생략하면 첫 번째 카메라를 사용한다. 0부터 센 정수 행 번호를 최대 32개 지정한다. CPU의 `flow`와 `track`은 오름차순으로 서로 다른 두 행 이상이 필요하다. `depth`, `embedding`, `siglip`은 모델 패키지와 로컬 가중치가 필요하다. 영역을 직접 지정해야 하는 분할은 뷰어에서 설정한다.
+- 반환된 ID로 `jobs_status(job_id="...")`를 호출하면 오래된 작업도 직접 확인할 수 있다. ID 조회에는 다른 조건을 섞지 않는다. 전체 목록은 최근 10건씩 제공한다. 예를 들어 `jobs_status(state="failed", offset=10)`은 실패한 작업 중 11~20번째를 조회한다.
+- 소스 설치에서 CPU 전용으로 시작하려면 `ROBOTOPS_MODELS=0 ./robotctl mcp`를 쓴다. 실제 사용자 큐와 분리해 시험할 때는 빈 경로를 `ROBOTOPS_HOME`으로 지정한다. 추론을 제출하면 현재 큐의 워커가 실행된다.
+
 ## 로컬 자료 색인과 원본 확인
 
 ```sh

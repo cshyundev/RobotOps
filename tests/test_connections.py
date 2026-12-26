@@ -11,6 +11,8 @@ from robotops.research import inspect
 
 
 def test_mcp(tmp_path, monkeypatch):
+    import json
+
     import numpy as np
 
     from robotops.util import write
@@ -20,7 +22,14 @@ def test_mcp(tmp_path, monkeypatch):
     monkeypatch.setenv("ROBOTOPS_WORKSPACE", str(tmp_path / "empty"))
     monkeypatch.setenv("ROBOTOPS_BENCH", str(tmp_path / "empty"))
     for key in ("one", "two"):
-        np.savez(tmp_path / f"{key}.npz", t=np.arange(3))
+        np.savez(
+            tmp_path / f"{key}.npz",
+            t=np.arange(3),
+            left=np.zeros((3, 24, 32, 3), np.uint8),
+            right=np.random.default_rng(4).integers(
+                0, 256, (3, 24, 32, 3), dtype=np.uint8
+            ),
+        )
     write(
         tmp_path / "sources.json",
         {k: str(tmp_path / f"{k}.npz") for k in ("one", "two")},
@@ -88,6 +97,58 @@ def test_mcp(tmp_path, monkeypatch):
                 assert not (tmp_path / "jobs").exists()
                 x = await sess.call_tool("list_episodes", {"query": "one"})
                 assert not x.isError
+                assert (await sess.call_tool("list_episodes", {"offset": -1})).isError
+                for selectors in (
+                    dict(offset=-1),
+                    dict(state="invalid"),
+                    dict(job_id="absent"),
+                ):
+                    assert (await sess.call_tool("jobs_status", selectors)).isError
+                request = dict(
+                    episode_id="one", model="flow", frames=[0, 2], camera="right"
+                )
+                for change in (
+                    dict(camera="missing"),
+                    dict(frames=[True, 2]),
+                    dict(frames=[0, 0]),
+                    dict(frames=[0, 3]),
+                ):
+                    response = await sess.call_tool(
+                        "enqueue_inference", {**request, **change}
+                    )
+                    assert response.isError
+                assert not (tmp_path / "jobs").exists()
+                response = await sess.call_tool("enqueue_inference", request)
+                assert not response.isError
+                job_id = response.content[0].text
+                folder = tmp_path / "jobs" / job_id
+                assert (
+                    json.loads((folder / "job.json").read_text())["steps"][0]["camera"]
+                    == "right"
+                )
+                async with asyncio.timeout(20):
+                    while True:
+                        response = await sess.call_tool(
+                            "jobs_status", dict(job_id=job_id)
+                        )
+                        assert not response.isError and len(response.content) == 1
+                        item = json.loads(response.content[0].text)
+                        assert item["id"] == job_id
+                        if item["status"] not in ("queued", "running"):
+                            break
+                        await asyncio.sleep(0.1)
+                assert item["status"] == "completed"
+                assert (
+                    len(
+                        (
+                            await sess.call_tool("jobs_status", dict(state="completed"))
+                        ).content
+                    )
+                    == 1
+                )
+                assert not (
+                    await sess.call_tool("jobs_status", dict(offset=10))
+                ).content
 
     asyncio.run(query())
 
