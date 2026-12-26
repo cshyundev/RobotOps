@@ -1,0 +1,74 @@
+"""Generate a self-contained, script-free entry point for a completed job copy."""
+
+from html import escape
+
+from .util import read
+
+_STYLE = """
+*{box-sizing:border-box}
+body{margin:0;background:#111719;color:#eaf1f0;font:16px/1.6 -apple-system,BlinkMacSystemFont,sans-serif;overflow-wrap:anywhere}
+main{max-width:920px;margin:auto;padding:46px 5vw}
+header,article,footer{border-bottom:1px solid #354544;padding:0 0 24px}
+header>span,article>span{color:#7ce1bf;letter-spacing:.12em;font:bold 13px monospace}
+h1{font-size:clamp(25px,4.5vw,39px);line-height:1.25;margin:20px 0 12px}
+p{color:#adc0c1;margin:6px 0}
+h2{font-size:19px;margin:0}
+article{display:grid;grid-template-columns:3ch 1fr;gap:16px;padding-top:25px}
+article>span{padding-top:7px}
+a{color:#89e7cb;text-underline-offset:4px}
+a:hover,a:focus-visible{color:white}
+nav{display:flex;gap:12px 24px;flex-wrap:wrap;margin-top:14px}
+footer{padding:25px 0 0;border:0;font-size:14px}
+code{display:block;padding:12px;background:#20302f;border-radius:6px;color:#e5f6ec}
+@media(max-width:500px){main{padding-top:28px}article{gap:10px}body{font-size:15px}}
+"""
+
+
+def _details(folder, step):
+    task = step["task"]
+    if task == "infer":
+        title = f"{step['id']} · {step.get('camera', '')}"
+        desc = f"입력 {len(step.get('frames', [0]))}행　/　" + ", ".join(step["models"])
+        return (
+            title,
+            desc,
+            {"preview.html": "미리보기", "predictions.json": "분석 기록"},
+        )
+    if task == "audit":
+        summary = read(folder / "summary.json")
+        checks = summary["checks"]
+        title = "전체 디코딩 검사" if summary["deep"] else "기본 검사"
+        desc = f"{summary['completed']:,}편 · {summary['rows']:,}행　/　경고 {checks.get('WARN', 0):,}건 · 실패 {checks.get('FAIL', 0):,}건 · 건너뜀 {checks.get('SKIP', 0):,}건"
+        return title, desc, {"index.html": "검사 보고서", "summary.json": "집계 JSON"}
+    if task == "inspect":
+        return "자료 조사", "저장한 조사 결과", {"research.json": "조사 기록"}
+    return "로컬 명령", "명령이 남긴 파일은 해당 단계 폴더에서 확인하세요.", {}
+
+
+def render(folder, state):
+    spec = read(folder / "job.json")
+    title = escape(state["title"] or state["id"])
+    html = [
+        f"""<!doctype html><html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{title} · RobotOps</title><style>{_STYLE}</style></head><body><main>
+<header><span>ROBOTOPS　 /　 작업 결과</span><h1>{title}</h1>
+<p>{state["id"]}　·　{state["total"]}단계 완료</p>
+<p>작업 시작　{escape(state.get("started", state["created"]))}</p></header>"""
+    ]
+    for j, step in enumerate(spec["steps"]):
+        name = f"step-{j:02}"
+        heading, note, links = _details(folder / name, step)
+        nav = "".join(
+            f'<a href="{name}/{file}">{label} ↗</a>'
+            for file, label in links.items()
+            if (folder / name / file).is_file()
+        )
+        html.append(f"""<article><span>{j:02}</span><div><h2>{escape(heading)}</h2>
+<p>{escape(note)}</p><nav>{nav}<a href="evidence/{name}.json">파일 목록과 해시</a></nav></div></article>""")
+    html.append("""<footer><strong>복사본 검증</strong>
+<p>파일을 옮긴 뒤 이 폴더에서 아래 명령을 실행하면 저장된 결과를 확인할 수 있습니다. 원본 데이터나 모델은 필요하지 않습니다.</p>
+<code>robotctl verify --folder .</code>
+<nav><a href="job.json">작업 설정</a><a href="state.json">실행 상태</a></nav>
+</footer></main></body></html>""")
+    (folder / "index.html").write_text("".join(html), encoding="utf-8")

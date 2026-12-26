@@ -162,9 +162,10 @@ def check_package(folder, state, results):
         "format": "robotops.job/1",
         "id": state["id"],
         "state_sha256": _file(folder / "state.json"),
+        "index_sha256": _file(folder / "index.html"),
     }
     if manifest != expected:
         raise ValueError("Job manifest or recorded state changed")
     actual = {str(p.relative_to(folder)) for p in _files(folder)}
-    if actual != delivery_files(folder, state, results) | {record.name}:
+    if actual != delivery_files(folder, state, results) | {record.name, "index.html"}:
         raise ValueError("Unexpected or missing package file")

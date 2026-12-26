@@ -191,12 +191,16 @@ def export_job(id, out):
                     raise ValueError(f"Expected a regular file: {name}")
                 target.parent.mkdir(exist_ok=True, parents=True)
                 shutil.copyfile(f, target)
+            from .job_page import render
+
+            render(dest, state)
             write(
                 dest / "robotops-job.json",
                 dict(
                     format="robotops.job/1",
                     id=id,
                     state_sha256=sha(folder / "state.json"),
+                    index_sha256=sha(dest / "index.html"),
                 ),
             )
             summary = verify_folder(dest)

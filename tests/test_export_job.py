@@ -134,3 +134,18 @@ def test_cli_rejects_ambiguous_verify(completed, tmp_path, monkeypatch, capsys):
         with pytest.raises(SystemExit) as exc:
             main()
         assert exc.value.code == 2
+
+
+def test_landing_escapes_title_and_is_verified(completed, tmp_path):
+    folder = jobs.job(completed)
+    path = folder / "state.json"
+    write(path, {**read(path), "title": "<script>untrusted</script>"})
+    dest = tmp_path / "copy"
+    jobs.export_job(completed, dest)
+    out = dest / "index.html"
+    html = out.read_text()
+    assert "&lt;script&gt;" in html and "<script>" not in html
+    assert "evidence/step-00.json" in html and "robotctl verify --folder ." in html
+    out.write_text("edited")
+    with pytest.raises(ValueError, match="manifest"):
+        jobs.verify_folder(dest)
