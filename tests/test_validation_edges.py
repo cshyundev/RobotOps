@@ -105,3 +105,39 @@ def test_viewer_keeps_well_formed_labels():
 def test_nanosecond_scale_windows():
     t = np.arange(4) * 1.0e-9
     assert windows(t, [1, 0, 1, 1], 1.0e-9).tolist() == [False, False, True]
+
+
+def test_half_precision_rotation_and_quaternion_checks():
+    rotations = np.repeat(np.eye(3, dtype=np.float16)[None], 3, axis=0)
+    rotations[1, 2, 2] = -1
+    quats = np.zeros((3, 4), dtype=np.float16)
+    quats[:, 0] = 1
+    quats[2, :] = 0
+    r = result(episode(R=rotations, quat=quats))
+    assert r["SO3.R"]["frames"] == [1]
+    assert r["quat.quat"]["frames"] == [2]
+
+
+def test_integer_rotation_and_minimum_signed_offset():
+    m = np.repeat(np.eye(3, dtype=np.int8)[None], 3, axis=0)
+    m[1] = [[1, 16, 0], [0, 1, 16], [0, 0, 1]]
+    r = result(episode(R=m, camera_offset_ms=np.array([-128, 0, 21], dtype=np.int8)))
+    assert r["SO3.R"]["frames"] == [1]
+    assert r["camera_offset_ms"]["frames"] == [0, 2]
+
+
+def test_high_precision_recorded_integer_times():
+    e = episode()
+    e.t = np.array([2**63 + 1, 2**63 + 2, 2**63 + 3], np.uint64)
+    r = result(e)
+    assert r["clock"]["status"] == "PASS"
+    assert r["interval"]["status"] == "PASS"
+    e.t[-1] = e.t[-2]
+    assert result(e)["clock"]["frames"] == [2]
+
+
+@pytest.mark.parametrize("counter", [[0.2, 1.2, 2.2], [-1, 0, 1], [False, True, True]])
+def test_invalid_frame_numbers(counter):
+    assert (
+        0 in result(episode(frame_index=np.asarray(counter)))["frame_index"]["frames"]
+    )

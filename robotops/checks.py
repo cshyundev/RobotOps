@@ -117,13 +117,23 @@ def validate(e, deep=False, checks=()):
             add("frame_index", "FAIL", "행마다 프레임 번호 하나가 필요합니다")
         else:
             fi = fi.reshape(n)
-            wrong = (fi[1:] <= fi[:-1]) | (np.diff(fi) != 1)
-            test("frame_index", wrong, "연속 프레임 번호", offset=1)
+            wrong = (fi < 0) | ~np.isfinite(fi)
+            if fi.dtype.kind == "b":
+                wrong[:] = True
+            elif fi.dtype.kind == "f":
+                wrong |= np.trunc(fi) != fi
+            with np.errstate(invalid="ignore", over="ignore"):
+                wrong[1:] |= (fi[1:] <= fi[:-1]) | (np.diff(fi) != 1)
+            test("frame_index", wrong, "0 이상의 연속 정수 프레임 번호")
     if e.clock in ("index", "nominal") or n < 2:
         skip("clock", "원본 타임스탬프 없음")
     else:
         with np.errstate(invalid="ignore", over="ignore"):
-            dt = np.diff(t.astype(float))
+            # Subtract wide integer timestamps exactly before converting to seconds.
+            if t.dtype.kind in "iu" and t.dtype.itemsize == 8:
+                dt = np.diff(t.astype(object)).astype(float)
+            else:
+                dt = np.diff(t.astype(float, copy=False))
         test("clock", ~np.isfinite(dt) | (dt <= 0), e.clock + " · 증가 순서", offset=1)
         if np.isfinite(dt).all() and np.all(dt > 0):
             med = np.median(dt)
@@ -218,7 +228,7 @@ def validate(e, deep=False, checks=()):
         if name.endswith("_offset_ms"):
             test(
                 name,
-                np.abs(x) > 20,
+                np.abs(x.astype(float, copy=False)) > 20,
                 f"20 ms 초과 · 중앙값 {np.median(x):.2f} ms",
                 "WARN",
             )
@@ -229,8 +239,8 @@ def validate(e, deep=False, checks=()):
         if name == "valid.frame":
             test(name, ~x.astype(bool), "원본 프레임 유효성", "WARN")
         if x.shape in [(n, 3, 3), (n, 4, 4)]:
-            r = x[:, :3, :3]
-            with np.errstate(invalid="ignore"):
+            r = x[:, :3, :3].astype(float, copy=False)
+            with np.errstate(invalid="ignore", over="ignore"):
                 err = np.maximum(
                     np.abs(np.linalg.det(r) - 1),
                     np.max(np.abs(r.swapaxes(-1, -2) @ r - np.eye(3)), axis=(1, 2)),
@@ -250,7 +260,8 @@ def validate(e, deep=False, checks=()):
         if x.shape == (n, 4) and ("quat" in name.lower() or "xyzw" in name.lower()):
             test(
                 "quat." + name,
-                ~np.isfinite(x).all(1) | (abs(np.linalg.norm(x, axis=1) - 1) > 1e-3),
+                ~np.isfinite(x).all(1)
+                | (abs(np.linalg.norm(x.astype(float, copy=False), axis=1) - 1) > 1e-3),
                 "단위 쿼터니언",
             )
     if e.src.family == "EgoDex" and "leftHand_confidence" not in a:
