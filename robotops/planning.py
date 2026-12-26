@@ -5,7 +5,7 @@ import math
 import re
 from pathlib import Path
 
-from .hub import CLASSIC, MODELS
+from .hub import CLASSIC, MODELS, validate_disks
 
 
 def _strings(items):
@@ -44,6 +44,7 @@ def config(spec):
             "device",
             "revisions",
             "box",
+            "foreground_disks",
         },
         "audit": {"ids", "deep"},
         "command": {"argv"},
@@ -110,6 +111,15 @@ def config(spec):
                     _ints(box) and len(box) == 4 and min(box[2:]) > 0,
                     "box requires x,y,width,height",
                 )
+            if "foreground_disks" in step:
+                require(
+                    "segment" in models and step["foreground_disks"] is not None,
+                    "foreground_disks requires segment and coordinates",
+                )
+                try:
+                    validate_disks(step["foreground_disks"], box, len(idx))
+                except ValueError as ex:
+                    require(False, str(ex))
             batch = step.get("batch", 4)
             require(
                 type(batch) is int and batch > 0, "batch must be a positive integer"

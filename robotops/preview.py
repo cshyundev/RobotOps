@@ -165,9 +165,18 @@ def render(folder, out, images=None):
         html.append(
             "<p>광류는 다음 입력 행까지의 픽셀 이동입니다. 민트색 선의 주황색 끝점이 도착 위치입니다. 0.35픽셀 미만은 생략했습니다.</p>"
         )
-    if "track" in results or "segment" in results:
+    if "track" in results:
+        html.append("<p>추적점은 첫 프레임에서 찾은 모서리입니다.</p>")
+    if "segment" in results:
+        segment = next(r for r in meta if r["task"] == "segment")
+        disks = segment.get("foreground_disks")
+        method = (
+            "프레임별로 수동 지정한 주황색 원 안쪽을 전경으로 고정했습니다."
+            if disks
+            else "사각형만 사용했습니다."
+        )
         html.append(
-            "<p>추적점은 첫 영상에서 찾은 모서리입니다. 분할은 지정한 사각형을 기준으로 수행합니다.</p>"
+            f"<p>GrabCut은 지정한 사각형 안에서 분할합니다. {method} 민트색은 추정 마스크입니다.</p>"
         )
     cols = {
         "image": "원본",
@@ -205,11 +214,24 @@ def render(folder, out, images=None):
                     )
             html.append("<td>" + png(vis) + "</td>")
         if "segment" in results:
-            html.append(
-                "<td>"
-                + png(Image.fromarray((results["segment"][j] * 255).astype("uint8")))
-                + "</td>"
+            mask = results["segment"][j].astype(bool)
+            if mask.shape != (im.height, im.width):
+                raise ValueError("Segmentation dimensions differ from input")
+            overlay = np.array(im)
+            overlay[mask] = overlay[mask] * 0.35 + np.array([35, 255, 170]) * 0.65
+            overlay = Image.fromarray(overlay)
+            if disks:
+                x, y, r = disks[j]
+                ImageDraw.Draw(overlay).ellipse(
+                    (x - r, y - r, x + r, y + r), outline="#ff9c28", width=1
+                )
+            count = int(mask.sum())
+            note = (
+                f"{count:,} px · {100 * mask.mean():.2f}%"
+                if count
+                else "빈 마스크 · 입력 확인"
             )
+            html.append(f"<td>{png(overlay)}<small>{note}</small></td>")
         if "flow" in results:
             if j < len(idx) - 1:
                 flow = results["flow"][j]

@@ -42,3 +42,23 @@ def test_box_checks(tmp_path):
             h.run("segment", im, box=box)
     with pytest.raises(ValueError):
         h.run("track", [im, im[:4]])
+
+
+def test_foreground_disks_invalidate_only_segmentation(tmp_path):
+    h = Hub("cpu", tmp_path)
+    im = np.random.default_rng(11).integers(0, 255, (32, 48, 3), np.uint8)
+    box = [5, 4, 30, 24]
+    for prompt in ([], [[1, 1, 2]], [[12, 12, 0]], [[12, 12, 1.1]], [[12, 12]]):
+        with pytest.raises(ValueError):
+            h.run("segment", im, box=box, foreground_disks=prompt)
+
+    def run(x):
+        result = h.run("segment", im, box=box, foreground_disks=[[x, 12, 3]])
+        assert result[0, 12, x] and not result[0, 0, 0]
+        assert h.last["foreground_pixels"] == [int(result.sum())]
+        return h.last["digest"]
+
+    a = run(12)
+    assert not h.last["cache_hit"]
+    assert run(12) == a and h.last["cache_hit"]
+    assert run(18) != a and not h.last["cache_hit"]

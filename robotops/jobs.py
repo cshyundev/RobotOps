@@ -318,6 +318,7 @@ def infer(cfg, path):
             images,
             batch=int(cfg.get("batch", 4)),
             box=cfg.get("box"),
+            foreground_disks=cfg.get("foreground_disks"),
             revision=cfg.get("revisions", {}).get(task),
         )
         file = path / (task + ".npy")

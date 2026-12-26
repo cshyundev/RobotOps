@@ -70,7 +70,21 @@ def hardware():
     return info
 
 
-def classical(task, ims, box=None):
+def validate_disks(disks, box, count):
+    if disks is None:
+        return
+    if not isinstance(disks, list) or len(disks) != count or not box:
+        raise ValueError("Provide one foreground disk per frame and a segmentation box")
+    x, y, w, h = box
+    for d in disks:
+        if not isinstance(d, list) or len(d) != 3 or any(type(v) is not int for v in d):
+            raise ValueError("Each foreground disk must be [x,y,radius] in pixels")
+        cx, cy, r = d
+        if r < 1 or cx - r < x or cy - r < y or cx + r >= x + w or cy + r >= y + h:
+            raise ValueError("Foreground disks must be inside the segmentation box")
+
+
+def classical(task, ims, box=None, foreground_disks=None):
     import cv2 as cv
 
     cv.setNumThreads(1)
@@ -80,9 +94,18 @@ def classical(task, ims, box=None):
         if not box:
             raise ValueError("Provide box x,y,w,h")
         out = []
-        for img in rgb:
+        for j, img in enumerate(rgb):
             mask = np.zeros(img.shape[:2], np.uint8)
-            cv.grabCut(img, mask, tuple(box), None, None, 4, cv.GC_INIT_WITH_RECT)
+            if foreground_disks:
+                x, y, w, h = box
+                roi = mask[y : y + h, x : x + w]
+                roi[:] = cv.GC_PR_BGD
+                cx, cy, r = foreground_disks[j]
+                cv.circle(roi, (cx - x, cy - y), 2 * r, cv.GC_PR_FGD, -1)
+                cv.circle(roi, (cx - x, cy - y), r, cv.GC_FGD, -1)
+                cv.grabCut(img, mask, None, None, None, 4, cv.GC_INIT_WITH_MASK)
+            else:
+                cv.grabCut(img, mask, tuple(box), None, None, 4, cv.GC_INIT_WITH_RECT)
             out.append(np.isin(mask, [1, 3]))
         return np.array(out)
     if len(ims) < 2:
@@ -148,7 +171,9 @@ class Hub:
         )
         self.active = key
 
-    def run(self, task, images, batch=4, revision=None, box=None):
+    def run(
+        self, task, images, batch=4, revision=None, box=None, foreground_disks=None
+    ):
         if not isinstance(images, (list, tuple)):
             images = [images]
         ims = [
@@ -160,7 +185,7 @@ class Hub:
         if task not in MODELS and task not in CLASSIC:
             raise ValueError(task)
         if task != "segment":
-            box = None
+            box = foreground_disks = None
         elif box is None or len(box) != 4 or any(type(i) is not int for i in box):
             raise ValueError("segment requires integer box [x, y, width, height]")
         else:
@@ -175,6 +200,9 @@ class Hub:
                 )
             ):
                 raise ValueError("Invalid segmentation box")
+        validate_disks(foreground_disks, box, len(ims))
+        if task == "segment" and len({im.size for im in ims}) > 1:
+            raise ValueError("Segmentation requires equal image sizes")
         if task in ("track", "flow") and (
             len(ims) < 2 or len({im.size for im in ims}) != 1
         ):
@@ -191,6 +219,8 @@ class Hub:
             for p in (["torch", "transformers"] if path else ["opencv-python-headless"])
         ]
         h = hashlib.sha256(str((task, rev, box, device, versions, 3)).encode())
+        if foreground_disks:
+            h.update(repr(foreground_disks).encode())
         for im in ims:
             h.update(str(im.size).encode())
             h.update(im.tobytes())
@@ -214,8 +244,9 @@ class Hub:
                             f,
                             frames=np.stack([np.asarray(x) for x in ims]),
                             box=box or [],
+                            disks=foreground_disks or [],
                         )
-                        script = "from robotops.hub import classical;import sys,numpy as np;d=np.load(sys.argv[1]);np.save(sys.argv[2],classical(sys.argv[3],d['frames'],d['box'].tolist()))"
+                        script = "from robotops.hub import classical;import sys,numpy as np;d=np.load(sys.argv[1]);np.save(sys.argv[2],classical(sys.argv[3],d['frames'],d['box'].tolist(),d['disks'].tolist()))"
                         subprocess.run(
                             [sys.executable, "-c", script, str(f), str(target), task],
                             check=True,
@@ -266,6 +297,12 @@ class Hub:
             shape=list(y.shape),
             digest=h.hexdigest(),
         )
+        if task == "segment":
+            self.last.update(
+                box=box,
+                foreground_disks=foreground_disks,
+                foreground_pixels=y.sum(axis=(1, 2)).tolist(),
+            )
         return y
 
 

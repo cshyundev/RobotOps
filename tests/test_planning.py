@@ -120,3 +120,24 @@ def test_resume_invalid_contents(source, tmp_path):
     record.write_text(json.dumps(row))
     (path / "summary.json").write_text("{")
     assert report.audit(path, resume=True) == initial
+
+
+@pytest.mark.parametrize(
+    "bad", [None, [], [[2, 2, 1]], [[1, 2, 2], [4, 4, 2]], [[2, 2, True], [2, 2, 1]]]
+)
+def test_refuse_bad_foreground_disks(bad):
+    with pytest.raises(ValueError, match="steps"):
+        config(
+            dict(
+                steps=[
+                    dict(
+                        task="infer",
+                        id="a",
+                        frames=[0, 1],
+                        models=["segment"],
+                        box=[0, 0, 10, 10],
+                        foreground_disks=bad,
+                    )
+                ]
+            )
+        )

@@ -7,5 +7,7 @@ steps:
     id: cup-252
     frames: [72, 77, 84, 200]
     models: [depth, embedding, siglip, flow, track, segment]
-    box: [35, 35, 140, 140]
+    box: [55, 93, 58, 64]
+    # Manual foreground disks in source pixels, one [x, y, radius] per frame.
+    foreground_disks: [[96, 113, 5], [96, 113, 5], [96, 113, 5], [74, 138, 5]]
     batch: 2
