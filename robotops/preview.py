@@ -5,6 +5,7 @@ import hashlib
 import io
 import os
 import tempfile
+from contextlib import closing
 from html import escape
 from pathlib import Path
 
@@ -13,6 +14,7 @@ from PIL import Image, ImageDraw
 
 from .arrays import finite, samples
 from .data import load
+from .playback import Playback
 from .util import read, sha
 
 
@@ -161,6 +163,11 @@ def similarities(name, features, idx):
 
 
 def render(folder, out, images=None):
+    with closing(Playback()) as cursor:
+        return _render(folder, out, images, cursor)
+
+
+def _render(folder, out, images, cursor):
     folder = Path(folder)
     m, meta, results = predictions(folder)
     ep = load(m["episode"])
@@ -232,7 +239,7 @@ def render(folder, out, images=None):
     for j, i in enumerate(idx):
         if j >= 16 and not m.get("images_sha256"):
             break
-        im = ep.frame(i, m["camera"]) if images is None else images[j]
+        im = cursor.frame(ep, i, m["camera"]) if images is None else images[j]
         if m.get("images_sha256") and image_digest(im) != m["images_sha256"][j]:
             raise ValueError(f"Input frame {i} has changed")
         if "segment" in results and results["segment"].shape[1:] != (

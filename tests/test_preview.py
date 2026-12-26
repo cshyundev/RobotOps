@@ -167,3 +167,26 @@ def test_preview_batch_schedule(results):
     write(path, rows)
     with pytest.raises(ValueError, match="batches"):
         preview.render(root, out)
+
+
+def test_replay_reuses_one_cursor_and_releases_on_error(results, monkeypatch):
+    root, _ = results
+    calls = []
+
+    class Cursor:
+        def __init__(self):
+            calls.append("open")
+
+        def frame(self, e, i, cam):
+            calls.append(i)
+            if i == 2:
+                raise ValueError("failed to decode")
+            return e.frame(i, cam)
+
+        def close(self):
+            calls.append("close")
+
+    monkeypatch.setattr(preview, "Playback", Cursor)
+    with pytest.raises(ValueError, match="decode"):
+        preview.render(root, root / "out.html")
+    assert calls == ["open", 0, 1, 2, "close"] and not (root / "out.html").exists()
