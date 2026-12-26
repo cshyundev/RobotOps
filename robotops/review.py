@@ -79,6 +79,11 @@ def _report(folder, available, frame_offset=0, frame_limit=12):
                         frame_offset=frame_offset,
                         next_frame_offset=stop if stop < c["count"] else None,
                         revision=revision,
+                        source={
+                            name: item[name]
+                            for name in ("family", "clock", "n", "fingerprint")
+                            if name in item
+                        },
                     )
                 )
             stats.add(item)

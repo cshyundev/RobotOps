@@ -137,6 +137,24 @@ def serve(port=8764, launch=True, rows=None, *, demo=False):
                 raise StaleResult("원본이 변경됐습니다. 새로고침 후 다시 확인하세요.")
             return get(id, revision), revision
 
+    def finding(params):
+        report = params["report"][0]
+        if report not in ("Validation", "Deep"):
+            raise ValueError("Choose a saved report")
+        result = issues(
+            rows,
+            report == "Deep",
+            params["id"][0],
+            key=params["key"][0],
+            frame_offset=int(params.get("offset", ["0"])[0]),
+        )
+        if (
+            result["count"] != 1
+            or result["items"][0]["revision"] != params["result"][0]
+        ):
+            raise StaleResult("검사 기록이 변경됐습니다. 검토 목록을 새로고침하세요.")
+        return result["items"][0]
+
     @lru_cache(320)
     def jpg(id, revision, index, cam):
         e, _ = episode(id, revision)
@@ -225,24 +243,7 @@ def serve(port=8764, launch=True, rows=None, *, demo=False):
                 if page == "overview":
                     return self.send(demo_report if demo else overview(rows))
                 if page == "issue-frames" and not demo:
-                    report = params["report"][0]
-                    if report not in ("Validation", "Deep") or not expected:
-                        raise ValueError("Choose a saved report and revision")
-                    result = issues(
-                        rows,
-                        report == "Deep",
-                        params["id"][0],
-                        key=params["key"][0],
-                        frame_offset=int(params["offset"][0]),
-                    )
-                    if (
-                        result["count"] != 1
-                        or result["items"][0]["revision"] != expected
-                    ):
-                        raise StaleResult(
-                            "검사 기록이 변경됐습니다. 새로고침 후 다시 확인하세요."
-                        )
-                    return self.send(result["items"][0])
+                    return self.send(finding(params))
                 if page == "neighbors" and not demo:
                     return self.send(
                         neighbors(rows, params["id"][0], int(params["i"][0]))
@@ -282,7 +283,26 @@ def serve(port=8764, launch=True, rows=None, *, demo=False):
                 id = params["id"][0]
                 e, revision = episode(id, expected, refresh=page == "episode")
                 if page == "episode":
-                    return self.send(dict(**payload(e), demo=demo, revision=revision))
+                    obj = dict(**payload(e), demo=demo, revision=revision)
+                    if "report" in params and not demo:
+                        from .report import fingerprint
+
+                        saved = finding(params)["source"]
+                        stamp = saved.get("fingerprint")
+                        if (
+                            saved.get("n", len(e)) != len(e)
+                            or saved.get("family", e.src.family) != e.src.family
+                            or saved.get("clock", e.clock) != e.clock
+                            or (
+                                stamp
+                                and stamp
+                                != fingerprint(e, params["report"][0] == "Deep")
+                            )
+                        ):
+                            obj["audit_warning"] = (
+                                "검사 당시와 원본 정보 또는 검사 코드가 다릅니다. 현재 시연을 다시 검사하세요."
+                            )
+                    return self.send(obj)
                 if page == "mesh":
                     return self.send(
                         dict(

@@ -1,18 +1,19 @@
 "use strict";
 let tabName='',panelRequest=0;
-function goToFrame(id,k,cam){
+function goToFrame(id,k,cam,reference){
  $('drawer').close();$('filter').value='';$('family').value='';
- choose(id,k,cam);document.querySelector('main').scrollIntoView({block:'start'});
+ choose(id,k,cam,reference);document.querySelector('main').scrollIntoView({block:'start'});
 }
 function block(label,desc){
  const node=el('section');node.append(el('h2',label));if(desc)node.append(el('p',desc));$('drawerBody').append(node);return node;
 }
 function frameLinks(box,report,issue){
  const size=12;
+ const reference=issue.revision?{report,key:issue.key,result:issue.revision}:null;
  if(!issue.count){
   const open=el('button','시연 열기');
   open.disabled=!issue.available;
-  open.onclick=()=>goToFrame(issue.id,null);
+  open.onclick=()=>goToFrame(issue.id,null,null,reference);
   box.append(open);
   return
  }
@@ -21,7 +22,7 @@ function frameLinks(box,report,issue){
   for(const frame of page.frames){
    const b=el('button','#'+frame);
    b.disabled=!page.available;
-   b.onclick=()=>goToFrame(page.id,frame);
+   b.onclick=()=>goToFrame(page.id,frame,null,reference);
    links.append(b)
   }
   box.replaceChildren(links);
@@ -36,7 +37,7 @@ function frameLinks(box,report,issue){
    b.onclick=async()=>{
     for(const btn of pager.querySelectorAll('button'))btn.disabled=true;
     info.textContent='조회 중…';
-    const query=new URLSearchParams({report,id:page.id,key:page.key,offset,rev:page.revision});
+    const query=new URLSearchParams({...reference,id:page.id,offset});
     try{
      const next=await get('issue-frames?'+query);
      if(pager.isConnected)draw(next)

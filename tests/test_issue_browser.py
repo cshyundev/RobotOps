@@ -108,6 +108,44 @@ def test_issue_filter_and_paging(tmp_path):
             row.get_by_role("button", name="마지막", exact=True).click()
             row.get_by_role("button", name="#50", exact=True).click()
             sync.expect(page.locator("#photos")).to_have_attribute("data-frame", "50")
+            page.click("#review")
+            sync.expect(
+                row.get_by_role("button", name="#2", exact=True)
+            ).to_be_visible()
+            save(1)
+            row.get_by_role("button", name="#2", exact=True).click()
+            sync.expect(page.locator("#error")).to_contain_text("기록이 변경")
+            sync.expect(page.locator("#photos img")).to_have_count(0)
+
+            page.click("#review")
+            row.get_by_role("button", name="마지막", exact=True).click()
+            np.savez(
+                path,
+                t=np.arange(5) / 30,
+                x=np.arange(5),
+                rgb=np.zeros((5, 8, 8, 3), np.uint8),
+            )
+            row.get_by_role("button", name="#49", exact=True).click()
+            sync.expect(page.locator("#error")).to_contain_text("행 범위")
+            sync.expect(page.locator("#photos img")).to_have_count(0)
+            page.click("#review")
+            row.get_by_role("button", name="#1", exact=True).click()
+            sync.expect(page.locator("#photos")).to_have_attribute("data-frame", "1")
+            sync.expect(page.locator("#error")).to_contain_text("다시 검사")
+            for link in [
+                "frame=-1",
+                "frame=1.5",
+                "frame=999",
+                "frame=NaN",
+                "frame=",
+                "frame=1&cam=absent",
+            ]:
+                page.goto(base + "#demo?" + link)
+                page.reload()
+                sync.expect(page.locator("#error")).to_contain_text(
+                    "행 범위" if "cam=" not in link else "카메라"
+                )
+                sync.expect(page.locator("#photos img")).to_have_count(0)
             assert not errors
         finally:
             proc.terminate()

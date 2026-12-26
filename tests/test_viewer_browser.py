@@ -94,7 +94,7 @@ def test_real_browser(tmp_path):
             page.evaluate("setFrame(5)")
             assert page.evaluate("dots[0][0].visible")
             held = []
-            page.route("**/episode?id=b", lambda route: held.append(route), times=1)
+            page.route("**/episode?id=b*", lambda route: held.append(route), times=1)
             page.click("#review")
             page.get_by_role("button", name="#6", exact=True).click()
             for _ in range(60):
