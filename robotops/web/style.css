@@ -61,3 +61,6 @@ dialog::backdrop{background:#060b11ba;backdrop-filter:blur(4px)}dialog .bar{heig
 aside.empty #family,aside.empty #filter,aside.empty #list{display:none}
 #family,#filter{min-width:0;width:100%}
 @media(max-width:850px){aside.empty:has(#sourceInfo[hidden]){display:none}}
+
+.similar button:disabled{opacity:1;cursor:default;border-color:var(--line);color:var(--muted)}
+.similar button:disabled strong{color:var(--amber)}

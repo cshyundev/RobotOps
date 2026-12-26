@@ -207,7 +207,7 @@ def issues(
     return dict(report=report, count=len(items), items=items[offset : offset + limit])
 
 
-def neighbors(rows, id, frame, limit=8):
+def neighbors(rows, id, frame, limit=8, *, revision_for=None):
     if (
         type(limit) is not int
         or type(frame) is not int
@@ -234,14 +234,18 @@ def neighbors(rows, id, frame, limit=8):
             f"일부만 색인됨 · {len(ids)}편 포함, {len(manifest['errors'])}편 제외"
         )
 
-    def current(key):
-        if "source_stamps" not in manifest:
-            return
-        stamps = manifest["source_stamps"]
-        if not isinstance(stamps, dict) or stamps.get(key) != source_stamp(rows[key]):
+    def current(row):
+        key = row["id"]
+        src = rows[key]
+        # Capture the version first so a later edit cannot be stamped as current.
+        result = dict(row, revision=revision_for(src)) if revision_for else row
+        if "source_stamps" in manifest and manifest["source_stamps"][
+            key
+        ] != source_stamp(src):
             raise ValueError(
                 f"검색 원본 변경 · {key} · robotctl index로 색인을 갱신하세요."
             )
+        return result
 
     index = manifest["rows"]
     valid = [
@@ -251,8 +255,8 @@ def neighbors(rows, id, frame, limit=8):
     ]
     if not valid:
         raise ValueError("선택한 에피소드의 색인이 없습니다.")
-    current(id)
     _, j = min(valid)
+    reference = current(index[j])
     scores = np.clip(matrix @ matrix[j], -1.0, 1.0)
     results = []
     used = {id}
@@ -261,11 +265,10 @@ def neighbors(rows, id, frame, limit=8):
         key = r["id"]
         if key not in rows or key in used:
             continue
-        current(key)
-        results.append(dict(**r, similarity=round(float(scores[pos]), 5)))
+        results.append(dict(current(r), similarity=round(float(scores[pos]), 5)))
         used.add(key)
         if len(results) == limit:
             break
     if not results:
         warnings.append("현재 등록된 다른 시연의 대표 프레임이 없습니다.")
-    return {"reference": index[j], "results": results, "warnings": warnings}
+    return {"reference": reference, "results": results, "warnings": warnings}

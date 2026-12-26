@@ -265,9 +265,20 @@ def serve(port=8764, launch=True, rows=None, *, demo=False):
                 if page == "issue-frames" and not demo:
                     return self.send(finding(params))
                 if page == "neighbors" and not demo:
-                    return self.send(
-                        neighbors(rows, params["id"][0], int(params["i"][0]))
+                    result = neighbors(
+                        rows,
+                        params["id"][0],
+                        int(params["i"][0]),
+                        revision_for=_revision,
                     )
+                    if (
+                        expected is not None
+                        and expected != result["reference"]["revision"]
+                    ):
+                        raise StaleResult(
+                            "기준 시연이 변경됐습니다. 새로고침 후 다시 선택하세요."
+                        )
+                    return self.send(result)
                 if page == "catalog":
                     details = []
                     selected = rows

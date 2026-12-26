@@ -131,9 +131,14 @@ function renderNear(obj){
  const cards=el('div',undefined,'similar');s.append(cards);
  for(const r of obj.results){
   const b=el('button'),im=el('img');
-  im.alt=r.title;im.loading='lazy';im.src=uri('frame',r.id)+'&cam='+encodeURIComponent(r.cam)+'&i='+r.frame;
+  im.alt=r.title;im.loading='lazy';
+  im.onerror=()=>{
+   b.disabled=true;
+   b.replaceChildren(el('strong','영상 읽기 실패','WARN'),el('div',r.title),el('small',r.cam+' · #'+r.frame),el('p','결과를 새로고침하세요.'))
+  };
+  im.src=uri('frame',r.id)+'&cam='+encodeURIComponent(r.cam)+'&i='+r.frame+'&rev='+r.revision;
   b.append(im,el('strong',r.family+' · '+r.similarity.toFixed(3)),el('div',r.title),el('small',r.cam+' · #'+r.frame));
-  b.onclick=()=>goToFrame(r.id,r.frame,r.cam);cards.append(b);
+  b.onclick=()=>goToFrame(r.id,r.frame,r.cam,{rev:r.revision});cards.append(b);
  }
 }
 async function panel(which){
@@ -143,7 +148,7 @@ async function panel(which){
  $('drawerBody').replaceChildren(el('p','불러오는 중…'));
  if(!$('drawer').open)$('drawer').showModal();
  try{
-  const obj=await get(which==='near'?uri('neighbors',e.id)+'&i='+i:'overview');
+  const obj=await get(which==='near'?uri('neighbors',e.id)+'&i='+i+'&rev='+e.revision:'overview');
   if(seq!==panelRequest)return;
   $('drawerBody').replaceChildren();$('drawerBody').scrollTop=0;
   for(const note of obj.errors||[])$('drawerBody').append(el('p',note,'WARN'));
