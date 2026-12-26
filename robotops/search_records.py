@@ -151,6 +151,7 @@ def load_search(folder):
         if (
             not _digest(saved)
             or saved != _hash(manifest)
+            or ("model_sha256" in manifest and not _digest(manifest["model_sha256"]))
             or not _digest(manifest.get("matrix_sha256"))
         ):
             raise ValueError("색인 목록이 손상되었습니다. 다시 생성하세요.")
@@ -207,6 +208,8 @@ def verify_search(folder, catalog=None):
         revision=info.get("revision"),
         errors=errors,
     )
+    if "model_sha256" in info:
+        result["model_sha256"] = info["model_sha256"]
     if catalog is not None:
         result["sources"] = _compare(ids, info.get("source_stamps", {}), catalog)
     return result

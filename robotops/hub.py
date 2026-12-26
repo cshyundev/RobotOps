@@ -16,6 +16,7 @@ from PIL import Image
 from .arrays import finite, samples
 from .frames import FrameStore
 from .util import STATE, read, sha, write
+from .weights import snapshot_digest
 
 MODELS = {
     "depth": "depth-anything/Depth-Anything-V2-Small-hf",
@@ -186,14 +187,14 @@ class Hub:
 
             getattr(torch, self.device).empty_cache()
 
-    def _init(self, task, path):
+    def _init(self, task, path, identity):
         from transformers import (
             AutoImageProcessor,
             AutoModel,
             AutoModelForDepthEstimation,
         )
 
-        key = (task, path)
+        key = (task, path, identity)
         if self.active == key:
             return
         self.unload()
@@ -220,6 +221,7 @@ class Hub:
         foreground_disks=None,
         *,
         mmap_output=False,
+        expected_model=None,
     ):
         if isinstance(images, FrameStore):
             ims = images
@@ -260,6 +262,11 @@ class Hub:
         if task in ("track", "flow") and (len(ims) < 2 or len(set(sizes)) != 1):
             raise ValueError("Tracking requires two or more equal-size images")
         path = snapshot(task, revision) if task in MODELS else None
+        identity = snapshot_digest(path) if path else None
+        if expected_model is not None and identity != expected_model:
+            raise ValueError(
+                f"Model files changed since planning: {task}. Check local files and retry."
+            )
         if path and self.device == "auto":
             self.device = hardware()["device"]
         device = self.device if path else "cpu"
@@ -277,7 +284,7 @@ class Hub:
         requested = min(batch, len(ims))
         batches = []
         if path:
-            h.update(f"batch={requested}".encode())
+            h.update(f"model={identity},batch={requested}".encode())
         if foreground_disks:
             h.update(repr(foreground_disks).encode())
         for im in ims:
@@ -294,7 +301,10 @@ class Hub:
                 if not path:
                     y = _stream_classical(dest, task, ims, box, foreground_disks)
                 else:
-                    self._init(task, path)
+                    self._init(task, path, identity)
+                    if snapshot_digest(path) != identity:
+                        self.unload()
+                        raise ValueError("Model files changed during loading")
                     import torch
 
                     def infer(part):
@@ -328,7 +338,12 @@ class Hub:
                     y = np.concatenate(
                         [infer(ims[i : i + batch]) for i in range(0, len(ims), batch)]
                     )
+                    if snapshot_digest(path) != identity:
+                        self.unload()
+                        raise ValueError("Model files changed during inference")
                     _save_cache(dest, y, batches)
+            elif path and snapshot_digest(path) != identity:
+                raise ValueError("Model files changed during cache lookup")
         self.last = dict(
             task=task,
             provider=MODELS.get(task),
@@ -343,6 +358,7 @@ class Hub:
         )
         if path:
             self.last.update(
+                model_sha256=identity,
                 batch_requested=batch,
                 batch_sizes=batches,
                 batch_split=len(batches) > (len(ims) + requested - 1) // requested,

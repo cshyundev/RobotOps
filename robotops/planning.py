@@ -213,6 +213,7 @@ def plan(spec, *, verify_assets=False):
     from .data import catalog, load
     from .hub import snapshot
     from .inputs import capture
+    from .weights import snapshot_digest
 
     spec = copy.deepcopy(config(spec))
     sources = None
@@ -281,6 +282,7 @@ def plan(spec, *, verify_assets=False):
                             continue
                         p = snapshot(model, revisions.get(model))
                         revisions[model] = p.name
+                        row.setdefault("model_sha256", {})[model] = snapshot_digest(p)
                     row["revisions"] = revisions
         elif task == "inspect":
             path = Path(step["path"]).expanduser().resolve(strict=True)

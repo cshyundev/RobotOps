@@ -14,6 +14,7 @@ def scene(tmp_path, monkeypatch):
     monkeypatch.setenv("ROBOTOPS_REPORTS", str(tmp_path))
     monkeypatch.setattr(search, "STATE", tmp_path / "state", raising=False)
     monkeypatch.setattr(search, "snapshot", lambda *a: Path("local"), raising=False)
+    monkeypatch.setattr(search, "snapshot_digest", lambda path: "1" * 64)
     rows = {}
     for i, k in enumerate(("a", "b", "c")):
         f = tmp_path / (k + ".npz")
@@ -262,3 +263,21 @@ def test_detect_bad_staged_files_before_publishing(scene, monkeypatch, name):
     with pytest.raises(ValueError):
         search.search_index(folder, 2)
     assert previous == {k: (folder / k).read_bytes() for k in files}
+
+
+def test_index_binds_to_local_model_files(scene, monkeypatch):
+    from robotops.search_records import verify_search
+
+    folder, _, calls = scene
+    search.search_index(folder, 1)
+    assert verify_search(folder)["model_sha256"] == "1" * 64
+    monkeypatch.setattr(search, "snapshot_digest", lambda path: "3" * 64)
+    assert search.search_index(folder, 1)["reused"] == 0
+    assert verify_search(folder)["model_sha256"] == "3" * 64
+    assert len(calls) == 6
+    before = (folder / "frames.json").read_bytes()
+    identities = iter(["3" * 64, "4" * 64])
+    monkeypatch.setattr(search, "snapshot_digest", lambda path: next(identities))
+    with pytest.raises(RuntimeError, match="Model files changed"):
+        search.search_index(folder, 1)
+    assert (folder / "frames.json").read_bytes() == before

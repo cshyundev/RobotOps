@@ -593,7 +593,12 @@ def step(id, j):
         plan = evidence.checked_plan(job(id), state)
         if plan is None or "inputs" not in plan[j]:
             raise ValueError("Missing input plan. Use retry to create a new job.")
-        result = infer(cfg, path, expected=plan[j]["inputs"])
+        result = infer(
+            cfg,
+            path,
+            expected=plan[j]["inputs"],
+            expected_models=plan[j].get("model_sha256"),
+        )
     elif cfg["task"] == "inspect":
         from .research import export
 
@@ -606,7 +611,7 @@ def step(id, j):
         raise ValueError(f"Audit found failures, see {path / 'index.html'}")
 
 
-def infer(cfg, path, *, expected=None):
+def infer(cfg, path, *, expected=None, expected_models=None):
     from .data import load
     from .frames import FrameStore
     from .inputs import capture, compare
@@ -624,10 +629,10 @@ def infer(cfg, path, *, expected=None):
         if expected is not None:
             compare(expected, observed, cfg)
         del e
-        return _run_inference(cfg, path, images, idx, camera, observed)
+        return _run_inference(cfg, path, images, idx, camera, observed, expected_models)
 
 
-def _run_inference(cfg, path, images, idx, camera, observed):
+def _run_inference(cfg, path, images, idx, camera, observed, expected_models):
     import numpy as np
 
     from .arrays import samples
@@ -646,6 +651,7 @@ def _run_inference(cfg, path, images, idx, camera, observed):
             foreground_disks=cfg.get("foreground_disks"),
             revision=cfg.get("revisions", {}).get(task),
             mmap_output=True,
+            expected_model=(expected_models or {}).get(task),
         )
         file = path / (task + ".npy")
         if isinstance(arr, np.memmap):

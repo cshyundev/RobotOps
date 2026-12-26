@@ -25,6 +25,7 @@ def base(tmp_path, monkeypatch):
         jobs, "missing_model_packages", lambda: ["torch"], raising=False
     )
     monkeypatch.setattr(hub, "snapshot", lambda *args: Path("a" * 40))
+    monkeypatch.setattr("robotops.weights.snapshot_digest", lambda path: "1" * 64)
     src = tmp_path / "demo.npz"
     np.savez(src, timestamp=np.arange(3), rgb=np.zeros((3, 24, 24, 3), np.uint8))
     write(tmp_path / "sources.json", {"demo": str(src)})

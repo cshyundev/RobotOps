@@ -1,6 +1,9 @@
 """Inspect a local model snapshot without loading a model or allocating tensors."""
 
+import hashlib
+import json
 import re
+from functools import lru_cache
 from pathlib import Path
 
 from .util import file_stamp, read, sha
@@ -87,3 +90,33 @@ def inspect_snapshot(task, folder, *, hash_weights=False):
         valid=True,
         files_present=True,
     )
+
+
+def _asset_files(folder):
+    files = [folder / "config.json", folder / "preprocessor_config.json"]
+    if not (folder / "model.safetensors").is_file():
+        files.append(folder / "model.safetensors.index.json")
+    files.extend(sorted(_shards(folder)))
+    return tuple((p.name, p.resolve(strict=True), file_stamp(p)) for p in files)
+
+
+@lru_cache(maxsize=64)
+def _asset_hash(path, stamp):
+    # A local file replacement or in-place edit changes the cache key.
+    digest = sha(path)
+    if (
+        path.parent.name == "blobs"
+        and re.fullmatch("[0-9a-f]{64}", path.name)
+        and digest != path.name
+    ):
+        raise ValueError(f"SHA-256 mismatch for model asset {path.name}")
+    return digest
+
+
+def snapshot_digest(folder):
+    """Bind a cache entry to the actual local weights and image preprocessing."""
+    before = _asset_files(folder)
+    parts = [(name, _asset_hash(resolved, stamp)) for name, resolved, stamp in before]
+    if _asset_files(folder) != before:
+        raise ValueError("Model files changed while computing their digest")
+    return hashlib.sha256(json.dumps(parts, separators=(",", ":")).encode()).hexdigest()

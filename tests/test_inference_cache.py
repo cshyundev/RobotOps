@@ -90,6 +90,7 @@ def simulated_model(tmp_path, monkeypatch):
     monkeypatch.setattr(
         hub_module, "snapshot", lambda *args: tmp_path / "fixed_revision"
     )
+    monkeypatch.setattr(hub_module, "snapshot_digest", lambda path: "1" * 64)
     engine = Hub("cpu", tmp_path / "cache")
     monkeypatch.setattr(engine, "_init", lambda *a: None)
     engine.processor = lambda images, **kw: {
@@ -153,3 +154,18 @@ def test_non_oom_and_single_fail_once(tmp_path, monkeypatch):
             engine.run("depth", images[:n], batch=n)
         assert calls == [n]
         assert not list(engine.cache.rglob("*.npy"))
+
+
+def test_model_identity_changes_in_same_revision(tmp_path, monkeypatch):
+    engine, images, calls = simulated_model(tmp_path, monkeypatch)
+    engine.run("depth", images)
+    assert engine.last["model_sha256"] == "1" * 64
+    first = engine.last["digest"]
+    monkeypatch.setattr("robotops.hub.snapshot_digest", lambda path: "2" * 64)
+    calls.clear()
+    with pytest.raises(ValueError, match="changed since planning"):
+        engine.run("depth", images, expected_model="1" * 64)
+    assert not calls
+    engine.run("depth", images)
+    assert calls and not engine.last["cache_hit"] and engine.last["digest"] != first
+    assert engine.last["model_sha256"] == "2" * 64

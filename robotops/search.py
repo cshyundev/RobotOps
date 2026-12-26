@@ -14,6 +14,7 @@ import numpy as np
 from .data import catalog, load
 from .hub import Hub, snapshot
 from .util import STATE, file_stamp, publish_files, read, sha, write
+from .weights import snapshot_digest
 
 
 def source_stamp(src, *, recursive=True):
@@ -117,7 +118,7 @@ def _valid(matrix, count):
     )
 
 
-def _sample(src, count, hub, revision):
+def _sample(src, count, hub, revision, identity):
     e = load(src)
     if not e.cameras or len(e) == 0:
         raise ValueError("no image")
@@ -135,7 +136,8 @@ def _sample(src, count, hub, revision):
         image.thumbnail((512, 512))
         ims.append(image)
     result = np.asarray(
-        hub.run("embedding", ims, batch=4, revision=revision), dtype=np.float32
+        hub.run("embedding", ims, batch=4, revision=revision, expected_model=identity),
+        dtype=np.float32,
     )
     if not _valid(result, len(ims)) or hub.last["revision"] != revision:
         raise ValueError("Invalid visual embedding or model revision")
@@ -173,7 +175,9 @@ def search_index(
         ids = list(sources) if ids is None else list(ids)
         if not ids or len(set(ids)) != len(ids) or set(ids) - set(sources):
             raise ValueError("Select unique, available episode IDs")
-        revision = snapshot("embedding").name
+        path = snapshot("embedding")
+        revision = path.name
+        identity = snapshot_digest(path)
         hub = Hub(device=device)
         rows, features, errors = [], [], []
         reused = 0
@@ -184,12 +188,14 @@ def search_index(
                 src = sources[id]
                 try:
                     stamp = source_stamp(src)
-                    # v2 uses the camera-wide normalized RGB conversion.
-                    key = _hash([2, stamp, count, revision, device])
+                    # v3 pins the local processor and model files as well as the revision.
+                    key = _hash([3, stamp, count, revision, device, identity])
                     file = STATE / "search-cache" / (key + ".json")
                     cached = None if force else _cached(file, src, count, revision)
                     if cached is None:
-                        part, vectors, model = _sample(src, count, hub, revision)
+                        part, vectors, model = _sample(
+                            src, count, hub, revision, identity
+                        )
                         if source_stamp(src) != stamp:
                             raise ValueError("Source changed while indexing")
                         record = dict(
@@ -229,7 +235,11 @@ def search_index(
                 stage,
                 rows,
                 features,
-                dict(device=",".join(sorted(devices)), revision=revision),
+                dict(
+                    device=",".join(sorted(devices)),
+                    revision=revision,
+                    model_sha256=identity,
+                ),
                 errors,
                 len(ids),
                 stamps=stamps,
@@ -252,6 +262,8 @@ def search_index(
                     ),
                 )
                 raise RuntimeError(f"Source changed while indexing: {changed[:5]}")
+            if snapshot_digest(path) != identity:
+                raise RuntimeError("Model files changed while indexing")
             publish_files(stage, out, ("embeddings.npy", "index.html", "frames.json"))
         (out / "last-error.json").unlink(missing_ok=True)
         return dict(
@@ -276,6 +288,8 @@ def save(out, rows, features, model, errors, total, *, stamps=None):
         rows=[{k: v for k, v in r.items() if k != "thumb"} for r in rows],
         errors=errors,
     )
+    if "model_sha256" in model:
+        info["model_sha256"] = model["model_sha256"]
     if stamps is not None:
         info["source_stamps"] = stamps
     # Dot products in blocks avoid an unbounded N × N allocation.

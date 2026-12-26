@@ -153,3 +153,58 @@ def test_missing_optional_models_only_block_explicit_diagnosis(folder, monkeypat
     info = doctor.doctor(weights=["embedding"])
     assert not info["ok"] and info["models"]["embedding"]["files_present"]
     assert not info["models"]["embedding"]["valid"]
+
+
+@pytest.mark.parametrize(
+    "asset", ["model.safetensors", "preprocessor_config.json", "config.json"]
+)
+def test_digest_tracks_same_revision_and_restoration(folder, asset, monkeypatch):
+    import os
+
+    calls = []
+
+    def count(path):
+        calls.append(path)
+        return sha(path)
+
+    monkeypatch.setattr(weights, "sha", count)
+    original = weights.snapshot_digest(folder)
+    assert weights.snapshot_digest(folder) == original and len(calls) == 3
+    file = folder / asset
+    stat = file.stat()
+    raw = file.read_bytes()
+    replacement = file.with_suffix(".new")
+    replacement.write_bytes(raw[:-1] + bytes([raw[-1] ^ 1]))
+    os.utime(replacement, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    replacement.replace(file)
+    assert weights.snapshot_digest(folder) != original and len(calls) == 4
+    file.write_bytes(raw)
+    assert weights.snapshot_digest(folder) == original
+
+
+def test_digest_rejects_change_during_read(folder, monkeypatch):
+    def change(path):
+        digest = sha(path)
+        if path.name == "model.safetensors":
+            (folder / "config.json").write_text("{}")
+        return digest
+
+    monkeypatch.setattr(weights, "sha", change)
+    with pytest.raises(ValueError, match="changed"):
+        weights.snapshot_digest(folder)
+
+
+def test_digest_includes_all_shards_and_index(folder):
+    single = folder / "model.safetensors"
+    single.rename(folder / "one.safetensors")
+    file = folder / "two.safetensors"
+    save_file({"other": np.ones(2, np.float32)}, file)
+    index = folder / "model.safetensors.index.json"
+    mapping = dict(test="one.safetensors", other="two.safetensors")
+    write(index, dict(weight_map=mapping))
+    start = weights.snapshot_digest(folder)
+    save_file({"other": np.zeros(2, np.float32)}, file)
+    changed = weights.snapshot_digest(folder)
+    assert start != changed
+    write(index, dict(weight_map=mapping, metadata=dict(total_size=24)))
+    assert weights.snapshot_digest(folder) != changed
