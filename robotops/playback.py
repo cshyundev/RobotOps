@@ -11,20 +11,52 @@ from .util import file_stamp
 
 
 class _Cursor:
-    def __init__(self):
+    def __init__(self, rewind_bytes):
+        self.rewind_bytes = rewind_bytes
+        self.rewind = OrderedDict()
+        self.retained = 0
         self.lock = threading.Lock()
         self.file = self.frames = None
         self.previous = -1
 
+    def clear_rewind(self):
+        self.rewind.clear()
+        self.retained = 0
+
     def reset(self):
+        self.clear_rewind()
         self.frames = None
         self.previous = -1
         if self.file is not None:
             self.file.close()
             self.file = None
 
+    def remember(self, frame):
+        size = sum(p.buffer_size for p in frame.planes)
+        if size <= 0 or size > self.rewind_bytes or frame.pts in self.rewind:
+            return
+        while self.retained + size > self.rewind_bytes:
+            _, (_, cost) = self.rewind.popitem(last=False)
+            self.retained -= cost
+        self.rewind[frame.pts] = (frame, size)
+        self.retained += size
+
     def read(self, path, index, times):
         target = int(times[index])
+        # Preserve the decoder position on a hit. A later forward read can
+        # continue from the actual last decoded frame.
+        if target in self.rewind:
+            return self.rewind[target][0].to_image()
+        if (
+            self.rewind
+            and index > 16
+            and next(reversed(self.rewind)) < times[index - 16]
+        ):
+            self.clear_rewind()
+        # Only collect frames already decoded while seeking backwards. Never
+        # seek to an earlier keyframe merely to populate this cache.
+        reverse = self.rewind_bytes > 0 and 0 < self.previous - index <= 32
+        earliest = int(times[max(0, index - 16)]) if reverse else None
         if self.frames is None or not 0 < index - self.previous <= 16:
             self.reset()
             self.file = av.open(str(path))
@@ -38,13 +70,18 @@ class _Cursor:
                 return item.to_image()
             if item.pts is None or item.pts > target:
                 break
+            if reverse and item.pts >= earliest:
+                self.remember(item)
         return None
 
 
 class Playback:
     """Keep one serialized decoder per live video, independently across cameras."""
 
-    def __init__(self, capacity=6):
+    def __init__(self, capacity=6, *, rewind_bytes=0):
+        if type(rewind_bytes) is not int or rewind_bytes < 0:
+            raise ValueError("Expected non-negative rewind bytes per cursor")
+        self.rewind_bytes = rewind_bytes
         if capacity < 1:
             raise ValueError("positive decoder capacity required")
         self.capacity = capacity
@@ -85,7 +122,9 @@ class Playback:
                 _, old = self.cursors.popitem(last=False)
                 with old.lock:
                     old.reset()
-            c = self.cursors.setdefault(key, _Cursor())
+            c = self.cursors.get(key)
+            if c is None:
+                c = self.cursors[key] = _Cursor(self.rewind_bytes)
             self.cursors.move_to_end(key)
             # Acquire before releasing the pool lock so eviction cannot orphan
             # an active decoder. No code holding a cursor takes the pool lock.

@@ -71,7 +71,8 @@ def test_playback_offsets_seek_and_eviction(tmp_path):
         player.frame(episode, 0, "left")
 
 
-def test_concurrent_playback(tmp_path):
+@pytest.mark.parametrize("budget", [0, 2**20])
+def test_concurrent_playback(tmp_path, budget):
     from concurrent.futures import ThreadPoolExecutor
 
     from robotops.data import Episode, Source
@@ -86,7 +87,7 @@ def test_concurrent_playback(tmp_path):
         "index",
         cameras=dict(enumerate(paths)),
     )
-    player = Playback(2)
+    player = Playback(2, rewind_bytes=budget)
     with av.open(str(paths[0])) as f:
         ref = [v.to_image().tobytes() for v in f.decode(video=0)]
     indices = [(i % 3, i * 5 % 24) for i in range(42)]
@@ -170,3 +171,127 @@ def test_replaced_video_with_same_mtime_and_size_reopens_decoder(tmp_path):
         assert old.file is None and len(pool.cursors) == 1
     finally:
         pool.close()
+
+
+@pytest.mark.parametrize("budget", [0, 1, 18000, 1024 * 1024])
+def test_backward_step_cache_on_variable_rate_video(tmp_path, budget):
+    from robotops.data import Episode, Source
+    from robotops.playback import Playback
+
+    path = tmp_path / "local.mp4"
+    movie(path, [3 + i + (11 if i >= 28 else 0) for i in range(60)])
+    episode = Episode(
+        Source("trial", "Test", "cam", path),
+        np.arange(50),
+        "index",
+        cameras=dict(cam=path),
+        meta={"offsets": {"cam": 5}},
+    )
+    player = Playback(capacity=1, rewind_bytes=budget)
+    with av.open(str(path)) as f:
+        ref = [v.to_image().tobytes() for v in f.decode(video=0)]
+
+    def check(i):
+        im = player.frame(episode, i, "cam")
+        assert im.tobytes() == ref[i + 5]
+        im.thumbnail((16, 16))
+        cursor = next(iter(player.cursors.values()))
+        assert cursor.retained == sum(cost for _, cost in cursor.rewind.values())
+        assert 0 <= cursor.retained <= budget
+        if budget < 2:
+            assert not cursor.rewind
+        return cursor
+
+    try:
+        cursor = check(41)
+        assert not cursor.rewind
+        check(40)
+        if budget >= 18000:
+            assert cursor.rewind
+            original = cursor.file
+            before = cursor.previous
+            check(39)
+            check(39)
+            assert cursor.file is original and cursor.previous == before
+            check(41)
+            assert cursor.file is original
+        for i in [
+            *range(39, 2, -1),
+            4,
+            6,
+            14,
+            13,
+            25,
+            26,
+            29,
+            24,
+            23,
+            22,
+            23,
+            35,
+            34,
+            44,
+            45,
+            44,
+            43,
+            44,
+            0,
+        ]:
+            check(i)
+    finally:
+        player.close()
+    assert not cursor.rewind and not cursor.retained and cursor.file is None
+
+
+@pytest.mark.parametrize("budget", [-1, False, 1.5])
+def test_rewind_budget_is_bytes(budget):
+    from robotops.playback import Playback
+
+    with pytest.raises(ValueError):
+        Playback(rewind_bytes=budget)
+
+
+def test_rewind_cache_is_released_on_eviction(tmp_path):
+    from robotops.data import Episode, Source
+    from robotops.playback import Playback
+
+    paths = [tmp_path / f"{n}.mp4" for n in range(2)]
+    for p in paths:
+        movie(p, range(36))
+    episode = Episode(
+        Source("trial", "Test", "cam", paths[0]),
+        np.arange(36),
+        "index",
+        cameras=dict(a=paths[0], b=paths[1]),
+    )
+    player = Playback(capacity=1, rewind_bytes=2**20)
+    try:
+        player.frame(episode, 22, "a")
+        player.frame(episode, 21, "a")
+        old = next(iter(player.cursors.values()))
+        assert old.rewind and old.retained > 0
+        player.frame(episode, 20, "b")
+        assert not old.rewind and old.retained == 0 and old.file is None
+    finally:
+        player.close()
+
+
+def test_forward_navigation_releases_backward_frames(tmp_path):
+    from robotops.data import load_dataset
+    from robotops.playback import Playback
+
+    p = tmp_path / "clip.mp4"
+    movie(p, range(48))
+    ep = load_dataset(p)[0]
+    player = Playback(1, rewind_bytes=2**20)
+    try:
+        player.frame(ep, 22, "video")
+        player.frame(ep, 21, "video")
+        cursor = next(iter(player.cursors.values()))
+        assert cursor.retained > 0
+        opened = cursor.file
+        for row in range(22, 40):
+            player.frame(ep, row, "video")
+        assert not cursor.rewind and cursor.retained == 0 and cursor.file is opened
+    finally:
+        player.close()

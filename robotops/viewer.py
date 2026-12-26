@@ -135,7 +135,7 @@ def serve(port=8764, launch=True, rows=None, *, demo=False):
         except (OSError, ValueError):
             # The catalog route retries this read and shows a recoverable error.
             rows = {}
-    playback = Playback()
+    playback = Playback(rewind_bytes=16 * 2**20)
     lock = threading.Lock()
 
     @lru_cache(2)
