@@ -174,3 +174,37 @@ def test_offline_browser_filter_and_download(folder, tmp_path, monkeypatch):
         assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
         assert not errors
         browser.close()
+
+
+@pytest.mark.parametrize("ext", ["html", "json"])
+def test_omit_notes_removes_text_from_the_file(folder, tmp_path, monkeypatch, ext):
+    dest = tmp_path / f"share.{ext}"
+    run(monkeypatch, folder, dest, "--omit-notes")
+    raw = dest.read_text()
+    assert "no limit" not in raw and "whole episode" not in raw and "leak" not in raw
+    assert "arm" in raw and "empty" in raw
+    if ext == "json":
+        data = read(dest)
+        assert not data["audit"]["notes_included"]
+        assert all(not c["note"] for e in data["episodes"] for c in e["checks"])
+    else:
+        assert "검사 설명을 제외" in raw
+
+
+def test_existing_file_created_during_export_is_preserved(
+    folder, tmp_path, monkeypatch
+):
+    from robotops import audit_view
+
+    dest = tmp_path / "late.json"
+    original = audit_view.os.link
+
+    def compete(temp, out):
+        dest.write_text("other writer")
+        return original(temp, out)
+
+    monkeypatch.setattr(audit_view.os, "link", compete)
+    with pytest.raises(SystemExit) as err:
+        run(monkeypatch, folder, dest)
+    assert err.value.code == 2 and dest.read_text() == "other writer"
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["audit", "late.json"]

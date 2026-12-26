@@ -134,11 +134,12 @@ PASS는 실행한 규칙의 통과다. WARN은 사람이 확인할 후보, FAIL�
 ./robotctl report ../Validation ./review.html
 ./robotctl report ../Validation ./all-checks.json
 ./robotctl report ../Validation ./issues.json --issues-only
+./robotctl report ../Validation ./review-without-notes.html --omit-notes
 ```
 
 - `report`는 완료된 검사 폴더를 검증하고, 그 폴더 밖에 새 파일을 만든다. 기존 파일과 원본 검사 기록은 덮어쓰지 않는다. 옛 보고서에 해시가 없으면 해당 시연 수를 표시한다. 검사 진행 중이거나 세부 결과와 합계가 다르면 중단한다.
 - HTML은 모든 검사와 행 번호를 파일 하나에 담는다. 화면에 적용한 필터는 HTML의 내용 자체를 지우지 않는다. JSON의 `audit`은 전체 검사 집계, `filters`는 내보내기 조건, `episodes`는 해당 조건에 맞는 시연과 검사다. `--issues-only`는 JSON에만 사용할 수 있으며 FAIL과 WARN만 남긴다. `frames`는 0부터 시작하고, 5–8은 5, 6, 7, 8행을 뜻한다. 원본 영상과 모델은 포함되지 않는다.
-- 검토용 파일에는 시연 ID, 분류, 검사 설명이 들어간다. 오류 메시지에 로컬 경로가 있을 수 있으므로 전달 전에 확인한다. 원본 보고서의 해시 검증과 `diff`에는 검사 폴더를 사용한다.
+- 검토용 파일에는 시연 ID, 분류, 검사 설명이 들어간다. 오류 메시지에 로컬 경로가 있을 수 있으므로 전달 전에 확인한다. `--omit-notes`로 HTML과 JSON에서 검사 설명 전체를 뺄 수 있다. 화면에 보이지 않는 저장 데이터에서도 설명이 제거된다. 시연 ID와 분류, 검사명은 남는다. 원본 보고서의 해시 검증과 `diff`에는 검사 폴더를 사용한다.
 
 ## 검사 전후 비교
 

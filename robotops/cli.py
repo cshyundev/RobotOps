@@ -62,6 +62,11 @@ def dispatch():
             p.add_argument("--deep", action="store_true")
         if name == "report":
             p.add_argument(
+                "--omit-notes",
+                action="store_true",
+                help="Remove all free-text check notes from the exported file",
+            )
+            p.add_argument(
                 "--issues-only",
                 action="store_true",
                 help="Include only WARN and FAIL in JSON output",
@@ -220,7 +225,9 @@ def dispatch():
     elif c == "report":
         from .audit_view import export
 
-        print(export(a.audit, a.out, issues_only=a.issues_only))
+        print(
+            export(a.audit, a.out, issues_only=a.issues_only, omit_notes=a.omit_notes)
+        )
     elif c == "watch":
         from .night import watch
 
