@@ -1,0 +1,276 @@
+"""Checks return evidence, frame rows and applicability. No inferred task success."""
+
+import numpy as np
+
+from .geometry import robot
+from .util import read, sha
+
+
+def windows(t, mask, horizon):
+    if horizon <= 0 or not np.all(np.diff(t) > 0):
+        raise ValueError("positive horizon and increasing time required")
+    end = np.searchsorted(t, t + horizon - 1e-8)
+    end = end[end < len(t)]
+    invalid = np.r_[0, np.cumsum(~np.asarray(mask, bool))]
+    return invalid[end + 1] == invalid[: len(end)]
+
+
+def validate(e, deep=False, checks=()):
+    rows = []
+    a = e.arrays
+    n = len(e)
+    t = e.t
+    o = e.src.options
+
+    def add(key, status, note, frames=()):
+        ii = np.unique(np.asarray(frames, int))
+        rows.append(
+            dict(key=key, status=status, note=note, count=len(ii), frames=ii.tolist())
+        )
+
+    def test(key, bad, note, level="FAIL", offset=0):
+        ii = np.flatnonzero(bad) + offset
+        add(key, level if len(ii) else "PASS", note, ii)
+
+    def skip(key, note):
+        add(key, "SKIP", note)
+
+    if not n:
+        add("rows", "FAIL", "빈 에피소드")
+        return rows
+    bad = [k for k, x in a.items() if len(x) != n]
+    if o.get("length") and n != o["length"]:
+        bad += ["metadata"]
+    add("rows", "FAIL" if bad else "PASS", ", ".join(bad) or f"{n:,} rows")
+    nonfinite = np.zeros(n, bool)
+    for k, x in a.items():
+        if len(x) == n:
+            nonfinite |= ~np.isfinite(x).reshape(n, -1).all(1)
+    if a:
+        test("finite", nonfinite | ~np.isfinite(t), "수치 채널과 시각의 유한값")
+    else:
+        skip("finite", "검사할 수치 채널 없음")
+    if not np.isfinite(t).all():
+        test("timestamp.finite", ~np.isfinite(t), "비정상 시각")
+    if e.src.path.suffix == ".parquet" and (o.get("info") or e.meta.get("sidecar")):
+        schema = read(o.get("info") or e.meta["sidecar"])["features"]
+        errors = []
+        for k, field in schema.items():
+            dtype = field.get("dtype", "")
+            if not dtype.startswith(("bool", "float", "int", "uint")):
+                continue
+            if k not in a:
+                errors.append(k + " missing")
+                continue
+            shape = list(a[k].shape[1:]) or [1]
+            if field.get("shape") and shape != field["shape"]:
+                errors.append(k + " shape")
+        add(
+            "schema.shape",
+            "FAIL" if errors else "PASS",
+            ", ".join(errors) or "숫자 필드와 메타데이터 차원 일치",
+        )
+        if "episode_index" in a and o.get("ep") is not None:
+            test("episode.index", a["episode_index"] != o["ep"], "에피소드 ID")
+    if "frame_index" in a:
+        test(
+            "frame_index", np.diff(a["frame_index"]) != 1, "연속 프레임 번호", offset=1
+        )
+    if e.clock in ("index", "nominal") or n < 2:
+        skip("clock", "원본 타임스탬프 없음")
+    else:
+        dt = np.diff(t)
+        test("clock", ~np.isfinite(dt) | (dt <= 0), e.clock + " · 증가 순서", offset=1)
+        if np.all(dt > 0):
+            med = np.median(dt)
+            test(
+                "interval",
+                np.abs(dt / med - 1) > 0.25,
+                f"간격 중앙값 {med * 1000:.2f} ms 대비 ±25%",
+                "WARN",
+                1,
+            )
+        if e.clock in ("nominal", "derived"):
+            skip("capture.jitter", "촬영 원시각 미제공")
+    if o.get("sha256") and deep:
+        add(
+            "file.sha256",
+            "PASS" if sha(e.src.path) == o["sha256"] else "FAIL",
+            "manifest SHA-256",
+        )
+    else:
+        skip("file.sha256", "참조 해시 필요 · 전체 검사는 --deep")
+    for name, v in e.cameras.items():
+        key = "video." + name
+        try:
+            if isinstance(v, np.ndarray):
+                size = len(v)
+            elif v.is_dir():
+                test(
+                    key,
+                    [not (v / f"{i}.jpg").is_file() for i in range(n)],
+                    "JPEG 시퀀스",
+                )
+                if deep:
+                    for i in range(n):
+                        e.frame(i, name)
+                continue
+            else:
+                import av
+
+                with av.open(str(v)) as f:
+                    s = f.streams.video[0]
+                    s.cctx.thread_type = "AUTO"
+                    s.cctx.thread_count = 4
+                    size = s.frames
+                    if deep or not size:
+                        size = 0
+                        prev = None
+                        badpts = []
+                        for frame in f.decode(s):
+                            if prev is not None and (
+                                frame.pts is None or frame.pts <= prev
+                            ):
+                                badpts.append(size)
+                            prev = frame.pts
+                            size += 1
+                        add(
+                            "pts." + name,
+                            "WARN" if badpts else "PASS",
+                            "스트림 PTS 증가 순서",
+                            badpts,
+                        )
+            ok = (
+                size >= n + e.meta.get("offsets", {}).get(name, 0)
+                if o.get("shared")
+                else size == n
+            )
+            add(
+                key,
+                "PASS" if ok else "FAIL",
+                f"{size} frames · " + ("전체" if deep else "메타데이터"),
+            )
+        except Exception as ex:
+            add(key, "FAIL", str(ex)[:180])
+    if not e.cameras:
+        skip("video", "연결된 영상 없음")
+    for name, x in a.items():
+        if name.endswith("_offset_ms"):
+            test(
+                name,
+                np.abs(x) > 20,
+                f"20 ms 초과 · 중앙값 {np.median(x):.2f} ms",
+                "WARN",
+            )
+        if name.endswith("_confidence"):
+            test(name, x < 0.7, "신뢰도 < 0.70", "WARN")
+        if name == "qc.pose_ambiguous":
+            test(name, x.reshape(n, -1).any(1), "원본 자세 모호 표시", "WARN")
+        if name == "valid.frame":
+            test(name, ~x.astype(bool), "원본 프레임 유효성", "WARN")
+        if x.shape in [(n, 3, 3), (n, 4, 4)]:
+            r = x[:, :3, :3]
+            with np.errstate(invalid="ignore"):
+                err = np.maximum(
+                    np.abs(np.linalg.det(r) - 1),
+                    np.max(np.abs(r.swapaxes(-1, -2) @ r - np.eye(3)), axis=(1, 2)),
+                )
+            test(
+                "SO3." + name,
+                ~np.isfinite(err) | (err > 1e-4),
+                "직교성과 행렬식 · 허용 오차 1e-4",
+            )
+            if x.shape[-1] == 4:
+                test(
+                    "SE3." + name,
+                    np.max(abs(x[:, 3] - [0, 0, 0, 1]), axis=1) > 1e-5,
+                    "동차 좌표 마지막 행",
+                )
+        if x.shape == (n, 4) and ("quat" in name.lower() or "xyzw" in name.lower()):
+            test(
+                "quat." + name,
+                abs(np.linalg.norm(x, axis=1) - 1) > 1e-3,
+                "단위 쿼터니언",
+            )
+    if e.src.family == "EgoDex" and "leftHand_confidence" not in a:
+        skip("confidence", "손 추적 신뢰도 없음")
+    for name, p in e.paths.items():
+        if len(p) == n:
+            test(
+                "jump." + name,
+                np.linalg.norm(np.diff(p, axis=0), axis=-1) > 0.08,
+                "행 간 8 cm 초과 후보 · m 단위 가정",
+                "WARN",
+                1,
+            )
+    if e.labels and e.clock != "index":
+        b = np.array([[x["start_ms"], x["end_ms"]] for x in e.labels])
+        invalid = (
+            (b[:, 0] < 0)
+            | (b[:, 1] <= b[:, 0])
+            | (b[:, 1] > (t[-1] + (np.median(np.diff(t)) if n > 1 else 0)) * 1000 + 1)
+        )
+        add(
+            "annotation.bounds",
+            "WARN" if invalid.any() else "PASS",
+            f"{len(b)}개 중 범위 밖 {invalid.sum()}개",
+            np.minimum(n - 1, np.searchsorted(t, b[invalid, 0] / 1000)),
+        )
+    if e.robot:
+        r = e.robot
+        lim = {j["name"]: j["limits"] for j in robot(r["path"])[1]}
+        q = r["q"]
+        lower = [lim[k].get("lower", -np.inf) for k in r["names"]]
+        upper = [lim[k].get("upper", np.inf) for k in r["names"]]
+        test(
+            "joint.position",
+            ((q < np.asarray(lower) - 1e-6) | (q > np.asarray(upper) + 1e-6)).any(1),
+            "URDF 관절 범위",
+        )
+        if "speed_limit_ratio" in a:
+            x = a["speed_limit_ratio"]
+            test(
+                "joint.speed",
+                x > 1 + 1e-6,
+                f"평균 속도 / URDF 한도 · 최대 {x.max():.2f}×",
+                "WARN",
+            )
+        else:
+            skip("joint.speed", "유효한 간격과 속도 한도 필요")
+    else:
+        skip("joint", "관절명과 URDF 연결 필요")
+    if "Target" in e.paths and e.robot.get("links"):
+        tcp = e.robot["links"][e.robot["tcp"]]
+        mm = np.linalg.norm(tcp[:, :3, 3] - a["xyz"], axis=1) * 1000
+        deg = np.degrees(
+            np.arccos(
+                np.clip(
+                    (np.einsum("nij,nij->n", tcp[:, :3, :3], a["R"]) - 1) / 2, -1, 1
+                )
+            )
+        )
+        bad = (mm > 5) | (deg > 3) | ~np.isfinite(mm + deg)
+        test(
+            "FK.target",
+            bad,
+            f"5 mm / 3° · 최대 {mm.max():.1f} mm, {deg.max():.1f}°",
+            "WARN",
+        )
+        if np.all(np.diff(t) > 0):
+            for h in (0.4, 0.8, 1.6):
+                valid = windows(t, ~bad, h)
+                if len(valid):
+                    test(
+                        f"FK.window.{h}",
+                        ~valid,
+                        f"{h}s · {valid.sum()}/{len(valid)} 구간 통과",
+                        "WARN",
+                    )
+                else:
+                    skip(f"FK.window.{h}", "길이 부족")
+    else:
+        skip("FK.target", "같은 기준계의 TCP 목표와 관절 궤적 필요")
+    skip("collision", "환경 및 접촉 모델 미검증")
+    for check in checks:
+        rows.extend(check(e))
+    return rows

@@ -1,0 +1,140 @@
+# RobotOps 0.2
+
+로봇 시연을 검토하고 같은 실험을 다시 실행하기 위한 로컬 Python 도구다. 원본 데이터의 형식을 유지하고 읽을 때만 공통 인터페이스를 적용한다.
+
+## 시작하기
+
+1. 먼저 `./robotctl doctor --gpu`로 데이터 경로, 사용 가능한 로컬 모델 파일, 여유 공간과 추론 장치를 확인한다. 모델 파일이 있다는 표시만으로 추론 성공을 보장하지 않는다.
+2. `./robotctl view`로 뷰어를 열고 상단에서 **검토 목록**을 누른다. 기본 검사와 전체 디코딩 중 하나를 선택하고 경고 행의 프레임 번호를 누르면 원래 시연으로 이동한다. 저장된 보고서를 읽으므로 데이터가 바뀌었을 때는 새 검사가 필요하다.
+3. **비슷한 장면**은 현재 위치에 가장 가까운 색인 프레임을 기준으로 다른 시연 최대 8개를 찾는다. 기준 프레임이 표시된다. **실험 기록**의 추론 버튼을 누르면 해당 실험의 첫 입력 프레임이 열린다. 주소의 # 뒤에 시연 ID, 프레임과 카메라가 저장되므로 같은 서버에서 새로고침해도 위치를 유지한다.
+4. `./robotctl plan examples/night.yaml`에서 작업 범위와 카메라, 모델 리비전을 먼저 확인한다. 실제 검증과 추론은 submit으로 실행한다. 모델 로딩, 입력의 모든 행 디코딩 또는 사용자 command 실행은 plan에서 수행하지 않는다.
+
+이 Mac의 실행 파일은 인접한 outputs 폴더의 Validation, Deep, Search를 읽는다. 새 설치에서는 ROBOTOPS_REPORTS에 위 세 폴더를 담을 상위 디렉터리를 지정할 수 있다. 예를 들어 다음과 같이 별도의 검증 결과를 만든다.
+
+```bash
+export ROBOTOPS_REPORTS="$PWD/my-reports"
+./robotctl audit "$ROBOTOPS_REPORTS/Validation" --ids cup-252 cup-39
+./robotctl index "$ROBOTOPS_REPORTS/Search" --samples 3
+./robotctl view
+```
+
+## Mac에서 바로 열기
+
+**Open RobotOps.command**를 더블클릭한다. 열린 터미널을 종료하면 뷰어도 끝난다. 웹 서버는 127.0.0.1의 빈 포트를 쓴다. 원본 경로와 캐시는 로컬에 유지한다.
+
+1. UMI 컵 252번에서 **다음 이상 구간**을 누른다. 프레임 77, 92, 361, 367, 368에서 직전 구간의 Panda 관절 평균 속도가 한도를 넘는다. 신호의 첫 행은 표시용 0이다. 원래 UMI가 기록한 관절값으로 오해하지 않도록 주의한다. 이 관절 궤적은 기존 Panda IK의 결과다.
+2. Mobile UMI를 선택해 네 영상을 나란히 본다. 촬영 시각과 명목 시각의 차이는 clock_delta_ms로 본다. 시연의 같은 행에 있는 영상끼리 표시하며 장치 간 시각 오차는 보정하지 않는다.
+3. G1의 0번과 81번은 관절 이름으로 매핑한 29축을 골반 기준으로 표시한다. 이동 경로와 Dex3 손가락은 재구성하지 않는다. 그리드는 시각화 보조선이다.
+4. EgoDex의 256번은 좌우 손 신뢰도를 각각 확인한다. SubtaskBench에는 라벨 경계가 파란색으로 보인다. 신호 그래프를 클릭하면 프레임을 이동하고 드래그와 휠로 3D 시점을 조절한다.
+
+큰 파일의 재생은 시간에 맞춰 화면 갱신을 건너뛸 수 있다. 카메라 왼쪽 위 숫자가 실제 요청한 행이다. 정밀 비교 시 일시정지 후 해당 번호를 확인한다. 영상 파일의 임의 탐색은 패킷의 표시 시각을 정렬해 행 번호를 매핑한다. 처음 멀리 이동하면 파일을 한 번 훑으므로 시간이 걸릴 수 있다. 시각이 중복되거나 색인을 만들 수 없으면 처음부터 순서대로 디코딩한다. 별도의 기록 시각이 없는 MP4는 재생 시간과 레이블 위치를 평균 FPS로 추정한다. 가변 FPS 영상에서는 이 추정 시각과 실제 시각이 다를 수 있다.
+
+**Check Overnight.command**를 열면 인접한 Deep 폴더의 전체 검사 진행률을 표시한다. 같은 폴더를 검사 중인 RobotOps 프로세스가 있으면 그대로 관찰하고, 중단되어 있고 미완료일 때만 저장된 결과를 재사용해 한 번 재개한다. 소스만 이동한 경우 먼저 필요한 데이터가 있는지 확인한다.
+
+## CLI
+
+아래 예시는 이 폴더 기준이다. Mac에서는 동봉한 실행 파일을 쓴다. 다른 컴퓨터에서는 Python 3.12와 uv로 설치하고 robotctl을 사용한다. 실행 파일이 이동하면 uv로 새 환경을 만든다. 데이터와 가중치는 소스 배포본에 들어 있지 않다.
+
+```bash
+./robotctl catalog --family G1
+./robotctl check cup-252 --deep
+./robotctl audit ./audit-run --ids cup-252 mobile-0 g1-0
+./robotctl export cup-252 ./cup-signals
+./robotctl add copied ./cup-signals/signals.npz
+./robotctl check copied
+./robotctl gpu
+./robotctl models
+./robotctl submit examples/night.yaml
+./robotctl status
+```
+
+```bash
+uv sync --frozen --all-extras
+uv run --all-extras pytest -q
+uv run --all-extras ruff check robotops tests
+uv run --all-extras robotctl view
+```
+
+**저장 위치**　이 Mac에서 동봉한 실행 파일은 프로젝트의 work/state에 작업, 입력 설정 복사본, 소스 복사본, 로그와 추론 캐시를 둔다. 이동 설치 또는 Python 패키지의 기본값은 ~/.local/share/robotops다. ROBOTOPS_HOME으로 위치를 고정할 수 있다. 패키지는 macOS와 Linux용이다. Windows에서는 fcntl과 프로세스 그룹에 맞는 별도 실행기가 필요하다.
+
+## 등록 정보 관리
+
+`sources`는 사용자가 직접 등록한 데이터의 접근 상태를 출력한다. 한 파일이 이동해도 접근 가능한 다른 데이터는 계속 쓸 수 있다. `relocate NAME NEW_PATH`로 등록 경로를 고치고 `remove NAME`으로 등록만 해제한다. 새로 등록한 일반 폴더는 최초 파일의 이름과 ID를 고정한다. 이후 추가된 파일의 ID는 이름 기준으로 생성해 목록 순서가 달라져도 기존 시연을 가리킨다. 원래 이름으로 파일 내용을 교체한 경우에는 같은 ID가 유지된다. 0.1에서 등록한 일반 폴더에는 고정 기록이 없어 파일명 기반 ID를 사용하므로 catalog에서 변경된 ID를 확인한다. CLI 오류의 원문이 필요하면 ROBOTOPS_DEBUG=1을 사용한다.
+
+## 입력 추가와 내보내기
+
+```bash
+./robotctl add sample /absolute/path/to/dataset
+./robotctl catalog --family Local
+./robotctl view
+```
+
+- 자동 검색은 ~/workspace/umi, ~/workspace/human_ego 및 ~/Dataset/SubtaskBench의 기존 로컬 배치를 따른다. ROBOTOPS_WORKSPACE와 ROBOTOPS_BENCH로 변경할 수 있다. 추가한 경로는 sources.json에 기록한다.
+- LeRobot v2의 chunk별 episode 파일, v3의 meta/episodes 및 공유 Parquet와 영상 파일에서 에피소드를 찾는다. 경로와 열 이름이 다른 배포본에는 어댑터가 필요하다. 여러 에피소드가 섞인 파일은 LeRobot 루트로 등록한다. 파일 하나만 등록하면 하나의 시연으로 읽는다.
+- 일반 NPZ, HDF5, Zarr v2 그룹은 시간축이 첫 번째인 숫자 배열을 읽는다. RGB는 N×H×W×3이다. Parquet의 숫자 열과 같은 이름의 MP4도 읽는다. 자동 추론이 어려운 메타데이터, 사용자 정의 코덱 및 중첩 스키마는 맞춤 어댑터에서 처리한다. 신뢰할 수 있는 로컬 파일만 등록한다.
+- MP4 옆에 같은 이름의 JSON을 두면 아래 형식으로 초 단위 timestamp, 프레임별 signals와 밀리초 단위 segments를 가져온다. 시간축이 없는 DexUMI 등의 행 번호는 초로 변환하지 않는다.
+- export는 파생 숫자 배열과 메타데이터를 NPZ와 JSON으로 내보낸다. 0.2부터 signals.npz와 metadata.json을 같은 폴더에 보관한 뒤 signals.npz를 등록하면 원래 시간축과 시각의 출처, 채널명, 자료형, 구간 레이블이 복원된다. JSON이 누락되거나 바뀌면 다시 열 때 오류가 표시된다. JSON에는 원본의 로컬 경로가 담긴다. 영상과 로봇 모델은 복사하지 않으므로 이 파일만으로 카메라 및 로봇 검사를 재현할 수 없다. 센서와 명령의 의미를 변환하거나 학습용 LeRobot 릴리스를 만들지는 않는다.
+- fetch는 HTTPS URL, 검증할 SHA-256과 출력 경로를 받아 일치할 때만 저장한다. 원격 데이터셋 검색이나 약관 승인을 자동화하지 않는다.
+
+```json
+{"timestamp":[0.0,0.04],"signals":{"grip":[0.02,0.03]},"segments":[{"start_ms":0,"end_ms":80,"label":"close"}]}
+```
+
+## 검증 규칙
+
+PASS는 실행한 규칙의 통과다. WARN은 사람이 확인할 후보, FAIL은 데이터 또는 읽기 실패, SKIP은 적용할 수 없거나 실행하지 않은 항목이다. 전체 통과를 하나의 정책 성능 점수로 환산하지 않는다.
+
+| 검사 | 기준 |
+|---|---|
+| rows, finite, schema | 행 수, 유한값, 제공된 LeRobot 수치 필드의 차원 |
+| clock, interval | 기록 또는 파생 시각의 증가 순서와 간격 중앙값 대비 25% 편차 |
+| video, pts, file | 기본은 영상 헤더, --deep은 전체 디코딩, PTS 순서, 참조 해시가 제공된 SubtaskBench의 파일 비교 |
+| geometry | 회전 직교성 및 행렬식, 단위 쿼터니언, 행 사이 8 cm 초과 이동 후보 |
+| sensor | 개별 신뢰도 0.7 미만, 카메라 시각 차이 20 ms 초과, 원본 품질 플래그 |
+| joint, FK | URDF의 위치와 평균 속도 한도, 비교 가능한 Panda 목표가 있을 때 위치 5 mm와 방향 3° |
+| FK.window | 지정 시각 이후 첫 행까지 모든 원본 행의 FK 오차 기준을 검사한다. 속도와 충돌은 포함하지 않는다. |
+| annotation | 명목 시각상 범위를 벗어난 구간과 역전된 구간을 표시한다. 경고만으로 라벨을 자르지 않는다. |
+
+`audit OUT --deep --resume`은 에피소드마다 JSON을 저장하고 HTML과 summary.json을 갱신한다. 재개 시 경로, 파일 크기, 수정 시각, 옵션과 관련 소스 코드 지문을 활용한다. 동일 크기와 수정 시각을 유지한 변경을 탐지하려면 새 출력 폴더에서 전체 검사를 시작한다. 같은 폴더에 대한 두 번째 검사와 다른 검사 범위로 재개하는 요청은 거부한다. 첫 실행에서 --ids를 생략하면 전체 목록을 선택한다. 0.2의 --resume에서는 --ids를 생략하면 selection.json에 저장한 대상만 이어서 검사한다. 이전에 등록한 시연이 사라지면 해당 ID를 알린다. 결과 JSON의 내용이 바뀌었거나 확인용 해시가 없는 시연은 다시 검사한다. 빈 목록은 오류다. 작업 성공, 충돌, 동적 균형, 센서 교정의 절대 정확도, 학습 효과는 검증 대상에서 제외했다.
+
+## 추론과 검색
+
+```python
+from robotops import load, validate
+from robotops.hub import Hub
+episode = load("cup-252")
+evidence = validate(episode)
+hub = Hub()
+features = hub.run("embedding", [episode.frame(i) for i in (72, 77)])
+print(features.shape, hub.last)
+hub.unload()
+```
+
+| 작업 | 구현 | 출력 |
+|---|---|---|
+| depth | Depth Anything V2 Small | 상대 깊이 |
+| embedding | DINOv2 Base | CLS 특징 |
+| siglip | SigLIP 2 Base | 비전 인코더 풀링 특징 |
+| flow | Farnebäck | 연속 입력 쌍의 2D 변위 |
+| track | Shi–Tomasi 및 Lucas–Kanade | 2D 모서리와 추적 유효성 |
+| segment | GrabCut | x, y, 너비, 높이 박스 기반 마스크 |
+
+모델은 로컬에 있는 가중치를 사용한다. 미리 받을 때는 `./robotctl download depth REVISION`처럼 40자리 모델 커밋을 지정한다. 자동 장치 선택은 CUDA, MPS, CPU 순이다. 추론 배열을 재사용하기 전에 SHA-256, 크기, 형식과 유한값을 확인한다. 불완전한 캐시와 이전 버전의 무결성 정보가 없는 캐시는 처음 한 번 다시 계산한다. 추론 결과는 입력 RGB, 가중치 버전, 패키지 버전, 장치와 옵션에 따라 캐시한다. GPU 메모리가 부족하면 배치를 나눠 다시 시도한다. 1장도 처리할 수 없으면 실패를 기록한다. OpenCV는 macOS의 FFmpeg 라이브러리 중복을 피하려고 별도 프로세스로 실행한다.
+
+`./robotctl index OUT --samples 3`은 각 시연의 15%, 50%, 85% 시점을 뽑고 한 카메라에서 DINOv2 특징을 추출한다. index.html은 다른 시연 중 유사도가 가장 높은 10개를 표시한다. embeddings.npy의 행 순서는 frames.json과 같다. 동일 장면, 동일 작업, 중복 시연을 자동 확정하지 않는다. 로컬 HTML에는 데이터셋 이미지가 포함되므로 원본 데이터의 이용 조건을 따른다.
+
+## 실험 실행과 이력
+
+- examples/night.yaml은 검증 및 추론 예제다. examples/all.yaml은 모든 에피소드의 전체 디코딩 예제다. 제출 시 검사 대상 ID 목록과 카메라 및 모델 리비전을 작업별 job.json에 고정한다. 파일 내용 자체는 복제하지 않으므로 실행 전 원본 교체는 피한다. 한 호스트의 동일한 작업 폴더에서 한 작업씩 실행한다. GPU 가용량에 따라 여러 호스트로 자동 배치하지 않는다.
+- `./robotctl logs ID`, `results ID`, `cancel ID`, `resume ID`, `retry ID`를 지원한다. resume은 완료한 단계와 검사한 에피소드를 재사용한다. 소스를 변경한 뒤에는 retry로 새 실행을 만든다. 강제 종료 뒤에는 worker로 이전 실행 상태를 정리한 후 재개한다. 사용자 지정 command는 신뢰하는 로컬 YAML의 argv만 사용하고 결과 파일은 작업 디렉터리에 저장한다. 부수 효과가 있는 command를 자동으로 재실행하지 않는다.
+- 각 작업의 step-00, step-01 폴더에 실제 결과를 둔다. completed는 실행 종료를 뜻한다. 데이터 검증 결과는 summary.json의 FAIL과 WARN을 확인한다. check와 audit을 CLI에서 직접 호출하면 FAIL이 있을 때 종료 코드 2를 반환한다.
+- `./robotctl remote SSH_ALIAS examples/night.yaml`은 명시적으로 지정한 호스트로 패키지 코드, 잠금 파일, YAML을 보낸다. 새 폴더에서 uv로 환경을 만들고 실행 후 결과를 rsync로 가져온다. 등록된 호스트 키, 비대화형 SSH, rsync, uv, 원격 데이터와 모델이 필요하다. 원본 데이터나 토큰을 복사하지 않는다. 이 환경에서 실서버 검증은 하지 않았다.
+- `./robotctl lineage ID REGISTRY_URL`은 Robot Lineage SDK로 로컬 실행 영수증을 준비한다. 실제 게시에는 --publish와 해당 저장소 인증이 필요하다. 재시도 시 저장한 영수증을 사용한다. 소스, 설정, 모델 리비전과 결과 파일 해시를 기록한다. 이 도구가 로컬 파일에 임의의 정식 데이터 릴리스 ID를 부여하지 않는다.
+- `./robotctl inspect PATH OUT.json`은 로컬 Python 정의와 import, Markdown 또는 텍스트 PDF의 섹션과 키워드, 관련 링크 위치를 추출한다. 논문 내용 검증, OCR, 코드 실행은 수행하지 않는다.
+- `./robotctl mcp`는 stdio 서버다. 목록 조회, 단일 에피소드 검사, 작업 상태, 명시적으로 요청한 추론 제출을 제공한다. 해당 프로젝트의 .agents/skills/robotops-local에서 사용 지침을 볼 수 있다.
+
+## 확장 지점
+
+data.py의 Source와 Episode가 파일별 스키마를 공통화한다. geometry.py의 자세 행렬은 자식 좌표를 부모 좌표로 옮겨 쓴다. 회전은 라디안, 위치는 m, 쿼터니언 관례는 xyzw다. 원본의 단위와 좌표 관례가 다르면 어댑터에서 명시적으로 처리한다. `validate(episode, checks=[my_check])`의 사용자 함수는 key, status, note, count, frames가 있는 딕셔너리 목록을 반환한다.
+
+뷰어의 Three.js 라이선스는 robotops/web/THREE-LICENSE.txt에 있다. 데이터, 로봇 메시와 가중치는 각 제공처의 조건을 따른다.

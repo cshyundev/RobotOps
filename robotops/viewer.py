@@ -1,0 +1,165 @@
+"""Loopback-only episode inspector. No arbitrary filesystem or shell endpoints."""
+
+import io
+import json
+import mimetypes
+import threading
+import webbrowser
+from functools import lru_cache
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+import numpy as np
+
+from .checks import validate
+from .data import catalog, load
+from .geometry import mesh_data
+from .review import neighbors, overview
+
+WEB = Path(__file__).with_name("web")
+
+
+def clean(a):
+    x = np.asarray(a).astype(float).round(6)
+    if np.isfinite(x).all():
+        return x.tolist()
+    return np.where(np.isfinite(x), x, None).tolist()
+
+
+def payload(e):
+    if not len(e):
+        raise ValueError("빈 에피소드입니다.")
+    data = {}
+    for k, v in e.arrays.items():
+        if len(v) != len(e) or v.ndim > 3 or v[0].size > 128:
+            continue
+        x = v.reshape(len(v), -1)
+        if k.startswith("capture_ts_ns."):
+            x = (x - x[0]) * 1e-9
+            k += " Δs"
+        data[k] = clean(x)
+    return dict(
+        id=e.src.id,
+        family=e.src.family,
+        title=e.src.title,
+        t=clean(e.t),
+        clock=e.clock,
+        cameras=list(e.cameras),
+        paths={k: clean(x) for k, x in e.paths.items()},
+        signals=data,
+        labels=e.labels,
+        checks=validate(e),
+        robot=bool(e.robot),
+        names=e.robot.get("names", []),
+        q=clean(e.robot.get("q", [])),
+    )
+
+
+def serve(port=8764, launch=True, rows=None):
+    rows = rows or catalog()
+    lock = threading.Lock()
+
+    @lru_cache(2)
+    def get(id):
+        return load(rows[id])
+
+    def episode(id):
+        with lock:
+            return get(id)
+
+    @lru_cache(320)
+    def jpg(id, index, cam):
+        e = episode(id)
+        im = e.frame(index, cam)
+        im.thumbnail((864, 540))
+        s = io.BytesIO()
+        im.save(s, "JPEG", quality=85)
+        return s.getvalue()
+
+    class HTTP(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def send(self, data, mime="application/json", code=200):
+            if not isinstance(data, bytes):
+                data = json.dumps(data, ensure_ascii=False, allow_nan=False).encode()
+            self.send_response(code)
+            self.send_header("Content-Type", mime)
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header(
+                "Cache-Control",
+                "no-store" if mime == "application/json" else "private, max-age=60",
+            )
+            self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header(
+                "Content-Security-Policy",
+                "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; frame-ancestors 'none'",
+            )
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_GET(self):
+            if self.headers.get("Host", "").split(":")[0] not in (
+                "127.0.0.1",
+                "localhost",
+            ):
+                return self.send({}, code=403)
+            try:
+                url = urlparse(self.path)
+                page = url.path[1:] or "index.html"
+                params = parse_qs(url.query)
+                if page in (
+                    "index.html",
+                    "style.css",
+                    "app.js",
+                    "review.js",
+                    "three.min.js",
+                ):
+                    return self.send(
+                        (WEB / page).read_bytes(), mimetypes.guess_type(page)[0]
+                    )
+                if page == "overview":
+                    return self.send(overview(rows))
+                if page == "neighbors":
+                    return self.send(
+                        neighbors(rows, params["id"][0], int(params["i"][0]))
+                    )
+                if page == "catalog":
+                    return self.send(
+                        [
+                            dict(id=s.id, family=s.family, title=s.title)
+                            for s in rows.values()
+                        ]
+                    )
+                if page not in ("episode", "mesh", "frame"):
+                    return self.send({}, code=404)
+                id = params["id"][0]
+                e = episode(id)
+                if page == "episode":
+                    return self.send(payload(e))
+                if page == "mesh":
+                    return self.send(
+                        dict(
+                            parts=mesh_data(e.robot["path"]),
+                            matrix={
+                                k: clean(m[:, :3, :].reshape(len(e), 12))
+                                for k, m in e.robot["links"].items()
+                            },
+                        )
+                    )
+                return self.send(
+                    jpg(id, int(params["i"][0]), params["cam"][0]), "image/jpeg"
+                )
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            except Exception as ex:
+                self.send(dict(error=str(ex)), code=422)
+
+    server = ThreadingHTTPServer(("127.0.0.1", port), HTTP)
+    url = f"http://127.0.0.1:{server.server_port}/"
+    print(url, flush=True)
+    if launch:
+        webbrowser.open(url)
+    server.serve_forever()

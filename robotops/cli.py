@@ -1,0 +1,208 @@
+import argparse
+import json
+import re
+import sys
+from pathlib import Path
+
+from . import jobs
+from .checks import validate
+from .data import catalog, load
+from .util import read, write
+
+
+def dispatch():
+    parser = argparse.ArgumentParser(prog="robotctl")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    for name, args in {
+        "catalog": [],
+        "sources": [],
+        "remove": ["name"],
+        "relocate": ["name", "path"],
+        "doctor": [],
+        "add": ["name", "path"],
+        "check": ["id"],
+        "view": [],
+        "audit": ["out"],
+        "watch": ["out"],
+        "gpu": [],
+        "index": ["out"],
+        "models": [],
+        "download": ["task", "revision"],
+        "fetch": ["url", "sha256", "out"],
+        "submit": ["file"],
+        "plan": ["file"],
+        "status": [],
+        "logs": ["id"],
+        "results": ["id"],
+        "retry": ["id"],
+        "resume": ["id"],
+        "worker": [],
+        "cancel": ["id"],
+        "_step": ["id", "index"],
+        "mcp": [],
+        "inspect": ["path", "out"],
+        "export": ["id", "out"],
+        "lineage": ["id", "registry"],
+        "remote": ["host", "file"],
+    }.items():
+        p = sub.add_parser(name)
+        for key in args:
+            p.add_argument(key)
+        if name in ("check", "audit"):
+            p.add_argument("--deep", action="store_true")
+        if name == "audit":
+            p.add_argument("--ids", nargs="+")
+            p.add_argument("--resume", action="store_true")
+        if name == "doctor":
+            p.add_argument("--gpu", action="store_true")
+        if name == "index":
+            p.add_argument("--samples", type=int, default=3)
+        if name == "catalog":
+            p.add_argument("--family")
+        if name == "view":
+            p.add_argument("--port", type=int, default=0)
+            p.add_argument("--no-open", action="store_true")
+        if name == "submit":
+            p.add_argument("--queue-only", action="store_true")
+        if name == "lineage":
+            p.add_argument("--publish", action="store_true")
+    a = parser.parse_args()
+    c = a.cmd
+
+    def show(x):
+        print(json.dumps(x, ensure_ascii=False, default=str, indent=2))
+
+    if c == "catalog":
+        show(
+            [
+                dict(id=s.id, title=s.title, family=s.family)
+                for s in catalog().values()
+                if not a.family or s.family == a.family
+            ]
+        )
+    elif c in ("add", "remove", "relocate"):
+        from .registry import change
+
+        show(change(a.name, getattr(a, "path", None), replace=c == "relocate"))
+    elif c == "sources":
+        details = []
+        catalog(diagnostics=details)
+        show(details)
+    elif c == "doctor":
+        from .doctor import doctor
+
+        result = doctor(a.gpu)
+        show(result)
+        if not result["ok"]:
+            sys.exit(2)
+    elif c == "index":
+        from .search import search_index
+
+        show(search_index(a.out, a.samples))
+    elif c == "check":
+        r = validate(load(a.id), a.deep)
+        show(r)
+        if any(x["status"] == "FAIL" for x in r):
+            sys.exit(2)
+    elif c == "view":
+        from .viewer import serve
+
+        serve(a.port, not a.no_open)
+    elif c == "watch":
+        from .night import watch
+
+        sys.exit(watch(a.out, True))
+    elif c == "audit":
+        from .report import audit
+
+        report = audit(a.out, a.ids, a.deep, a.resume)
+        show(report)
+        if report["checks"].get("FAIL"):
+            sys.exit(2)
+    elif c in ("gpu", "models", "download"):
+        from .hub import MODELS, hardware, snapshot
+
+        if c == "gpu":
+            show(hardware())
+        elif c == "download":
+            if not re.fullmatch("[0-9a-f]{40}", a.revision):
+                parser.error("use pinned revision")
+            print(snapshot(a.task, a.revision, True))
+        else:
+            for k, v in MODELS.items():
+                try:
+                    print(k, v, snapshot(k))
+                except OSError:
+                    print(k, v, "not cached")
+    elif c == "plan":
+        show(jobs.plan(jobs.load_yaml(a.file), verify_assets=True)[1])
+    elif c == "submit":
+        print(jobs.submit(jobs.load_yaml(a.file), not a.queue_only))
+    elif c == "worker":
+        jobs.worker()
+    elif c == "_step":
+        jobs.step(a.id, int(a.index))
+    elif c == "status":
+        show(jobs.list_jobs())
+    elif c == "logs":
+        print((jobs.job(a.id) / "run.log").read_text()[-16000:])
+    elif c == "results":
+        show([str(p) for p in jobs.job(a.id).glob("step-*/*")])
+    elif c == "retry":
+        print(jobs.submit(read(jobs.job(a.id) / "job.json"), parent=a.id))
+    elif c == "resume":
+        jobs.resume(a.id)
+    elif c == "cancel":
+        (jobs.job(a.id) / "cancel").touch()
+    elif c == "mcp":
+        from .tools import run
+
+        run()
+    elif c == "export":
+        from .signals import export_signals
+
+        export_signals(load(a.id), a.out)
+    elif c == "inspect":
+        from .research import inspect
+
+        dest = Path(a.out)
+        if dest.exists():
+            raise FileExistsError(dest)
+        write(dest, inspect(Path(a.path)))
+    elif c == "fetch":
+        from .transfer import fetch
+
+        fetch(a.url, a.sha256, Path(a.out))
+    elif c == "remote":
+        from .transfer import remote
+
+        remote(a.host, Path(a.file))
+    elif c == "lineage":
+        from .lineage import bridge
+
+        show(bridge(jobs.job(a.id), a.registry, a.publish))
+
+
+def main():
+    import os
+
+    import yaml
+
+    try:
+        dispatch()
+    except (
+        OSError,
+        ValueError,
+        KeyError,
+        IndexError,
+        RuntimeError,
+        yaml.YAMLError,
+    ) as ex:
+        if os.environ.get("ROBOTOPS_DEBUG") == "1":
+            raise
+        print(f"robotctl: {ex}", file=sys.stderr)
+        sys.exit(2)
+
+
+if __name__ == "__main__":
+    main()

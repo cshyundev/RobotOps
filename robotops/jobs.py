@@ -1,0 +1,293 @@
+"""Single-host durable queue. Commands are local trusted YAML, never sent by web or MCP."""
+
+import datetime
+import fcntl
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import time
+import uuid
+from pathlib import Path
+
+import psutil
+import yaml
+
+from .planning import config, plan
+from .util import STATE, read, sha, write
+
+ROOT = STATE / "jobs"
+
+
+def now():
+    return datetime.datetime.now(datetime.UTC).isoformat()
+
+
+def job(id):
+    if not re.fullmatch("[0-9a-f]{16}", id):
+        raise ValueError("Invalid job id")
+    return ROOT / id
+
+
+def list_jobs():
+    return [
+        read(p)
+        for p in sorted(
+            ROOT.glob("*/state.json"), key=lambda x: x.stat().st_mtime, reverse=True
+        )
+    ]
+
+
+def status(id):
+    return read(job(id) / "state.json")
+
+
+def submit(spec, launch=True, parent=None):
+    spec, description = plan(spec, verify_assets=True)
+    id = uuid.uuid4().hex[:16]
+    folder = job(id)
+    folder.mkdir(parents=True)
+    write(folder / "job.json", spec)
+    write(folder / "plan.json", description)
+    pkg = Path(__file__).parent
+    for p in pkg.glob("*.py"):
+        (folder / "source").mkdir(exist_ok=True)
+        shutil.copyfile(p, folder / "source" / p.name)
+    write(
+        folder / "state.json",
+        dict(
+            id=id,
+            parent=parent,
+            title=spec.get("title") or id,
+            created=now(),
+            status="queued",
+            step=0,
+            total=len(spec["steps"]),
+        ),
+    )
+    if launch:
+        wake()
+    return id
+
+
+def _env():
+    env = dict(os.environ, ROBOTOPS_HOME=str(ROOT.parent.resolve()))
+    for key in ("ROBOTOPS_WORKSPACE", "ROBOTOPS_BENCH"):
+        if env.get(key):
+            env[key] = str(Path(env[key]).expanduser().resolve())
+    return env
+
+
+def wake():
+    with open(os.devnull, "wb") as sink:
+        subprocess.Popen(
+            [sys.executable, "-m", "robotops.cli", "worker"],
+            start_new_session=True,
+            env=_env(),
+            stdout=sink,
+            stderr=sink,
+            stdin=subprocess.DEVNULL,
+        )
+
+
+def resume(id):
+    s = status(id)
+    if s["status"] not in ("failed", "interrupted", "cancelled"):
+        raise ValueError("Resume requires a stopped job")
+    s.update(status="queued", resumed=now())
+    folder = job(id)
+    (folder / "cancel").unlink(missing_ok=True)
+    write(folder / "state.json", s)
+    wake()
+
+
+def execute(s):
+    folder = job(s["id"])
+    spec = read(folder / "job.json")
+    state = folder / "state.json"
+    s.setdefault("started", now())
+    s.pop("error", None)
+    s.pop("ended", None)
+    s.update(status="running", pid=os.getpid())
+    write(state, s)
+    try:
+        for file in (folder / "source").glob("*.py"):
+            if sha(file) != sha(Path(__file__).with_name(file.name)):
+                raise ValueError("Source changed, submit retry as a new job")
+        for j, step in enumerate(spec["steps"]):
+            if j < s["step"]:
+                continue
+            if (folder / "cancel").exists():
+                raise InterruptedError()
+            out = folder / f"step-{j:02}"
+            out.mkdir(exist_ok=True)
+            if step["task"] == "command":
+                cmd = step["argv"]
+            else:
+                cmd = [sys.executable, "-m", "robotops.cli", "_step", s["id"], str(j)]
+            with open(folder / "run.log", "a") as log:
+                print(now(), j, step["task"], file=log, flush=True)
+                p = subprocess.Popen(
+                    cmd,
+                    cwd=out,
+                    stdin=subprocess.DEVNULL,
+                    stdout=log,
+                    stderr=log,
+                    start_new_session=True,
+                    env={
+                        **_env(),
+                        "PYTHONUNBUFFERED": "1",
+                        "ROBOTOPS_OUTPUT": str(out),
+                    },
+                )
+                begin = time.monotonic()
+                try:
+                    while p.poll() is None:
+                        if (folder / "cancel").exists():
+                            raise InterruptedError()
+                        if time.monotonic() - begin > float(
+                            step.get("timeout_s", 86400)
+                        ):
+                            raise TimeoutError("Step timeout")
+                        try:
+                            proc = psutil.Process(p.pid)
+                            s.update(
+                                child=p.pid,
+                                rss_mb=round(proc.memory_info().rss / 2**20),
+                                heartbeat=now(),
+                            )
+                            if shutil.which("nvidia-smi"):
+                                s["gpu"] = subprocess.run(
+                                    [
+                                        "nvidia-smi",
+                                        "--query-gpu=memory.used,utilization.gpu",
+                                        "--format=csv,noheader",
+                                    ],
+                                    timeout=5,
+                                    capture_output=True,
+                                    text=True,
+                                ).stdout.strip()
+                            write(state, s)
+                        except psutil.Error:
+                            pass
+                        time.sleep(0.5)
+                finally:
+                    if p.poll() is None:
+                        os.killpg(p.pid, signal.SIGTERM)
+                        try:
+                            p.wait(timeout=5)
+                        except subprocess.TimeoutExpired:
+                            os.killpg(p.pid, signal.SIGKILL)
+                            p.wait()
+                if p.returncode:
+                    raise RuntimeError(f"step {j} returned {p.returncode}, see run.log")
+            s.update(step=j + 1)
+            write(state, s)
+        s.update(status="completed")
+    except InterruptedError:
+        s.update(status="cancelled")
+    except Exception as ex:
+        s.update(status="failed", error=str(ex))
+    finally:
+        s.update(ended=now())
+        s.pop("child", None)
+        s.pop("pid", None)
+        write(state, s)
+
+
+def worker():
+    ROOT.mkdir(exist_ok=True, parents=True)
+    with (ROOT / "lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        for s in list_jobs():
+            if s["status"] == "running":
+                s.update(status="interrupted", ended=now())
+                write(job(s["id"]) / "state.json", s)
+        while True:
+            todo = sorted(
+                (s for s in list_jobs() if s["status"] == "queued"),
+                key=lambda x: x["created"],
+            )
+            if not todo:
+                return
+            execute(todo[0])
+
+
+def step(id, j):
+    cfg = read(job(id) / "job.json")["steps"][j]
+    path = job(id) / f"step-{j:02}"
+    if cfg["task"] == "audit":
+        from .report import audit
+
+        result = audit(path, cfg.get("ids"), cfg.get("deep", False), True)
+    elif cfg["task"] == "infer":
+        result = infer(cfg, path)
+    elif cfg["task"] == "inspect":
+        from .research import inspect
+
+        result = inspect(Path(cfg["path"]))
+        write(path / "research.json", result)
+    else:
+        raise ValueError(cfg["task"])
+    print(result)
+
+
+def infer(cfg, path):
+    import numpy as np
+
+    from .data import load
+    from .hub import Hub
+
+    cfg = dict(cfg)
+    e = load(cfg["id"])
+    idx = cfg.get("frames", [0])
+    if not idx or len(idx) > 512:
+        raise ValueError("1..512 frames per inference step")
+    images = [e.frame(int(i), cfg.get("camera")) for i in idx]
+    hub = Hub(cfg.get("device", "auto"))
+    r = []
+    for task in cfg["models"]:
+        arr = hub.run(
+            task,
+            images,
+            batch=int(cfg.get("batch", 4)),
+            box=cfg.get("box"),
+            revision=cfg.get("revisions", {}).get(task),
+        )
+        file = path / (task + ".npy")
+        np.save(file, arr)
+        row = dict(
+            **hub.last,
+            episode=e.src.id,
+            camera=cfg.get("camera") or next(iter(e.cameras)),
+            frames=idx,
+            sha256=sha(file),
+        )
+        if hub.last["device"] == "mps":
+            import torch
+
+            row.update(
+                mps_driver_mb=round(torch.mps.driver_allocated_memory() / 2**20, 1)
+            )
+        r.append(row)
+        write(path / "predictions.json", r)
+        print(row, flush=True)
+    hub.unload()
+    from .preview import render
+
+    render(path, path / "preview.html")
+    return r
+
+
+def load_yaml(path):
+    spec = config(yaml.safe_load(Path(path).read_text()))
+    for step in spec["steps"]:
+        if step["task"] == "inspect":
+            step["path"] = str(
+                (
+                    Path(path).resolve().parent / Path(step["path"]).expanduser()
+                ).resolve()
+            )
+    return spec

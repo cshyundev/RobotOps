@@ -1,0 +1,15 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>RobotOps · Episode Inspector</title><link rel="stylesheet" href="style.css"><link rel="icon" href="data:,"></head>
+<body><header><b class="logo"><svg viewBox="0 0 32 32"><path d="M5 25L13 9 25 15 23 25H5M13 9l1-5" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="13" cy="9" r="4"/><circle cx="25" cy="15" r="4"/></svg>RobotOps</b><span class="sep"></span><span class="subtitle">Episode Inspector</span><span class="space"></span><nav>
+<button id="review">검토 목록</button><button id="near">비슷한 장면</button><button id="jobs">실험 기록</button></nav><button id="save">↓ 검증 JSON</button></header>
+<div class="frame"><aside><div class="asideHead"><b>데이터셋</b><small id="total"></small></div><select id="family" aria-label="데이터셋"></select><input id="filter" placeholder="시연 검색" aria-label="시연 검색"><div id="list"></div></aside>
+<main><section class="title"><div><div class="eyebrow" id="crumb">WORKSPACE</div><h1 id="title">에피소드 불러오는 중…</h1></div><div id="facts"></div></section>
+<div id="error" role="alert"></div>
+<div class="stage"><section class="panel"><div class="bar"><b>카메라</b><select id="camera" aria-label="카메라"></select></div><div id="photos" class="screen"></div></section>
+<section class="panel" id="three"><div class="bar"><b id="sceneTitle">3D 궤적</b><button id="reset">시점 초기화</button></div><div class="screen" id="scene"><div id="legend"></div></div></section></div>
+<section class="panel deck"><div class="controls"><button id="prev" title="이전 프레임">◀Ⅰ</button><button id="play" title="재생 또는 정지">▶</button><button id="next" title="다음 프레임">Ⅰ▶</button><select id="speed" aria-label="재생 배속"><option value=".25">¼×</option><option value=".5">½×</option><option selected value="1">1×</option><option value="2">2×</option></select><span class="time" id="time"></span><span class="space"></span><button id="jump">다음 이상 구간 ↗</button><input type="number" id="idx" min="0" aria-label="프레임 번호"><span id="end"></span></div>
+<div id="scrub"><canvas id="strip"></canvas><input type="range" id="range" aria-label="시간 탐색" min="0" value="0"></div><div id="sub"></div></section>
+<div class="stage bottom"><section class="panel"><div class="bar"><b>신호</b><select id="channel" aria-label="신호 선택"></select><select id="dim" aria-label="신호 축"></select></div><div id="value"></div><canvas id="plot"></canvas><div id="readout"></div></section>
+<section class="panel"><div class="bar"><b>검증 결과</b><div id="counts"></div></div><div id="checks"></div></section></div>
+<footer>← → 프레임 이동　 Space 재생　·　주황색 표시는 확인이 필요한 후보입니다. 회색은 검사에 필요한 정보가 없는 항목입니다.</footer></main></div>
+<dialog id="drawer" aria-labelledby="drawerName"><div class="bar"><b id="drawerName"></b><button id="again">새로고침</button><button id="close">닫기 ×</button></div><div id="drawerBody"></div></dialog>
+<script src="three.min.js"></script><script src="app.js"></script><script src="review.js"></script></body></html>

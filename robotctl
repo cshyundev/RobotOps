@@ -1,0 +1,18 @@
+#!/bin/zsh
+set -eu
+root="${0:A:h}"
+export PATH="$HOME/.local/bin:$PATH"
+envpath="$root/../../work/env"
+if [[ ! -x "$envpath/bin/python" || ! -f "$envpath/.robotops-local" ]]; then
+  export ROBOTOPS_HOME="${ROBOTOPS_HOME:-$HOME/.local/share/robotops}"
+  envpath="$root/.venv"
+  if [[ ! -x "$envpath/bin/robotctl" ]]; then
+    UV_PROJECT_ENVIRONMENT="$envpath" uv sync --project "$root" --frozen --extra models
+  fi
+fi
+if [[ -f "$root/../RobotOps.html" ]]; then
+  export ROBOTOPS_REPORTS="${ROBOTOPS_REPORTS:-$root/..}"
+fi
+export PYTHONPATH="$root${PYTHONPATH:+:$PYTHONPATH}"
+export ROBOTOPS_HOME="${ROBOTOPS_HOME:-$root/../../work/state}"
+exec "$envpath/bin/python" -m robotops.cli "$@"

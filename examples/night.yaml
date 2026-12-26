@@ -1,0 +1,11 @@
+title: UMI operations smoke
+steps:
+  - task: audit
+    ids: [cup-252, cup-39, dex-44, ego-add_remove_lid-2048, aloha-cups_open-0]
+    deep: true
+  - task: infer
+    id: cup-252
+    frames: [72, 77, 84, 200]
+    models: [depth, embedding, siglip, flow, track, segment]
+    box: [35, 35, 140, 140]
+    batch: 2
