@@ -157,7 +157,7 @@ def dispatch():
             p.add_argument("--step", type=int, default=0)
         if name == "submit":
             p.add_argument("--queue-only", action="store_true")
-        if name == "remote":
+        if name in ("remote", "add", "remove", "relocate"):
             p.add_argument("--dry-run", action="store_true")
         if name == "lineage":
             p.add_argument("--publish", action="store_true")
@@ -178,7 +178,14 @@ def dispatch():
     elif c in ("add", "remove", "relocate"):
         from .registry import change
 
-        show(change(a.name, getattr(a, "path", None), replace=c == "relocate"))
+        show(
+            change(
+                a.name,
+                getattr(a, "path", None),
+                replace=c == "relocate",
+                dry_run=a.dry_run,
+            )
+        )
     elif c == "similar":
         from .review import neighbors
 

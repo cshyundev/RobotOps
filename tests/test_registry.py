@@ -97,3 +97,90 @@ def test_cli_external_workdir(isolated):
     assert "unknown episode" in call("check", "typo", ok=False).lower()
     assert not any(q["status"] == "FAIL" for q in call("check", "x"))
     assert call("remove", "x")["files_deleted"] == 0
+
+
+def test_disappeared_episode_id_remains_reserved(isolated):
+    registered = registry.change("cap", isolated)
+    original = (registry.STATE / "sources.json").read_bytes()
+    (isolated / "b.npz").rename(isolated / "replacement.npz")
+    with pytest.raises(ValueError, match="Duplicate"):
+        registry.change(registered[0], isolated / "replacement.npz")
+    assert (registry.STATE / "sources.json").read_bytes() == original
+    (isolated / "replacement.npz").rename(isolated / "b.npz")
+    assert list(catalog()) == registered
+
+
+def test_registration_plan_preserves_files_and_explains_changes(isolated):
+    result = registry.change("cap", isolated, dry_run=True)
+    assert result["ids"] == ["cap-0"] and result["added"] == ["cap-0"]
+    assert not registry.STATE.exists()
+    registry.change("cap", isolated)
+    original = (registry.STATE / "sources.json").read_bytes()
+    new = isolated.rename(isolated.with_name("new"))
+    np.savez(new / "a.npz", t=np.arange(2))
+    plan = registry.change("cap", new, replace=True, dry_run=True)
+    assert plan["previous_status"] == "unavailable"
+    assert plan["kept"] == ["cap-0"] and plan["added"] == [plan["ids"][0]]
+    assert (registry.STATE / "sources.json").read_bytes() == original
+    assert registry.change("cap", new, replace=True) == plan["ids"]
+    remove = registry.change("cap", dry_run=True)
+    assert set(remove["removed"]) == set(plan["ids"]) and remove["files_deleted"] == 0
+    assert set(catalog()) == set(plan["ids"])
+
+
+def test_skip_artifacts_and_nonfiles(isolated):
+    (isolated / "._data.npz").write_text("metadata")
+    (isolated / "temp.mp4").mkdir()
+    (isolated / "orphan.h5").symlink_to("missing")
+    (isolated / "fake.zarr").touch()
+    (isolated / "data.zarr").mkdir()
+    registry.change("demo", isolated)
+    assert sorted(s.title for s in catalog().values()) == ["b.npz", "data.zarr"]
+
+
+def test_duplicate_or_linked_sources_never_overwritten(isolated):
+    registry.STATE.mkdir()
+    cfg = registry.STATE / "sources.json"
+    cfg.write_text('{"dup":"one","dup":"two"}')
+    with pytest.raises(ValueError, match="Duplicate"):
+        registry.change("demo", isolated)
+    assert cfg.read_text() == '{"dup":"one","dup":"two"}'
+    cfg.unlink()
+    real = isolated / "registry.json"
+    real.write_text("{}")
+    cfg.symlink_to(real)
+    assert not registry.registrations()
+    with pytest.raises(ValueError, match="link"):
+        registry.change("demo", isolated)
+    assert cfg.is_symlink() and real.read_text() == "{}"
+
+
+def test_invalid_pins_do_not_break_other_sources(isolated):
+    path = str(isolated)
+    diagnostics = []
+    rows = catalog(
+        custom={
+            "bad": {"path": path, "files": {"b.npz": 123}},
+            "good": str(isolated / "b.npz"),
+        },
+        diagnostics=diagnostics,
+    )
+    assert list(rows) == ["good"]
+    assert diagnostics[0]["status"] == "unavailable"
+
+
+@pytest.mark.parametrize("legacy", [True, False])
+def test_missing_single_file_keeps_prior_alias(isolated, legacy):
+    registry.STATE.mkdir()
+    lost = str(isolated.parent / "offline.npz")
+    cfg = {"demo-0": lost if legacy else {"path": lost}}
+    (registry.STATE / "sources.json").write_text(json.dumps(cfg))
+    with pytest.raises(ValueError, match="Duplicate"):
+        registry.change("demo", isolated)
+    assert registry.change("demo-0", dry_run=True)["removed"] == ["demo-0"]
+
+
+def test_dry_run_and_commit_reject_same_collision(isolated):
+    registry.change("demo", isolated)
+    with pytest.raises(ValueError, match="Duplicate"):
+        registry.change("demo-0", isolated / "b.npz", dry_run=True)

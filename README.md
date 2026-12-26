@@ -84,6 +84,18 @@ uv run --all-extras robotctl view
 
 `sources`는 사용자가 직접 등록한 데이터의 접근 상태를 출력한다. 한 파일이 이동해도 접근 가능한 다른 데이터는 계속 쓸 수 있다. `relocate NAME NEW_PATH`로 등록 경로를 고치고 `remove NAME`으로 등록만 해제한다. 새로 등록한 일반 폴더는 최초 파일의 이름과 ID를 고정한다. 이후 추가된 파일의 ID는 이름 기준으로 생성해 목록 순서가 달라져도 기존 시연을 가리킨다. 원래 이름으로 파일 내용을 교체한 경우에는 같은 ID가 유지된다. 0.1에서 등록한 일반 폴더에는 고정 기록이 없어 파일명 기반 ID를 사용하므로 catalog에서 변경된 ID를 확인한다. CLI 오류의 원문이 필요하면 ROBOTOPS_DEBUG=1을 사용한다.
 
+등록을 변경하기 전에는 아래처럼 `--dry-run`으로 영향받는 시연 ID를 확인할 수 있다. 이 옵션은 등록 파일이나 잠금 파일을 쓰지 않는다. 실제 반영 시에도 다른 등록과 충돌하는지 다시 확인한다.
+
+```sh
+./robotctl add session ./recordings --dry-run
+./robotctl relocate session ./archive/recordings --dry-run
+./robotctl remove session --dry-run
+```
+
+`added`, `kept`, `removed`는 현재 열 수 있는 목록과 저장된 ID를 합쳐 비교한 결과다. `previous_status`가 unavailable이면 과거 등록 정보만으로 비교하므로 나중에 추가된 파일은 누락될 수 있다. 파일 내용까지 비교하려면 저장된 검사에 `verify --audit DIR --sources`를 사용한다. 일반 폴더의 최초 고정 ID와 단일 파일의 ID는 원본이 일시적으로 사라져도 다른 등록에 재사용하지 않는다. 새 LeRobot 등록은 등록 시점의 시연 ID도 저장한다.
+
+폴더에서는 숨김 파일, 끊어진 링크와 일반 파일 확장자가 붙은 하위 폴더를 무시한다. Zarr는 디렉터리로 읽는다. `sources.json`에 중복 키가 있으면 오류를 표시하고 기존 내용을 보존한다. 파일이 심볼릭 링크일 때는 읽기만 지원한다.
+
 ## 입력 추가와 내보내기
 
 ```bash

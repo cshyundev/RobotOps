@@ -374,16 +374,27 @@ def discover(p, prefix="custom"):
         files = sorted(
             x
             for x in p.iterdir()
-            if x.suffix.lower() in (".npz", ".zarr", ".h5", ".hdf5", ".mp4", ".parquet")
+            if not x.name.startswith(".")
+            and (
+                (x.suffix.lower() == ".zarr" and x.is_dir())
+                or (
+                    x.suffix.lower() in (".npz", ".h5", ".hdf5", ".mp4", ".parquet")
+                    and x.is_file()
+                )
+            )
         )
+        containers = {x.stem for x in files if x.suffix.lower() != ".mp4"}
         return [
             Source(f"{prefix}-{i}", "Local", x.name, x)
             for i, x in enumerate(files)
-            if x.suffix.lower() != ".mp4"
-            or not any(y.stem == x.stem and y != x for y in files)
+            if x.suffix.lower() != ".mp4" or x.stem not in containers
         ]
     if not p.exists():
         raise FileNotFoundError(p)
+    if p.suffix.lower() == ".zarr" and not p.is_dir():
+        raise ValueError("Expected a Zarr directory")
+    if not p.is_file() and not p.is_dir():
+        raise ValueError(f"Expected a regular dataset file or directory: {p}")
     if p.suffix.lower() not in (".npz", ".zarr", ".h5", ".hdf5", ".mp4", ".parquet"):
         raise ValueError(f"Unsupported dataset format: {p.suffix}")
     return [Source(prefix, "Local", p.name, p)]
