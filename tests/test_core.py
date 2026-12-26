@@ -168,7 +168,16 @@ def test_resume(tmp_path, monkeypatch):
 
 def test_cancel(tmp_path, monkeypatch):
     monkeypatch.setattr(jobs, "ROOT", tmp_path / "jobs")
-    id = jobs.submit(dict(steps=[dict(task="audit")]), False)
+    id = jobs.submit(
+        dict(
+            steps=[
+                dict(
+                    task="command", argv=[sys.executable, "-c", "raise AssertionError"]
+                )
+            ]
+        ),
+        False,
+    )
     (jobs.job(id) / "cancel").touch()
     jobs.worker()
     assert jobs.status(id)["status"] == "cancelled"

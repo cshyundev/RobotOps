@@ -28,6 +28,8 @@ async function choose(id,at=null,camName=null){
  try{
  let obj=await get(uri('episode',id));if(tag!==request)return;
  e=obj;n=e.t.length;i=0;
+ $('near').hidden=$('jobs').hidden=!!e.demo;
+ if(e.demo)document.querySelector('.subtitle').textContent='DEMO · 합성 시연';
  clockOK=e.t.every((v,k)=>Number.isFinite(v)&&(!k||v>e.t[k-1]));
  labelFrames=e.labels.map(l=>labelFrame(l.start_ms));
  $('play').disabled=!clockOK||n<2;

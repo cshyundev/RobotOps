@@ -75,13 +75,23 @@ def payload(e):
     )
 
 
-def serve(port=8764, launch=True, rows=None):
+def serve(port=8764, launch=True, rows=None, *, demo=False):
+    if demo:
+        from .demo import report, sample
+
+        example = sample()
+        rows = {example.src.id: example.src}
+        demo_report = report(example)
     rows = catalog() if rows is None else rows
     playback = Playback()
     lock = threading.Lock()
 
     @lru_cache(2)
     def get(id):
+        if demo:
+            if id != example.src.id:
+                raise ValueError("Unknown demo episode")
+            return example
         return load(rows[id])
 
     def episode(id):
@@ -141,8 +151,8 @@ def serve(port=8764, launch=True, rows=None):
                         (WEB / page).read_bytes(), mimetypes.guess_type(page)[0]
                     )
                 if page == "overview":
-                    return self.send(overview(rows))
-                if page == "neighbors":
+                    return self.send(demo_report if demo else overview(rows))
+                if page == "neighbors" and not demo:
                     return self.send(
                         neighbors(rows, params["id"][0], int(params["i"][0]))
                     )
@@ -158,7 +168,7 @@ def serve(port=8764, launch=True, rows=None):
                 id = params["id"][0]
                 e = episode(id)
                 if page == "episode":
-                    return self.send(payload(e))
+                    return self.send(dict(**payload(e), demo=demo))
                 if page == "mesh":
                     return self.send(
                         dict(

@@ -24,6 +24,7 @@ def dispatch():
         "add": ["name", "path"],
         "check": ["id"],
         "view": [],
+        "demo": [],
         "audit": ["out"],
         "watch": ["out"],
         "gpu": [],
@@ -72,7 +73,7 @@ def dispatch():
             p.add_argument("--force", action="store_true")
         if name == "catalog":
             p.add_argument("--family")
-        if name == "view":
+        if name in ("view", "demo"):
             p.add_argument("--port", type=int, default=0)
             p.add_argument("--no-open", action="store_true")
         if name == "preview":
@@ -135,10 +136,10 @@ def dispatch():
         show(r)
         if any(x["status"] == "FAIL" for x in r):
             sys.exit(2)
-    elif c == "view":
+    elif c in ("view", "demo"):
         from .viewer import serve
 
-        serve(a.port, not a.no_open)
+        serve(a.port, not a.no_open, demo=c == "demo")
     elif c == "watch":
         from .night import watch
 
