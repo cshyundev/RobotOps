@@ -721,6 +721,8 @@ def load(src):
         return e
     if ext == ".parquet":
         a = table(p, o.get("ep"))
+        if fam == "Local" and not any(o.get(k) for k in ("info", "videos", "offsets")):
+            return _local_episode(src, a)
         n = len(next(iter(a.values())))
         e = Episode(
             src,
@@ -772,7 +774,6 @@ def load(src):
             ]
         return e
     a = {}
-    c = {}
     if ext in (".h5", ".hdf5"):
         import h5py
 
@@ -821,6 +822,13 @@ def load(src):
         root.visititems(visit)
     else:
         raise ValueError(ext)
+    return _local_episode(src, a)
+
+
+def _local_episode(src, a):
+    """Use the same local time-axis and embedded RGB conventions across containers."""
+    p = src.path
+    c = {}
     for k, v in list(a.items()):
         if k != "frame_index" and v.ndim == 4 and v.shape[-1] == 3:
             c[k] = a.pop(k)

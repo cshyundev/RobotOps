@@ -158,8 +158,12 @@ def validate(e, deep=False, checks=()):
             test("episode.index", a["episode_index"] != o["ep"], "에피소드 ID")
     if "frame_index" in a:
         fi = a["frame_index"]
-        if fi.size != n:
-            add("frame_index", "FAIL", "행마다 프레임 번호 하나가 필요합니다")
+        if fi.shape not in ((n,), (n, 1)):
+            add(
+                "frame_index",
+                "FAIL",
+                "행마다 프레임 번호 하나가 필요합니다 (N 또는 N×1)",
+            )
         else:
             fi = fi.reshape(n)
             wrong = (fi < 0) | ~np.isfinite(fi)
