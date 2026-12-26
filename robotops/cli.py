@@ -57,6 +57,9 @@ def dispatch():
             p.add_argument("--gpu", action="store_true")
         if name == "index":
             p.add_argument("--samples", type=int, default=3)
+            p.add_argument("--ids", nargs="+")
+            p.add_argument("--allow-partial", action="store_true")
+            p.add_argument("--force", action="store_true")
         if name == "catalog":
             p.add_argument("--family")
         if name == "view":
@@ -98,7 +101,15 @@ def dispatch():
     elif c == "index":
         from .search import search_index
 
-        show(search_index(a.out, a.samples))
+        show(
+            search_index(
+                a.out,
+                a.samples,
+                ids=a.ids,
+                force=a.force,
+                allow_partial=a.allow_partial,
+            )
+        )
     elif c == "check":
         r = validate(load(a.id), a.deep)
         show(r)

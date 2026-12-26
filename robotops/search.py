@@ -1,72 +1,201 @@
 """Local visual index. Similarity ranks frames for review, never deletes or relabels."""
 
 import base64
+import fcntl
+import hashlib
 import io
 import json
 import os
+import tempfile
 from pathlib import Path
 
 import numpy as np
 
 from .data import catalog, load
-from .hub import Hub
-from .util import write
+from .hub import Hub, snapshot
+from .util import STATE, read, sha, write
 
 
-def search_index(out, count=3, device="auto"):
-    if not 1 <= count <= 12:
+def _stamp(src, count, revision, device):
+    p = src.path
+    paths = {
+        p,
+        p.with_suffix(".mp4"),
+        p.with_suffix(".json"),
+        *src.options.get("videos", {}).values(),
+    }
+    if src.family == "DexUMI":
+        paths.add(p.with_suffix(""))
+    for key in ("info", "annotation"):
+        if src.options.get(key):
+            paths.add(src.options[key])
+    facts = []
+    for path in sorted(paths):
+        for item in [path, *sorted(path.rglob("*"))] if path.is_dir() else [path]:
+            if item.exists():
+                st = item.stat()
+                facts.append((str(item), st.st_mtime_ns, st.st_size))
+            else:
+                facts.append((str(item), None))
+    return hashlib.sha256(
+        repr((1, src, count, revision, device, facts)).encode()
+    ).hexdigest()
+
+
+def _hash(record):
+    return hashlib.sha256(
+        json.dumps(record, sort_keys=True, allow_nan=False).encode()
+    ).hexdigest()
+
+
+def _cached(file):
+    try:
+        data = read(file)
+        if (
+            not isinstance(data, dict)
+            or data.pop("digest", None) != _hash(data)
+            or data["key"] != file.stem
+        ):
+            return None
+        features = np.asarray(data["vectors"], dtype=np.float32)
+        if not _valid(features, len(data["rows"])):
+            return None
+        return data["rows"], features, data["model"]
+    except (ValueError, KeyError, OSError, TypeError, OverflowError):
+        return None
+
+
+def _valid(matrix, count):
+    return (
+        matrix.ndim == 2
+        and count > 0
+        and len(matrix) == count
+        and np.isfinite(matrix).all()
+        and (np.linalg.norm(matrix, axis=1) > 0).all()
+    )
+
+
+def _sample(src, count, hub, revision):
+    e = load(src)
+    if not e.cameras or len(e) == 0:
+        raise ValueError("no image")
+    camera = "head_main" if "head_main" in e.cameras else next(iter(e.cameras))
+    indexes = np.unique(
+        np.round(
+            np.linspace(0.15, 0.85, count) * (len(e) - 1)
+            if count > 1
+            else [(len(e) - 1) / 2]
+        ).astype(int)
+    )
+    ims = []
+    for i in indexes:
+        image = e.frame(int(i), camera)
+        image.thumbnail((512, 512))
+        ims.append(image)
+    result = np.asarray(
+        hub.run("embedding", ims, batch=4, revision=revision), dtype=np.float32
+    )
+    if not _valid(result, len(ims)) or hub.last["revision"] != revision:
+        raise ValueError("Invalid visual embedding or model revision")
+    rows = []
+    for i, im in zip(indexes, ims, strict=True):
+        im.thumbnail((164, 108))
+        stream = io.BytesIO()
+        im.save(stream, "JPEG", quality=66)
+        rows.append(
+            dict(
+                id=src.id,
+                title=src.title,
+                family=src.family,
+                frame=int(i),
+                cam=camera,
+                thumb=base64.b64encode(stream.getvalue()).decode(),
+            )
+        )
+    return rows, result, dict(device=hub.last["device"], revision=revision)
+
+
+def search_index(
+    out, count=3, device="auto", *, ids=None, force=False, allow_partial=False
+):
+    if type(count) is not int or not 1 <= count <= 12:
         raise ValueError("samples must be 1..12")
     out = Path(out)
     out.mkdir(exist_ok=True, parents=True)
-    hub = Hub(device=device)
-    rows = []
-    features = []
-    errors = []
-    sources = catalog()
-    for number, src in enumerate(sources.values()):
+    with (out / ".index.lock").open("a") as lock:
         try:
-            e = load(src)
-            if not e.cameras:
-                raise ValueError("no image")
-            camera = "head_main" if "head_main" in e.cameras else next(iter(e.cameras))
-            indexes = np.unique(
-                np.round(
-                    np.linspace(0.15, 0.85, count) * (len(e) - 1)
-                    if count > 1
-                    else [(len(e) - 1) / 2]
-                ).astype(int)
-            )
-            ims = []
-            for i in indexes:
-                image = e.frame(int(i), camera)
-                image.thumbnail((512, 512))
-                ims.append(image)
-            result = hub.run("embedding", ims, batch=4)
-            for i, im, v in zip(indexes, ims, result, strict=True):
-                im.thumbnail((164, 108))
-                stream = io.BytesIO()
-                im.save(stream, "JPEG", quality=66)
-                rows.append(
-                    dict(
-                        id=src.id,
-                        title=src.title,
-                        family=src.family,
-                        frame=int(i),
-                        cam=camera,
-                        thumb=base64.b64encode(stream.getvalue()).decode(),
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as ex:
+            raise RuntimeError("Index build already running") from ex
+        sources = catalog()
+        ids = list(sources) if ids is None else list(ids)
+        if not ids or len(set(ids)) != len(ids) or set(ids) - set(sources):
+            raise ValueError("Select unique, available episode IDs")
+        revision = snapshot("embedding").name
+        hub = Hub(device=device)
+        rows, features, errors = [], [], []
+        reused = 0
+        devices = set()
+        try:
+            for number, id in enumerate(ids, 1):
+                src = sources[id]
+                try:
+                    key = _stamp(src, count, revision, device)
+                    file = STATE / "search-cache" / (key + ".json")
+                    cached = None if force else _cached(file)
+                    if cached is None:
+                        part, vectors, model = _sample(src, count, hub, revision)
+                        if _stamp(src, count, revision, device) != key:
+                            raise ValueError("Source changed while indexing")
+                        record = dict(
+                            key=key, rows=part, vectors=vectors.tolist(), model=model
+                        )
+                        write(file, dict(**record, digest=_hash(record)))
+                    else:
+                        part, vectors, model = cached
+                        reused += 1
+                    if features and len(vectors[0]) != len(features[0]):
+                        raise ValueError("Inconsistent embedding dimensions")
+                    devices.add(model["device"])
+                    features.extend(vectors)
+                    rows.extend(part)
+                    print(
+                        number,
+                        len(ids),
+                        id,
+                        "reused" if cached else model["device"],
+                        flush=True,
                     )
-                )
-                features.append(v)
-            print(number + 1, len(sources), src.id, hub.last["device"], flush=True)
-        except Exception as ex:
-            errors.append(dict(id=src.id, error=str(ex)[:250]))
-            print("Skipped", src.id, errors[-1], flush=True)
-        if features and ((number + 1) % 25 == 0 or number + 1 == len(sources)):
-            save(out, rows, features, hub.last, errors, len(sources))
-    hub.unload()
-    if not features:
-        raise RuntimeError(str(errors[:1]))
-    return dict(frames=len(rows), episodes=len(sources) - len(errors), errors=errors)
+                except Exception as ex:
+                    errors.append(dict(id=id, error=str(ex)[:250]))
+                    print("Skipped", id, errors[-1], flush=True)
+        finally:
+            hub.unload()
+        if not features or (errors and not allow_partial):
+            write(out / "last-error.json", dict(errors=errors, source_count=len(ids)))
+            raise RuntimeError(
+                f"Index unchanged. {len(errors)} failures, see {out / 'last-error.json'}"
+            )
+        # Construct fully before publishing. Replace the checksummed manifest last.
+        with tempfile.TemporaryDirectory(dir=out) as tmp:
+            stage = Path(tmp)
+            save(
+                stage,
+                rows,
+                features,
+                dict(device=",".join(sorted(devices)), revision=revision),
+                errors,
+                len(ids),
+            )
+            for filename in ("embeddings.npy", "index.html", "frames.json"):
+                os.replace(stage / filename, out / filename)
+        (out / "last-error.json").unlink(missing_ok=True)
+        return dict(
+            frames=len(rows),
+            episodes=len(ids) - len(errors),
+            reused=reused,
+            errors=errors,
+        )
 
 
 def save(out, rows, features, model, errors, total):
@@ -74,6 +203,7 @@ def save(out, rows, features, model, errors, total):
     x = x / np.maximum(np.linalg.norm(x, axis=1, keepdims=True), 1e-10)
     np.save(out / "embeddings.npy", x)
     info = dict(
+        matrix_sha256=sha(out / "embeddings.npy"),
         revision=model["revision"],
         device=model["device"],
         source_count=total,
@@ -81,6 +211,7 @@ def save(out, rows, features, model, errors, total):
         rows=[{k: v for k, v in r.items() if k != "thumb"} for r in rows],
         errors=errors,
     )
+    info["digest"] = _hash(info)
     write(out / "frames.json", info)
     # Dot products in blocks avoid an unbounded N × N allocation.
     ids = np.array([r["id"] for r in rows])

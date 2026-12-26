@@ -108,9 +108,26 @@ def neighbors(rows, id, frame):
     folder = reports_dir() / "Search"
     if not (folder / "frames.json").is_file():
         raise ValueError("검색 색인 없음 · robotctl index로 Search 폴더를 생성하세요.")
-    index = read(folder / "frames.json")["rows"]
-    matrix = np.load(folder / "embeddings.npy", mmap_mode="r", allow_pickle=False)
-    if matrix.ndim != 2 or len(index) != len(matrix):
+    import hashlib
+    import io
+
+    from .search import _hash
+
+    manifest = read(folder / "frames.json")
+    digest = manifest.pop("digest", None)
+    if digest is not None and digest != _hash(manifest):
+        raise ValueError("색인 목록이 손상되었습니다. 다시 생성하세요.")
+    index = manifest["rows"]
+    data = (folder / "embeddings.npy").read_bytes()
+    if (
+        manifest.get("matrix_sha256")
+        and hashlib.sha256(data).hexdigest() != manifest["matrix_sha256"]
+    ):
+        raise ValueError(
+            "색인과 특징 배열이 일치하지 않습니다. 갱신 후 다시 시도하세요."
+        )
+    matrix = np.load(io.BytesIO(data), allow_pickle=False)
+    if matrix.ndim != 2 or len(index) != len(matrix) or not np.isfinite(matrix).all():
         raise ValueError("색인 갱신 중 · 잠시 후 다시 시도하세요.")
     valid = [
         (abs(int(row["frame"]) - frame), i)
