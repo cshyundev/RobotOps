@@ -143,6 +143,9 @@ def check(folder, state, *, runnable=False, detached=False):
                 ):
                     raise ValueError("Inference selection does not match job")
                 compare(plan[i].get("inputs"), row, step)
+            from .weights import check_predictions
+
+            check_predictions(step, plan[i], meta)
         results.update(actual)
     if state["status"] == "completed":
         if state["step"] != state["total"]:

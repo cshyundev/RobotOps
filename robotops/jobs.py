@@ -229,14 +229,16 @@ def wake():
         )
 
 
-def _verify(folder, state, *, inputs=False, sources=False, packaged=False):
+def _verify(
+    folder, state, *, inputs=False, sources=False, models=False, packaged=False
+):
     if state["status"] != "completed":
         raise ValueError("Verification requires a completed job")
     spec, files = evidence.check(folder, state, detached=packaged)
     if packaged:
         evidence.check_package(folder, state, files)
     summary = dict(id=state["id"], verified=True, steps=state["step"], files=len(files))
-    if inputs or sources:
+    if inputs or sources or models:
         plan = evidence.checked_plan(folder, state)
     if sources:
         from .inputs import verify_audits
@@ -244,6 +246,14 @@ def _verify(folder, state, *, inputs=False, sources=False, packaged=False):
         summary["sources"] = verify_audits(folder, spec, plan)
         summary["artifacts_verified"] = True
         summary["verified"] = not summary["sources"]["differences"]
+    if models:
+        from .weights import job_models
+
+        summary["models"] = job_models(spec, plan)
+        summary["artifacts_verified"] = True
+        summary["verified"] = (
+            summary["verified"] and not summary["models"]["differences"]
+        )
     if inputs:
         from .inputs import verify_current
 
@@ -251,12 +261,12 @@ def _verify(folder, state, *, inputs=False, sources=False, packaged=False):
     return summary, files
 
 
-def verify(id, *, inputs=False, sources=False):
+def verify(id, *, inputs=False, sources=False, models=False):
     with _transition(id) as state:
-        return _verify(job(id), state, inputs=inputs, sources=sources)[0]
+        return _verify(job(id), state, inputs=inputs, sources=sources, models=models)[0]
 
 
-def verify_folder(path, *, inputs=False, sources=False):
+def verify_folder(path, *, inputs=False, sources=False, models=False):
     """Read a delivered job or a raw ID directory without locking or importing it."""
     folder = Path(path).expanduser()
     if folder.is_symlink() or not folder.is_dir():
@@ -265,7 +275,7 @@ def verify_folder(path, *, inputs=False, sources=False):
     packaged = marker.exists() or marker.is_symlink()
     state = _read_state(folder, None if packaged else folder.name)
     summary, _ = _verify(
-        folder, state, inputs=inputs, sources=sources, packaged=packaged
+        folder, state, inputs=inputs, sources=sources, models=models, packaged=packaged
     )
     return summary
 

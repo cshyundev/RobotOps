@@ -120,3 +120,99 @@ def snapshot_digest(folder):
     if _asset_files(folder) != before:
         raise ValueError("Model files changed while computing their digest")
     return hashlib.sha256(json.dumps(parts, separators=(",", ":")).encode()).hexdigest()
+
+
+def _identity(revision, digest):
+    return (
+        isinstance(revision, str)
+        and re.fullmatch("[a-f0-9]{40}", revision)
+        and isinstance(digest, str)
+        and re.fullmatch("[a-f0-9]{64}", digest)
+    )
+
+
+def check_predictions(step, plan, predictions):
+    """Check recorded provenance without requiring a local model installation."""
+    if "model_sha256" not in plan and not any("model_sha256" in p for p in predictions):
+        return  # Old format or CPU-only inference.
+    hashes = plan.get("model_sha256")
+    if (
+        not isinstance(hashes, dict)
+        or set(hashes) != set(step["models"]) & _TYPES.keys()
+    ):
+        raise ValueError("Inconsistent model set in job plan")
+    for row in predictions:
+        task = row["task"]
+        if task not in _TYPES:
+            if "model_sha256" in row:
+                raise ValueError("Unexpected model digest for CPU analysis")
+            continue
+        revision = row.get("revision")
+        if not (
+            _identity(revision, hashes[task])
+            and hashes[task] == row.get("model_sha256")
+            and isinstance(plan.get("revisions"), dict)
+            and isinstance(step.get("revisions"), dict)
+            and revision == plan["revisions"].get(task) == step["revisions"].get(task)
+        ):
+            raise ValueError("Inference model does not match job plan")
+
+
+def compare_models(records):
+    """Compare recorded identities without downloading assets or loading a model."""
+    from .hub import snapshot
+
+    matched = 0
+    differences = []
+    for record in records:
+        task = record["task"]
+        revision = record.get("revision")
+        expected = record.get("expected")
+        if not isinstance(task, str) or task not in _TYPES:
+            raise ValueError("Unknown model in recorded results")
+        if expected is None:
+            differences.append(dict(**record, reason="unrecorded"))
+            continue
+        if not _identity(revision, expected):
+            raise ValueError("Invalid recorded model revision or digest")
+        try:
+            path = snapshot(task, revision, download=False)
+            if path.name != revision:
+                raise ValueError("Unexpected local model revision")
+            actual = snapshot_digest(path)
+        except (OSError, ImportError):
+            differences.append(dict(**record, reason="unavailable"))
+        except ValueError:
+            differences.append(dict(**record, reason="invalid"))
+        else:
+            if actual == expected:
+                matched += 1
+            else:
+                differences.append(dict(**record, reason="changed", actual=actual))
+    if not matched and not differences:
+        raise ValueError("--models requires a neural inference step or search index")
+    return dict(matched=matched, differences=differences)
+
+
+def job_models(spec, plan):
+    records = []
+    for i, step in enumerate(spec["steps"]):
+        if step["task"] != "infer":
+            continue
+        row = plan[i] if plan is not None else {}
+        revisions = step.get("revisions", {})
+        if not isinstance(revisions, dict) or not isinstance(step.get("models"), list):
+            raise ValueError("Invalid model specification")
+        for task in step["models"]:
+            if not isinstance(task, str):
+                raise ValueError("Invalid recorded model name")
+            if task in _TYPES:
+                records.append(
+                    dict(
+                        step=i,
+                        task=task,
+                        revision=revisions.get(task),
+                        expected=row.get("model_sha256", {}).get(task),
+                    )
+                )
+    return compare_models(records)

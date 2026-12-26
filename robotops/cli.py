@@ -273,6 +273,11 @@ def dispatch():
                 action="store_true",
                 help="Check current inference frames and timestamps against the submitted plan",
             )
+            p.add_argument(
+                "--models",
+                action="store_true",
+                help="Compare job or search model files with local snapshots, without downloading",
+            )
         if name == "preview":
             p.add_argument("--step", type=int, default=0)
         if name in ("submit", "resume", "retry"):
@@ -575,6 +580,12 @@ def dispatch():
         print(jobs.export_preview(a.id, a.step, a.out))
     elif c == "results":
         show([str(p) for p in jobs.job(a.id).glob("step-*/*")])
+    elif (
+        c == "verify"
+        and a.models
+        and any(x is not None for x in (a.index, a.signals, a.audit))
+    ):
+        parser.error("--models requires a job ID, --folder or --search")
     elif c == "verify" and a.index is not None:
         from .research import verify_sources
 
@@ -602,9 +613,13 @@ def dispatch():
 
         if a.inputs:
             parser.error("--inputs requires an inference job")
-        info = verify_search(a.search, catalog() if a.sources else None)
+        info = verify_search(
+            a.search, catalog() if a.sources else None, models=a.models
+        )
         show(info)
-        if a.sources and info["sources"]["differences"]:
+        if (a.sources and info["sources"]["differences"]) or (
+            a.models and info["models"]["differences"]
+        ):
             sys.exit(2)
     elif c == "verify" and a.audit is not None:
         from .records import load_complete
@@ -623,9 +638,11 @@ def dispatch():
             sys.exit(2)
     elif c == "verify":
         result = (
-            jobs.verify_folder(a.folder, inputs=a.inputs, sources=a.sources)
+            jobs.verify_folder(
+                a.folder, inputs=a.inputs, sources=a.sources, models=a.models
+            )
             if a.folder is not None
-            else jobs.verify(a.id, inputs=a.inputs, sources=a.sources)
+            else jobs.verify(a.id, inputs=a.inputs, sources=a.sources, models=a.models)
         )
         show(result)
         if not result["verified"]:

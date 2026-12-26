@@ -93,6 +93,11 @@ def render(folder, state):
     if options:
         local = f"""<p>원본이 등록된 컴퓨터에서 현재 입력과 대조할 때는 아래 명령을 사용합니다. 검사 단계는 파일 정보와 검사 코드, 추론 단계는 선택한 영상과 시각을 확인합니다.</p>
 <code>robotctl verify --folder . <span>{" ".join(options)}</span></code>"""
+    if state.get("plan_sha256") and any(
+        row.get("model_sha256") for row in read(folder / "plan.json")
+    ):
+        local += """<p>추론 당시의 설정과 가중치를 로컬에 저장된 같은 리비전의 파일과 대조합니다. 다운로드하거나 모델을 실행하지 않습니다.</p>
+<code>robotctl verify --folder . --models</code>"""
     html.append(f"""<footer><strong>복사본 검증</strong>
 <p>파일을 옮긴 뒤 이 폴더에서 아래 명령을 실행하면 저장된 결과를 확인할 수 있습니다. 원본 데이터나 모델은 필요하지 않습니다.</p>
 <code>robotctl verify --folder .</code>

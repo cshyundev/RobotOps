@@ -188,7 +188,7 @@ def _compare(ids, stamps, catalog):
     return dict(matched=len(ids) - len(differences), differences=differences)
 
 
-def verify_search(folder, catalog=None):
+def verify_search(folder, catalog=None, *, models=False):
     info, matrix, ids = load_search(folder)
     html = Path(folder).expanduser() / "index.html"
     if "html_sha256" in info and (
@@ -210,6 +210,18 @@ def verify_search(folder, catalog=None):
     )
     if "model_sha256" in info:
         result["model_sha256"] = info["model_sha256"]
+    if models:
+        from .weights import compare_models
+
+        result["models"] = compare_models(
+            [
+                dict(
+                    task="embedding",
+                    revision=info.get("revision"),
+                    expected=info.get("model_sha256"),
+                )
+            ]
+        )
     if catalog is not None:
         result["sources"] = _compare(ids, info.get("source_stamps", {}), catalog)
     return result
