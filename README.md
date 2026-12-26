@@ -91,7 +91,7 @@ export ROBOTOPS_REPORTS="$PWD/my-reports"
 
 ## CLI
 
-소스 ZIP을 푼 macOS·Linux 환경은 uv가 필요하다. `./robotctl demo` 또는 `./robotctl view`를 처음 실행하면 잠금 파일로 .venv에 기본 패키지를 설치한다. 처음 설치할 때 로컬 패키지 캐시가 없으면 네트워크가 필요하다. 기본 모드에서 plan, CPU 분석만 담은 작업의 submit·worker·resume·retry, 도움말은 모델 패키지를 설치하지 않는다. 신경망 추론 작업을 제출·재개하거나 대기열에 그런 작업이 있을 때 직접 worker를 실행하면 models 의존성을 추가한다. gpu, index, mcp, selftest --models도 models를 설치한다. 사용자 command에 별도로 torch가 필요하면 ROBOTOPS_MODELS=1로 실행한다. 모델 가중치는 자동으로 받지 않는다. `ROBOTOPS_MODELS=0`은 추가 설치를 생략하고 `ROBOTOPS_MODELS=1`은 models까지 설치한다. 이미 설치한 패키지를 지우지 않는다. `doctor --gpu`에서 torch를 찾을 수 없으면 `./robotctl gpu`로 환경부터 준비한다.
+소스 ZIP을 푼 macOS·Linux 환경은 uv가 필요하다. `./robotctl demo` 또는 `./robotctl view`를 처음 실행하면 잠금 파일로 .venv에 기본 패키지를 설치한다. 처음 설치할 때 로컬 패키지 캐시가 없으면 네트워크가 필요하다. 기본 모드에서 plan, CPU 분석만 담은 작업의 submit·worker·resume·retry, 도움말은 모델 패키지를 설치하지 않는다. 신경망 추론 작업을 제출·재개하거나 대기열에 그런 작업이 있을 때 직접 worker를 실행하면 models 의존성을 추가한다. gpu, index, mcp, selftest --models도 models 설치를 시도한다. 사용자 command에 별도로 torch가 필요하면 ROBOTOPS_MODELS=1로 실행한다. 모델 가중치는 자동으로 받지 않는다. `ROBOTOPS_MODELS=0`은 추가 설치를 생략하고 `ROBOTOPS_MODELS=1`은 models까지 설치한다. 이미 설치한 패키지를 지우지 않는다. `doctor --gpu`에서 torch를 찾을 수 없으면 `./robotctl gpu`로 환경부터 준비한다.
 
 아래 예시는 이 폴더 기준이다. Mac에서는 동봉한 실행 파일을 쓴다. 다른 컴퓨터에서는 Python 3.12와 uv로 설치하고 robotctl을 사용한다. 실행 파일이 이동하면 uv로 새 환경을 만든다. 데이터와 가중치는 소스 배포본에 들어 있지 않다.
 
@@ -437,6 +437,10 @@ fi
 - 기본 환경의 워커는 남은 단계에 `embedding`, `siglip`, `depth`가 들어 있고 torch·torchvision·transformers 중 하나라도 설치되지 않은 경우 그 작업을 `queued`로 남긴다. 한 작업에 검사가 먼저 있고 신경망 추론이 뒤따르면 작업 전체를 보류한다. 그 뒤에 대기 중인 광류·추적·검사 등 실행 가능한 작업은 순서대로 처리한다.
 - 직접 실행한 `worker`는 처리할 수 있는 작업을 마친 뒤에도 보류된 작업이 있으면 표준 오류에 해당 ID를 알리고 종료 코드 3을 반환한다. 같은 `ROBOTOPS_HOME`과 같은 버전의 코드로 모델 환경에서 `robotctl worker`를 실행하면 기존 ID를 이어서 처리한다. 소스 설치에서 `ROBOTOPS_MODELS=1 ./robotctl worker`로 선택 의존성을 설치할 수 있다. 처음 설치할 때 패키지 캐시가 없으면 네트워크가 필요하다. 가중치는 별도로 준비한다.
 - `resume`은 완료한 단계를 제외한다. 이미 추론을 끝내고 검사만 남았다면 기본 환경에서 재개할 수 있다. `retry`는 첫 단계부터 새 ID로 실행하므로 모델 환경이 다시 필요할 수 있다. 이 구분은 내장 추론 단계에만 적용한다. 임의 명령에 필요한 라이브러리, 손상된 설치나 장치의 사용 가능 여부는 별도로 확인한다.
+
+소스 ZIP에서 `worker` 또는 `mcp`를 기본 자동 모드로 시작하면 먼저 기본 환경을 준비한다. 그다음 필요한 모델 패키지를 설치하지 못하면 표준 오류로 알리고 준비된 기본 환경을 사용한다. 이 경우 워커는 CPU 작업을 처리하고 모델 작업을 보류한다. MCP는 목록·기록 조회와 CPU 작업 제출을 계속할 수 있다. 설치 성공으로 기록하지 않으므로 다음 자동 실행에서 다시 시도한다.
+
+네트워크가 없는 환경에서 추가 설치 시도를 생략하려면 `ROBOTOPS_MODELS=0 ./robotctl worker` 또는 `ROBOTOPS_MODELS=0 ./robotctl mcp`를 쓴다. 기본 환경 자체가 없으면 처음에 설치 가능한 패키지 캐시가 필요하다. `ROBOTOPS_MODELS=1`로 모델 설치를 명시했거나 필수 환경 준비가 실패한 경우, 또는 사용자가 설치를 중단한 경우에는 실행하지 않는다.
 
 ### MCP에서 카메라와 작업 고르기
 

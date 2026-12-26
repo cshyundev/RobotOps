@@ -18,7 +18,7 @@ if [ ! -x "$envpath/bin/python" ] || [ ! -f "$envpath/.robotops-local" ]; then
   stamp="$envpath/.robotops-install"
   profile=base
   case "${1:-}" in
-    index|mcp|gpu) profile=models ;;
+    index|gpu) profile=models ;;
     doctor)
       for arg do
         if [ "$arg" = "--gpu" ]; then profile=models; fi
@@ -39,15 +39,28 @@ if [ ! -x "$envpath/bin/python" ] || [ ! -f "$envpath/.robotops-local" ]; then
   if [ "$prev" = "models $key" ]; then profile=models; fi
   ensure_profile() {
     if [ ! -x "$envpath/bin/robotctl" ] || [ ! -x "$envpath/bin/python" ] || [ "$prev" != "$profile $key" ]; then
-      if ! command -v uv >/dev/null 2>&1; then
-        echo "RobotOps requires uv to set up this source checkout. See README.md." >&2
-        exit 1
-      fi
       sync_project() {
+        if ! command -v uv >/dev/null 2>&1; then
+          echo "RobotOps requires uv to set up this source checkout. See README.md." >&2
+          return 1
+        fi
         UV_PROJECT_ENVIRONMENT="$envpath" uv sync --project "$root" --frozen --inexact "$@"
       }
       if [ "$profile" = models ]; then
-        sync_project --extra models
+        sync_project --extra models || {
+          rc=$?
+          # Only automatic upgrades from a working base can degrade gracefully.
+          # Do not claim a successful install or start jobs after an interrupt.
+          case "${1:-}" in
+            worker|mcp)
+              if [ "$rc" -lt 128 ] && [ "$prev" = "base $key" ]; then
+                printf '\n%s\n' "RobotOps could not install optional models. Continuing $1 with the existing base environment." >&2
+                profile=base
+                return 0
+              fi ;;
+          esac
+          return "$rc"
+        }
       else
         sync_project
       fi
@@ -59,11 +72,11 @@ if [ ! -x "$envpath/bin/python" ] || [ ! -f "$envpath/.robotops-local" ]; then
   ensure_profile
   if [ "${ROBOTOPS_MODELS:-auto}" = auto ] && [ "$profile" = base ]; then
     case "${1:-}" in
-      submit|worker|resume|retry)
+      submit|worker|resume|retry|mcp)
         requested=$(PYTHONPATH="$root${PYTHONPATH:+:$PYTHONPATH}" "$envpath/bin/python" -m robotops.bootstrap "$@")
         if [ "$requested" = models ]; then
           profile=models
-          ensure_profile
+          ensure_profile "$1"
         fi ;;
     esac
   fi

@@ -14,6 +14,8 @@ def needs_models(command, arguments):
 
     if any(a in ("-h", "--help") for a in arguments):
         return False
+    if command == "mcp":
+        return not arguments
     try:
         if command == "submit":
             files = [arg for arg in arguments if arg not in ("--queue-only", "--")]
@@ -24,7 +26,7 @@ def needs_models(command, arguments):
             key = arguments[0]
             start = jobs.status(key)["step"] if command == "resume" else 0
             return requires_models(read(jobs.job(key) / "job.json"), start)
-        if command == "worker":
+        if command == "worker" and not arguments:
             for state in jobs.list_jobs():
                 if state["status"] != "queued":
                     continue
