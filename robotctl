@@ -19,6 +19,10 @@ if [ ! -x "$envpath/bin/python" ] || [ ! -f "$envpath/.robotops-local" ]; then
   profile=base
   case "${1:-}" in
     index|mcp|gpu) profile=models ;;
+    doctor)
+      for arg do
+        if [ "$arg" = "--gpu" ]; then profile=models; fi
+      done ;;
     selftest) if [ "${2:-}" = "--models" ]; then profile=models; fi ;;
   esac
   for arg do

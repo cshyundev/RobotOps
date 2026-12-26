@@ -34,9 +34,9 @@ ln -sf python "$UV_PROJECT_ENVIRONMENT/bin/robotctl"
         ROBOTOPS_MODELS="auto",
     )
 
-    def run(cmd):
+    def run(cmd, *args):
         r = subprocess.run(
-            [str(link), cmd, "arg with spaces"],
+            [str(link), cmd, *args, "arg with spaces"],
             cwd=tmp_path,
             env=env,
             text=True,
@@ -48,6 +48,7 @@ ln -sf python "$UV_PROJECT_ENVIRONMENT/bin/robotctl"
             "-m",
             "robotops.cli",
             cmd,
+            *args,
             "arg with spaces",
         ]
         return log.read_text().splitlines()
@@ -56,6 +57,9 @@ ln -sf python "$UV_PROJECT_ENVIRONMENT/bin/robotctl"
     assert len(run("view")) == 1
     assert len(run("plan")) == 1
     assert len(run("submit")) == 1
+    assert len(run("doctor")) == 1
+    assert len(run("doctor", "--gpu", "--help")) == 1
+    assert "--extra models" in run("doctor", "--gpu")[-1]
     assert "--extra models" in run("gpu")[-1]
     assert len(run("catalog")) == 2
     (root / "uv.lock").write_text("lock two")

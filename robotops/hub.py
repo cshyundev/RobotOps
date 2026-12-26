@@ -68,18 +68,22 @@ def hardware():
                 info["nvidia"] = q.stdout.splitlines()
         except (OSError, subprocess.TimeoutExpired) as exc:
             info["nvidia_error"] = str(exc)
+    info["torch_available"] = False
     try:
         import torch
 
+        info["torch_available"] = True
         if torch.cuda.is_available():
             info["device"] = "cuda"
-        elif torch.backends.mps.is_available():
+        elif getattr(torch.backends, "mps", None) and torch.backends.mps.is_available():
             info["device"] = "mps"
-            info["mps_recommended_gib"] = round(
-                torch.mps.recommended_max_memory() / 2**30, 2
+            memory = getattr(
+                getattr(torch, "mps", None), "recommended_max_memory", None
             )
-    except ImportError:
-        pass
+            if callable(memory):
+                info["mps_recommended_gib"] = round(memory() / 2**30, 2)
+    except (ImportError, OSError, RuntimeError, AttributeError) as exc:
+        info["torch_error"] = str(exc)[:240]
     return info
 
 
