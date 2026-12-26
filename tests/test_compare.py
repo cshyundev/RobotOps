@@ -8,15 +8,34 @@ from robotops.compare import compare, render_diff
 from robotops.util import read, write
 
 
-def audit(folder, status="PASS", *, name="E", key="data", note="", deep=False):
+def audit(
+    folder,
+    status="PASS",
+    *,
+    name="E",
+    key="data",
+    note="",
+    deep=False,
+    n=4,
+    frames=(),
+    clock="recorded",
+):
     folder.mkdir()
     item = dict(
         id=name,
         family="sample",
-        clock="recorded",
-        n=4,
+        clock=clock,
+        n=n,
         fingerprint="source",
-        checks=[dict(key=key, status=status, note=note, count=0, frames=[])],
+        checks=[
+            dict(
+                key=key,
+                status=status,
+                note=note,
+                count=len(frames),
+                frames=list(frames),
+            )
+        ],
     )
     item["result_sha256"] = report._digest(item)
     write(folder / "selection.json", dict(ids=[name], deep=deep))
@@ -234,3 +253,66 @@ def test_legacy_reader_record_has_no_digest_and_cannot_pass_gate(tmp_path):
     result = compare(folder, folder)
     assert result["before"]["without_digest"] == 1
     assert "missing_digests" in result["gate_reasons"]
+
+
+def test_shift_beyond_first_eight_visible_in_html(tmp_path):
+    old = audit(tmp_path / "a", "WARN", n=100, frames=[*range(8), 39, 40, 41, 79])
+    new = audit(tmp_path / "b", "WARN", n=100, frames=[*range(8), 45, 46, 47, 81])
+    result = compare(old, new)
+    assert result["frame_totals"] == dict(
+        added=4, cleared=4, retained=8, compared_checks=1, uncompared_checks=0
+    )
+    assert result["changes"][0]["frame_delta"] == dict(
+        added=[45, 46, 47, 81], cleared=[39, 40, 41, 79], retained=8
+    )
+    dst = tmp_path / "diff.html"
+    render_diff(result, dst)
+    html = dst.read_text()
+    assert "45–47, 81" in html and "39–41, 79" in html
+    assert 'data-added="1"' in html and "추가된 문제 행" in html
+
+
+@pytest.mark.parametrize(
+    "override",
+    [
+        {"n": 5},
+        {"clock": "presentation"},
+        {"clock": None},
+        {"key": "other"},
+        {"status": "SKIP"},
+        {"name": "alt"},
+    ],
+)
+def test_unknown_frame_alignment_is_not_recovery(tmp_path, override):
+    old = audit(tmp_path / "a", "WARN", frames=[0, 2])
+    new = audit(tmp_path / "b", **override)
+    result = compare(old, new)
+    assert all(c["frame_delta"] is None for c in result["changes"])
+    assert result["frame_totals"]["cleared"] == 0
+    assert result["frame_totals"]["uncompared_checks"] == 1
+    assert result["gate_reasons"]
+
+
+@pytest.mark.parametrize(
+    "before,after,old_frames,new_frames,added,cleared,retained,gate_pass",
+    [
+        ("FAIL", "WARN", [1, 2], [2, 3], [3], [1], 1, False),
+        ("FAIL", "WARN", [1, 2], [2], [], [1], 1, True),
+        ("WARN", "PASS", [0, 1], [], [], [0, 1], 0, True),
+        ("PASS", "WARN", [], [0, 1], [0, 1], [], 0, False),
+        ("WARN", "WARN", [1], [1], [], [], 1, True),
+        ("WARN", "WARN", [0, 1], [1], [], [0], 1, False),
+    ],
+)
+def test_frame_delta_gate(
+    tmp_path, before, after, old_frames, new_frames, added, cleared, retained, gate_pass
+):
+    r = compare(
+        audit(tmp_path / "a", before, frames=old_frames),
+        audit(tmp_path / "b", after, frames=new_frames),
+    )
+    assert r["changes"][0]["frame_delta"] == dict(
+        added=added, cleared=cleared, retained=retained
+    )
+    assert (not r["gate_reasons"]) == gate_pass
+    assert ("new_affected_frames" in r["gate_reasons"]) == bool(added)
