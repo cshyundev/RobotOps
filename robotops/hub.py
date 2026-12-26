@@ -288,6 +288,7 @@ class Hub:
                 _save_cache(dest, y)
         self.last = dict(
             task=task,
+            provider=MODELS.get(task),
             device=device,
             revision=rev,
             versions=versions,
