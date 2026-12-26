@@ -103,7 +103,16 @@ def dispatch():
         if name == "selftest":
             p.add_argument("--models", action="store_true")
         if name == "doctor":
+            from .hub import MODELS
+
             p.add_argument("--gpu", action="store_true")
+            p.add_argument(
+                "--weights",
+                nargs="*",
+                metavar="MODEL",
+                choices=tuple(MODELS),
+                help="Hash local weights and check cache names (depth, embedding, siglip; default all)",
+            )
         if name == "index":
             p.add_argument("--samples", type=int, default=3)
             p.add_argument("--ids", nargs="+")
@@ -224,7 +233,7 @@ def dispatch():
     elif c == "doctor":
         from .doctor import doctor
 
-        result = doctor(a.gpu)
+        result = doctor(a.gpu, a.weights)
         show(result)
         if not result["ok"]:
             sys.exit(2)
@@ -307,6 +316,8 @@ def dispatch():
                     print(k, v, snapshot(k))
                 except OSError:
                     print(k, v, "not cached")
+                except ValueError as exc:
+                    print(k, v, "invalid:", str(exc))
     elif c == "plan":
         show(jobs.plan(jobs.load_yaml(a.file), verify_assets=True)[1])
     elif c == "submit":

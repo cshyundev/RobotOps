@@ -263,12 +263,6 @@ def plan(spec, *, verify_assets=False):
                         if model not in MODELS:
                             continue
                         p = snapshot(model, revisions.get(model))
-                        if (
-                            not (p / "config.json").is_file()
-                            or not (p / "preprocessor_config.json").is_file()
-                            or not any(x.is_file() for x in p.glob("*.safetensors"))
-                        ):
-                            raise ValueError(f"Incomplete local model: {model}")
                         revisions[model] = p.name
                     row["revisions"] = revisions
         elif task == "inspect":

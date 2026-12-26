@@ -26,6 +26,14 @@ CLASSIC = ("flow", "track", "segment")
 
 
 def snapshot(task, revision=None, download=False):
+    from .weights import inspect_snapshot
+
+    path = resolve_snapshot(task, revision, download)
+    inspect_snapshot(task, path)
+    return path
+
+
+def resolve_snapshot(task, revision=None, download=False):
     from huggingface_hub import snapshot_download
 
     return Path(

@@ -9,11 +9,12 @@ from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
 from .data import BENCH, W, catalog
-from .hub import MODELS, snapshot
+from .hub import MODELS, resolve_snapshot
 from .util import STATE
+from .weights import inspect_snapshot
 
 
-def doctor(gpu=False):
+def doctor(gpu=False, weights=None):
     result = {
         "python": sys.version.split()[0],
         "system": platform.system(),
@@ -69,15 +70,25 @@ def doctor(gpu=False):
     except Exception as ex:
         result["issues"].append("Catalog: " + str(ex))
     result["models"] = {}
+    requested = set() if weights is None else set(weights or MODELS)
     for k in MODELS:
+        present = False
         try:
-            p = snapshot(k)
-            available = all(
-                (p / f).is_file() for f in ("config.json", "preprocessor_config.json")
+            p = resolve_snapshot(k)
+            present = all(
+                (p / name).is_file()
+                for name in ("config.json", "preprocessor_config.json")
             ) and any(f.is_file() for f in p.glob("*.safetensors"))
-            result["models"][k] = {"snapshot": p.name, "files_present": available}
+            result["models"][k] = inspect_snapshot(k, p, hash_weights=k in requested)
         except (ImportError, OSError, ValueError) as ex:
-            result["models"][k] = {"files_present": False, "reason": str(ex)[:180]}
+            reason = str(ex)[:240]
+            result["models"][k] = {
+                "files_present": present,
+                "valid": False,
+                "reason": reason,
+            }
+            if k in requested:
+                result["issues"].append(f"{k}: {reason}")
     if gpu:
         from .hub import hardware
 
