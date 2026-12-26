@@ -21,6 +21,7 @@ def dispatch():
         "remove": ["name"],
         "relocate": ["name", "path"],
         "doctor": [],
+        "selftest": [],
         "add": ["name", "path"],
         "check": ["id"],
         "view": [],
@@ -71,6 +72,8 @@ def dispatch():
         if name == "audit":
             p.add_argument("--ids", nargs="+")
             p.add_argument("--resume", action="store_true")
+        if name == "selftest":
+            p.add_argument("--models", action="store_true")
         if name == "doctor":
             p.add_argument("--gpu", action="store_true")
         if name == "index":
@@ -127,6 +130,13 @@ def dispatch():
         details = []
         catalog(diagnostics=details)
         show(details)
+    elif c == "selftest":
+        from .selftest import run
+
+        result = run(a.models)
+        show(result)
+        if not result["ok"]:
+            sys.exit(2)
     elif c == "doctor":
         from .doctor import doctor
 

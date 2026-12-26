@@ -19,6 +19,7 @@ if [ ! -x "$envpath/bin/python" ] || [ ! -f "$envpath/.robotops-local" ]; then
   profile=base
   case "${1:-}" in
     index|submit|mcp|plan|worker|resume|retry|gpu) profile=models ;;
+    selftest) if [ "${2:-}" = "--models" ]; then profile=models; fi ;;
   esac
   case "${ROBOTOPS_MODELS:-auto}" in
     1) profile=models ;;
