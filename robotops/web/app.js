@@ -23,6 +23,7 @@ function list(){
 }
 async function choose(id,at=null,camName=null){
  const tag=++request;stop();clearTimeout(timer);
+ $('region').hidden=true;
  e=null;photos=[];drag=null;
  const main=document.querySelector('main');
  main.classList.add('loading');main.setAttribute('aria-busy','true');
@@ -33,6 +34,7 @@ async function choose(id,at=null,camName=null){
  try{
  let obj=await get(uri('episode',id));if(tag!==request)return;
  e=obj;n=e.t.length;i=0;
+ $('region').hidden=e.demo||!e.cameras.length;
  $('near').hidden=$('jobs').hidden=!!e.demo;
  if(e.demo)document.querySelector('.subtitle').textContent='DEMO · 합성 시연';
  clockOK=e.t.every((v,k)=>Number.isFinite(v)&&(!k||v>e.t[k-1]));
@@ -211,6 +213,6 @@ $('scene').onpointermove=ev=>{if(drag){yaw-=(ev.clientX-drag[0])*.009;pitch=Math
 $('scene').onlostpointercapture=()=>drag=null;$('reset').onclick=reset;
 $('scene').onwheel=ev=>{if(scene){ev.preventDefault();zoom=Math.min(5,Math.max(.1,zoom*Math.exp(ev.deltaY*.001)));render()}};
 window.onresize=()=>{if(e){graph();render()}};
-document.onkeydown=ev=>{if($('drawer').open || ['INPUT','SELECT'].includes(ev.target.tagName))return;let b={Space:'play',ArrowLeft:'prev',ArrowRight:'next'}[ev.code];if(b){ev.preventDefault();$(b).click()}};
+document.onkeydown=ev=>{if(document.querySelector('dialog[open]') || ['INPUT','SELECT'].includes(ev.target.tagName))return;let b={Space:'play',ArrowLeft:'prev',ArrowRight:'next'}[ev.code];if(b){ev.preventDefault();$(b).click()}};
 $('save').onclick=()=>{if(!e)return;let a=el('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({episode:e.id,clock:e.clock,checks:e.checks},null,2)],{type:'application/json'}));a.download=e.id+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),500)};
 get('catalog').then(rows=>{catalog=rows;opts('family',[['','전체 데이터셋'],...Array.from(new Set(rows.map(x=>x.family)),f=>[f,f+'  ·  '+rows.filter(x=>x.family===f).length])]);list();let [slug,args]=location.hash.slice(1).split('?'),id=slug,opts0=new URLSearchParams(args);try{id=decodeURIComponent(slug)}catch{}if(rows.length){if(id&&!rows.some(x=>x.id===id)){list();document.querySelector('main').classList.add('loading');$('error').textContent='등록되지 않은 에피소드입니다. 왼쪽에서 다시 선택하세요.';$('title').textContent=id;return}choose(id||rows[0].id,opts0.has('frame')?Number(opts0.get('frame')):null,opts0.get('cam'))}else {document.querySelector('main').classList.add('loading');$('title').textContent='robotctl add로 데이터셋을 등록하세요'}}).catch(err=>$('error').textContent=String(err));

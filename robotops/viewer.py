@@ -3,6 +3,7 @@
 import io
 import json
 import mimetypes
+import tempfile
 import threading
 import webbrowser
 from functools import lru_cache
@@ -107,19 +108,49 @@ def serve(port=8764, launch=True, rows=None, *, demo=False):
         im.save(s, "JPEG", quality=85)
         return s.getvalue()
 
+    segment_lock = threading.Lock()
+
+    def region(ep, params):
+        from PIL import Image
+
+        from .hub import Hub
+
+        cam = params["cam"][0]
+        frame = ep.frame(int(params["i"][0]), cam)
+        if frame.width * frame.height > 4096 * 2160:
+            raise ValueError("분할 미리보기는 4K 이하만 지원합니다.")
+        buf = io.BytesIO()
+        if "box" not in params:
+            frame.save(buf, "PNG")
+            return buf.getvalue(), None
+        box = list(map(int, params["box"][0].split(",")))
+        seed = (
+            [list(map(int, params["disk"][0].split(",")))] if "disk" in params else None
+        )
+        with tempfile.TemporaryDirectory() as scratch:
+            mask = Hub("cpu", Path(scratch)).run(
+                "segment", [frame], box=box, foreground_disks=seed
+            )[0]
+        Image.fromarray(mask).save(buf, "PNG")
+        return buf.getvalue(), int(mask.sum())
+
     class HTTP(BaseHTTPRequestHandler):
         def log_message(self, *a):
             pass
 
-        def send(self, data, mime="application/json", code=200):
+        def send(self, data, mime="application/json", code=200, pixels=None):
             if not isinstance(data, bytes):
                 data = json.dumps(data, ensure_ascii=False, allow_nan=False).encode()
             self.send_response(code)
+            if pixels is not None:
+                self.send_header("X-RobotOps-Pixels", str(pixels))
             self.send_header("Content-Type", mime)
             self.send_header("Content-Length", str(len(data)))
             self.send_header(
                 "Cache-Control",
-                "no-store" if mime == "application/json" else "private, max-age=60",
+                "no-store"
+                if mime in ("application/json", "image/png")
+                else "private, max-age=60",
             )
             self.send_header("Cross-Origin-Resource-Policy", "same-origin")
             self.send_header("X-Content-Type-Options", "nosniff")
@@ -145,6 +176,7 @@ def serve(port=8764, launch=True, rows=None, *, demo=False):
                     "style.css",
                     "app.js",
                     "review.js",
+                    "region.js",
                     "three.min.js",
                 ):
                     return self.send(
@@ -163,6 +195,21 @@ def serve(port=8764, launch=True, rows=None, *, demo=False):
                             for s in rows.values()
                         ]
                     )
+                if page == "region" and not demo:
+                    if self.headers.get("X-RobotOps-Preview") != "1":
+                        return self.send({}, code=403)
+                    if not segment_lock.acquire(blocking=False):
+                        return self.send(
+                            {
+                                "error": "다른 분할이 진행 중입니다. 잠시 뒤 다시 시도하세요."
+                            },
+                            code=409,
+                        )
+                    try:
+                        png, count = region(episode(params["id"][0]), params)
+                    finally:
+                        segment_lock.release()
+                    return self.send(png, "image/png", pixels=count)
                 if page not in ("episode", "mesh", "frame"):
                     return self.send({}, code=404)
                 id = params["id"][0]

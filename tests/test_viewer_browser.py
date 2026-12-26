@@ -1,5 +1,6 @@
 """Browser integration test with an isolated on-disk dataset and no model downloads."""
 
+import json
 import os
 import subprocess
 import sys
@@ -102,6 +103,8 @@ def test_real_browser(tmp_path):
             page.click("#next")
             sync.expect(page.locator("#idx")).to_have_value("2")
             page.set_viewport_size({"width": 390, "height": 850})
+            check_region(page, tmp_path, sync, base)
+
             page.click("#jobs")
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             page.keyboard.press("Escape")
@@ -146,3 +149,60 @@ def test_real_browser(tmp_path):
             proc.terminate()
             proc.wait(timeout=6)
             browser.close()
+
+
+def check_region(page, tmp_path, sync, base):
+    from robotops.planning import config
+
+    url = base + "region?id=a&cam=rgb&i=2"
+    assert page.request.get(url).status == 403
+    assert (
+        page.request.get(
+            url + "&box=0,0,10,10", headers={"X-RobotOps-Preview": "1"}
+        ).status
+        == 422
+    )
+    page.click("#region")
+    sync.expect(page.locator("#roiStatus")).to_contain_text("10 × 10 px")
+    canvas = page.locator("#roiCanvas")
+    rect = canvas.bounding_box()
+
+    def pixel(x, y):
+        return [
+            rect["x"] + rect["width"] * (x + 0.5) / 10,
+            rect["y"] + rect["height"] * (y + 0.5) / 10,
+        ]
+
+    page.mouse.move(*pixel(8, 8))
+    page.mouse.down()
+    page.mouse.move(*pixel(1, 1), steps=5)
+    page.mouse.up()
+    assert canvas.bounding_box() == rect
+    page.mouse.click(*pixel(5, 5))
+    page.keyboard.press("ArrowRight")
+    page.click("#roiRun")
+    sync.expect(page.locator("#roiStatus")).to_contain_text("민트색")
+    with page.expect_download() as download:
+        page.click("#roiSave")
+    f = tmp_path / "segment.json"
+    download.value.save_as(f)
+    step = config(json.loads(f.read_text()))["steps"][0]
+    assert step == dict(
+        id="a",
+        camera="rgb",
+        task="infer",
+        frames=[2],
+        models=["segment"],
+        box=[1, 1, 8, 8],
+        foreground_disks=[[5, 5, 1]],
+        device="cpu",
+    )
+    page.click("#roiClear")
+    page.click("#roiRun")
+    sync.expect(page.locator("#roiStatus")).to_contain_text("빈 마스크")
+    page.click("#roiReset")
+    assert page.locator("#roiSave").is_disabled()
+    assert not (tmp_path / "state/jobs").exists()
+    assert not (tmp_path / "state/inference").exists()
+    page.keyboard.press("Escape")
+    sync.expect(page.locator("#idx")).to_have_value("2")
