@@ -179,3 +179,24 @@ def test_template_link_is_not_a_source_snapshot(completed, tmp_path):
     web.symlink_to(tmp_path / "original", target_is_directory=True)
     with pytest.raises(ValueError, match="source|Source"):
         jobs.verify(completed)
+
+
+def test_inspect_job_is_searchable_in_delivery(tmp_path, monkeypatch):
+    monkeypatch.setattr(jobs, "ROOT", tmp_path / "jobs")
+    monkeypatch.setenv("ROBOTOPS_HOME", str(tmp_path))
+    monkeypatch.setenv("PYTHONPATH", str(Path(jobs.__file__).resolve().parents[1]))
+    source = tmp_path / "source.py"
+    source.write_text("class Camera: pass")
+    job = jobs.submit(
+        {"steps": [{"task": "inspect", "path": str(source)}]}, launch=False
+    )
+    jobs.worker()
+    out = tmp_path / "copy"
+    jobs.export_job(job, out)
+    source.unlink()
+    assert "step-00/research.html" in (out / "index.html").read_text()
+    assert "Camera" in (out / "step-00/research.html").read_text()
+    assert jobs.verify_folder(out)["files"] == 2
+    (out / "source/web/research.html").write_text("changed")
+    with pytest.raises(ValueError, match="Source snapshot"):
+        jobs.verify_folder(out)

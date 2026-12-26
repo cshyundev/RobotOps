@@ -41,7 +41,11 @@ def _details(folder, step):
         desc = f"{summary['completed']:,}편 · {summary['rows']:,}행　/　경고 {checks.get('WARN', 0):,}건 · 실패 {checks.get('FAIL', 0):,}건 · 건너뜀 {checks.get('SKIP', 0):,}건"
         return title, desc, {"index.html": "검사 보고서", "summary.json": "집계 JSON"}
     if task == "inspect":
-        return "자료 조사", "저장한 조사 결과", {"research.json": "조사 기록"}
+        return (
+            "자료 조사",
+            "저장한 조사 결과",
+            {"research.html": "색인 검색", "research.json": "조사 기록"},
+        )
     return "로컬 명령", "명령이 남긴 파일은 해당 단계 폴더에서 확인하세요.", {}
 
 

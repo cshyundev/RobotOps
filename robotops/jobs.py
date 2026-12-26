@@ -440,10 +440,10 @@ def step(id, j):
             raise ValueError("Missing input plan. Use retry to create a new job.")
         result = infer(cfg, path, expected=plan[j]["inputs"])
     elif cfg["task"] == "inspect":
-        from .research import inspect
+        from .research import export
 
-        result = inspect(Path(cfg["path"]))
-        write(path / "research.json", result)
+        export(cfg["path"], path / "research.json", path / "research.html")
+        result = dict(index="research.json", report="research.html")
     else:
         raise ValueError(cfg["task"])
     print(result)

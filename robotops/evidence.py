@@ -32,12 +32,13 @@ def source_files(root, *, current=False):
     if not modules:
         raise ValueError("Missing source snapshot")
     yield from modules
-    # Jobs created before static reports only snapshotted Python files.
-    template = root / "web/audit.html"
-    if current or template.exists() or template.is_symlink():
-        if template.is_symlink() or not template.is_file():
-            raise ValueError("Missing or linked source template")
-        yield template
+    # Earlier jobs may include no templates or just the audit report.
+    for name in ("audit.html", "research.html"):
+        template = root / "web" / name
+        if current or template.exists() or template.is_symlink():
+            if template.is_symlink() or not template.is_file():
+                raise ValueError("Missing or linked source template")
+            yield template
 
 
 def sources(root):
