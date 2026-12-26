@@ -175,7 +175,18 @@ def dispatch():
                 help="Hash local weights and check cache names (depth, embedding, siglip; default all)",
             )
         if name == "index":
-            p.add_argument("--samples", type=int, default=3)
+            p.add_argument(
+                "--samples",
+                type=int,
+                default=3,
+                help="시연별 대표 영상 수 (1~12, 기본 3)",
+            )
+            p.add_argument(
+                "--device",
+                choices=("auto", "cpu", "mps", "cuda"),
+                default="auto",
+                help="특징 추출 장치 선택 (기본 auto)",
+            )
             p.add_argument("--ids", nargs="+")
             p.add_argument("--allow-partial", action="store_true")
             p.add_argument("--force", action="store_true")
@@ -368,6 +379,7 @@ def dispatch():
             search_index(
                 a.out,
                 a.samples,
+                device=a.device,
                 ids=a.ids,
                 force=a.force,
                 allow_partial=a.allow_partial,

@@ -311,3 +311,29 @@ def test_checkpoint_resolves_actual_device_and_records_versions(scene, monkeypat
     )
     assert search.search_index(folder, 1)["reused"] == 0
     assert verify_search(folder)["runtime"]["Pillow"] == "4"
+
+
+def test_index_cli_selects_backend(scene, monkeypatch, capsys):
+    import sys
+
+    from robotops import cli
+
+    folder, _, calls = scene
+
+    def run(device):
+        monkeypatch.setattr(
+            sys,
+            "argv",
+            ["robotctl", "index", str(folder), "--device", device, "--ids", "b"],
+        )
+        cli.main()
+        capsys.readouterr()
+        return read(folder / "frames.json")["device"]
+
+    assert run("mps") == "mps"
+    assert run("cpu") == "cpu"
+    assert run("auto") == "cpu"
+    assert len(calls) == 2
+    with pytest.raises(SystemExit) as ex:
+        run("invalid")
+    assert ex.value.code == 2 and len(calls) == 2
