@@ -47,6 +47,40 @@ def label_spans(labels):
     return spans, broken
 
 
+def _decode_pts(container, stream, offset, n, shared):
+    """Return decoded length and PTS violations in the selected episode's coordinates."""
+    decoded = 0
+    previous = None
+    bad = []
+    for frame in container.decode(stream):
+        row = decoded - offset
+        decoded += 1
+        if 0 <= row < n:
+            if frame.pts is None or (previous is not None and frame.pts <= previous):
+                bad.append(row)
+            previous = frame.pts
+        if shared and decoded >= offset + n:
+            break
+    return decoded, bad
+
+
+def _jpeg_errors(e, name, folder, deep):
+    missing = []
+    unreadable = []
+    for i in range(len(e)):
+        if not (folder / f"{i}.jpg").is_file():
+            missing.append(i)
+        elif deep:
+            try:
+                e.frame(i, name)
+            except Exception:
+                unreadable.append(i)
+    note = f"JPEG 시퀀스 · 누락 {len(missing)}개"
+    if deep:
+        note += f" · 읽기 실패 {len(unreadable)}개"
+    return note, missing + unreadable
+
+
 def validate(e, deep=False, checks=()):
     rows = []
     a = e.arrays
@@ -162,29 +196,34 @@ def validate(e, deep=False, checks=()):
         key = "video." + name
         try:
             offset = e.meta.get("offsets", {}).get(name, 0)
-            if not isinstance(offset, (int, np.integer)) or offset < 0:
+            if (
+                isinstance(offset, bool)
+                or not isinstance(offset, (int, np.integer))
+                or offset < 0
+            ):
                 add(key, "FAIL", "영상 시작 행은 0 이상의 정수여야 합니다")
+                continue
+            offset = int(offset)
+            shared = bool(o.get("shared"))
+            if offset and (not shared or isinstance(v, np.ndarray) or v.is_dir()):
+                add(key, "FAIL", "영상 시작 행은 공유 동영상에만 적용됩니다")
                 continue
             if isinstance(v, np.ndarray):
                 size = len(v)
                 scale, invalid_rgb = e.rgb_profile(name)
                 if invalid_rgb:
-                    add(
-                        key,
-                        "FAIL",
-                        f"{size} frames · 유한한 RGB 값 0~255 필요",
-                        invalid_rgb,
-                    )
+                    local = [i for i in invalid_rgb if i < n]
+                    extra = len(invalid_rgb) - len(local)
+                    note = f"{size} frames · 유한한 RGB 값 0~255 필요"
+                    if extra:
+                        note += f" · 시연 밖 오류 {extra}행"
+                    local.extend(range(size, n))
+                    add(key, "FAIL", note, local)
                     continue
+                note = "RGB 0~1 → 0~255" if scale == 255 else "RGB 0~255"
             elif v.is_dir():
-                test(
-                    key,
-                    [not (v / f"{i}.jpg").is_file() for i in range(n)],
-                    "JPEG 시퀀스",
-                )
-                if deep:
-                    for i in range(n):
-                        e.frame(i, name)
+                note, bad_images = _jpeg_errors(e, name, v, deep)
+                add(key, "FAIL" if bad_images else "PASS", note, bad_images)
                 continue
             else:
                 import av
@@ -194,32 +233,35 @@ def validate(e, deep=False, checks=()):
                     s.cctx.thread_type = "AUTO"
                     s.cctx.thread_count = 4
                     size = s.frames
+                    note = "메타데이터"
                     if deep or not size:
-                        size = 0
-                        prev = None
-                        badpts = []
-                        for frame in f.decode(s):
-                            if prev is not None and (
-                                frame.pts is None or frame.pts <= prev
-                            ):
-                                badpts.append(size)
-                            prev = frame.pts
-                            size += 1
-                        add(
-                            "pts." + name,
-                            "WARN" if badpts else "PASS",
-                            "스트림 PTS 증가 순서",
-                            badpts,
-                        )
-            ok = (
-                size >= n + e.meta.get("offsets", {}).get(name, 0)
-                if o.get("shared")
-                else size == n
+                        size, badpts = _decode_pts(f, s, offset, n, shared)
+                        note = "전체"
+                        if size <= offset:
+                            skip("pts." + name, "해당 시연에서 읽은 프레임 없음")
+                        else:
+                            add(
+                                "pts." + name,
+                                "WARN" if badpts else "PASS",
+                                "시연 내 PTS 누락·증가 순서",
+                                badpts,
+                            )
+                        if shared:
+                            observed = max(0, size - offset)
+                            add(
+                                key,
+                                "PASS" if observed == n else "FAIL",
+                                f"공유 영상 · 시작 {offset}행 · {observed}/{n}행 판독",
+                                range(observed, n),
+                            )
+                            continue
+            ok = size >= n + offset if shared else size == n
+            add(
+                key,
+                "PASS" if ok else "FAIL",
+                f"{size} frames · {note}",
+                range(max(0, size - offset), n),
             )
-            note = "전체" if deep else "메타데이터"
-            if isinstance(v, np.ndarray):
-                note = "RGB 0~1 → 0~255" if scale == 255 else "RGB 0~255"
-            add(key, "PASS" if ok else "FAIL", f"{size} frames · {note}")
         except Exception as ex:
             add(key, "FAIL", str(ex)[:180])
     if not e.cameras and not expected:
