@@ -127,7 +127,7 @@ hub.unload()
 ## 실험 실행과 이력
 
 - examples/night.yaml은 검증 및 추론 예제다. examples/all.yaml은 모든 에피소드의 전체 디코딩 예제다. 제출 시 검사 대상 ID 목록과 카메라 및 모델 리비전을 작업별 job.json에 고정한다. 파일 내용 자체는 복제하지 않으므로 실행 전 원본 교체는 피한다. 한 호스트의 동일한 작업 폴더에서 한 작업씩 실행한다. GPU 가용량에 따라 여러 호스트로 자동 배치하지 않는다.
-- `./robotctl logs ID`, `results ID`, `cancel ID`, `resume ID`, `retry ID`를 지원한다. resume은 완료한 단계와 검사한 에피소드를 재사용한다. 소스를 변경한 뒤에는 retry로 새 실행을 만든다. 강제 종료 뒤에는 worker로 이전 실행 상태를 정리한 후 재개한다. 사용자 지정 command는 신뢰하는 로컬 YAML의 argv만 사용하고 결과 파일은 작업 디렉터리에 저장한다. 부수 효과가 있는 command를 자동으로 재실행하지 않는다.
+- `./robotctl logs ID`, `results ID`, `cancel ID`, `resume ID`, `retry ID`를 지원한다. resume은 완료한 단계와 검사한 에피소드를 재사용한다. 소스를 변경한 뒤에는 retry로 새 실행을 만든다. 대기 중 취소는 즉시 반영한다. 실행 중 취소와 워커 강제 종료 시 별도 감시 프로세스가 실행 단계의 프로세스 그룹을 종료한다. 새 세션을 따로 만든 외부 프로그램은 이 그룹을 벗어날 수 있다. 강제 종료 뒤에는 worker로 이전 실행 상태를 interrupted로 정리하고 부수 효과를 확인한 후 명시적으로 재개한다. 완료하지 못한 단계는 처음부터 다시 실행될 수 있다. 검사에 FAIL이 있으면 해당 작업의 뒤 단계가 실행되지 않는다. WARN은 계속 진행한다. 상태 JSON이 손상된 작업은 unreadable로 표시하고 다른 작업은 계속 처리한다. 사용자 지정 command는 신뢰하는 로컬 YAML의 argv만 사용하고 결과 파일은 작업 디렉터리에 저장한다. 부수 효과가 있는 command를 자동으로 재실행하지 않는다.
 - 각 작업의 step-00, step-01 폴더에 실제 결과를 둔다. completed는 실행 종료를 뜻한다. 데이터 검증 결과는 summary.json의 FAIL과 WARN을 확인한다. check와 audit을 CLI에서 직접 호출하면 FAIL이 있을 때 종료 코드 2를 반환한다.
 - `./robotctl remote SSH_ALIAS examples/night.yaml`은 명시적으로 지정한 호스트로 패키지 코드, 잠금 파일, YAML을 보낸다. 새 폴더에서 uv로 환경을 만들고 실행 후 결과를 rsync로 가져온다. 등록된 호스트 키, 비대화형 SSH, rsync, uv, 원격 데이터와 모델이 필요하다. 원본 데이터나 토큰을 복사하지 않는다. 이 환경에서 실서버 검증은 하지 않았다.
 - `./robotctl lineage ID REGISTRY_URL`은 Robot Lineage SDK로 로컬 실행 영수증을 준비한다. 실제 게시에는 --publish와 해당 저장소 인증이 필요하다. 재시도 시 저장한 영수증을 사용한다. 소스, 설정, 모델 리비전과 결과 파일 해시를 기록한다. 이 도구가 로컬 파일에 임의의 정식 데이터 릴리스 ID를 부여하지 않는다.

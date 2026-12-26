@@ -153,7 +153,7 @@ def dispatch():
     elif c == "resume":
         jobs.resume(a.id)
     elif c == "cancel":
-        (jobs.job(a.id) / "cancel").touch()
+        jobs.cancel(a.id)
     elif c == "mcp":
         from .tools import run
 

@@ -5,11 +5,11 @@ import fcntl
 import os
 import re
 import shutil
-import signal
 import subprocess
 import sys
 import time
 import uuid
+from contextlib import contextmanager
 from pathlib import Path
 
 import psutil
@@ -32,16 +32,38 @@ def job(id):
 
 
 def list_jobs():
-    return [
-        read(p)
-        for p in sorted(
-            ROOT.glob("*/state.json"), key=lambda x: x.stat().st_mtime, reverse=True
-        )
-    ]
+    result = []
+    for file in ROOT.glob("*/state.json"):
+        id = file.parent.name
+        try:
+            item = status(id)
+        except (ValueError, KeyError, TypeError, OSError) as ex:
+            item = {"id": id, "status": "unreadable", "error": str(ex)}
+        result.append(item)
+    return sorted(result, key=lambda item: item.get("created", ""), reverse=True)
 
 
 def status(id):
-    return read(job(id) / "state.json")
+    item = read(job(id) / "state.json")
+    if (
+        not isinstance(item, dict)
+        or item.get("id") != id
+        or not isinstance(item.get("created"), str)
+        or type(item.get("step")) is not int
+        or type(item.get("total")) is not int
+        or not 0 <= item["step"] <= item["total"]
+        or item.get("status")
+        not in {"queued", "running", "failed", "completed", "cancelled", "interrupted"}
+    ):
+        raise ValueError(f"Invalid job state for {id}")
+    return item
+
+
+@contextmanager
+def _transition(id):
+    with (job(id) / ".transition").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield status(id)
 
 
 def submit(spec, launch=True, parent=None):
@@ -63,6 +85,7 @@ def submit(spec, launch=True, parent=None):
             title=spec.get("title") or id,
             created=now(),
             status="queued",
+            spec_sha256=sha(folder / "job.json"),
             step=0,
             total=len(spec["steps"]),
         ),
@@ -93,26 +116,44 @@ def wake():
 
 
 def resume(id):
-    s = status(id)
-    if s["status"] not in ("failed", "interrupted", "cancelled"):
-        raise ValueError("Resume requires a stopped job")
-    s.update(status="queued", resumed=now())
-    folder = job(id)
-    (folder / "cancel").unlink(missing_ok=True)
-    write(folder / "state.json", s)
+    with _transition(id) as s:
+        if s["status"] not in ("failed", "interrupted", "cancelled"):
+            raise ValueError("Resume requires a stopped job")
+        s.update(status="queued", resumed=now())
+        folder = job(id)
+        (folder / "cancel").unlink(missing_ok=True)
+        write(folder / "state.json", s)
     wake()
 
 
-def execute(s):
-    folder = job(s["id"])
-    spec = read(folder / "job.json")
+def cancel(id):
+    with _transition(id) as s:
+        if s["status"] == "queued":
+            s.update(status="cancelled", ended=now())
+            write(job(id) / "state.json", s)
+        elif s["status"] == "running":
+            (job(id) / "cancel").touch()
+        elif s["status"] != "cancelled":
+            raise ValueError("Cancel requires a queued or running job")
+
+
+def execute(id, lock_fd):
+    folder = job(id)
     state = folder / "state.json"
-    s.setdefault("started", now())
-    s.pop("error", None)
-    s.pop("ended", None)
-    s.update(status="running", pid=os.getpid())
-    write(state, s)
+    with _transition(id) as s:
+        if s["status"] != "queued":
+            return
+        s.setdefault("started", now())
+        s.pop("error", None)
+        s.pop("ended", None)
+        s.update(status="running", pid=os.getpid())
+        write(state, s)
     try:
+        if s.get("spec_sha256") and sha(folder / "job.json") != s["spec_sha256"]:
+            raise ValueError("Job specification changed after submission")
+        spec = config(read(folder / "job.json"))
+        if len(spec["steps"]) != s["total"]:
+            raise ValueError("Job step count changed")
         for file in (folder / "source").glob("*.py"):
             if sha(file) != sha(Path(__file__).with_name(file.name)):
                 raise ValueError("Source changed, submit retry as a new job")
@@ -130,10 +171,17 @@ def execute(s):
             with open(folder / "run.log", "a") as log:
                 print(now(), j, step["task"], file=log, flush=True)
                 p = subprocess.Popen(
-                    cmd,
+                    [
+                        sys.executable,
+                        "-I",
+                        "-S",
+                        str(Path(__file__).with_name("supervise.py").resolve()),
+                        *cmd,
+                    ],
                     cwd=out,
-                    stdin=subprocess.DEVNULL,
-                    stdout=log,
+                    pass_fds=(lock_fd,),
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE,
                     stderr=log,
                     start_new_session=True,
                     env={
@@ -143,7 +191,10 @@ def execute(s):
                     },
                 )
                 begin = time.monotonic()
+                next_sample = begin
+                gpu_tool = shutil.which("nvidia-smi")
                 try:
+                    child = int(p.stdout.readline().strip() or 0)
                     while p.poll() is None:
                         if (folder / "cancel").exists():
                             raise InterruptedError()
@@ -151,17 +202,21 @@ def execute(s):
                             step.get("timeout_s", 86400)
                         ):
                             raise TimeoutError("Step timeout")
+                        if not child or time.monotonic() < next_sample:
+                            time.sleep(0.05)
+                            continue
+                        next_sample = time.monotonic() + 1
                         try:
-                            proc = psutil.Process(p.pid)
+                            proc = psutil.Process(child)
                             s.update(
-                                child=p.pid,
+                                child=child,
                                 rss_mb=round(proc.memory_info().rss / 2**20),
                                 heartbeat=now(),
                             )
-                            if shutil.which("nvidia-smi"):
+                            if gpu_tool:
                                 s["gpu"] = subprocess.run(
                                     [
-                                        "nvidia-smi",
+                                        gpu_tool,
                                         "--query-gpu=memory.used,utilization.gpu",
                                         "--format=csv,noheader",
                                     ],
@@ -170,19 +225,22 @@ def execute(s):
                                     text=True,
                                 ).stdout.strip()
                             write(state, s)
-                        except psutil.Error:
+                        except (
+                            psutil.Error,
+                            subprocess.TimeoutExpired,
+                            FileNotFoundError,
+                        ):
                             pass
-                        time.sleep(0.5)
+                        time.sleep(0.1)
                 finally:
-                    if p.poll() is None:
-                        os.killpg(p.pid, signal.SIGTERM)
-                        try:
-                            p.wait(timeout=5)
-                        except subprocess.TimeoutExpired:
-                            os.killpg(p.pid, signal.SIGKILL)
-                            p.wait()
+                    p.stdin.close()
+                    p.stdout.close()
+                    p.wait()
+                if (folder / "cancel").exists():
+                    raise InterruptedError()
                 if p.returncode:
                     raise RuntimeError(f"step {j} returned {p.returncode}, see run.log")
+            s.pop("child", None)
             s.update(step=j + 1)
             write(state, s)
         s.update(status="completed")
@@ -203,6 +261,8 @@ def worker():
         fcntl.flock(lock, fcntl.LOCK_EX)
         for s in list_jobs():
             if s["status"] == "running":
+                s.pop("child", None)
+                s.pop("pid", None)
                 s.update(status="interrupted", ended=now())
                 write(job(s["id"]) / "state.json", s)
         while True:
@@ -212,7 +272,7 @@ def worker():
             )
             if not todo:
                 return
-            execute(todo[0])
+            execute(todo[0]["id"], lock.fileno())
 
 
 def step(id, j):
@@ -232,6 +292,8 @@ def step(id, j):
     else:
         raise ValueError(cfg["task"])
     print(result)
+    if cfg["task"] == "audit" and result["checks"].get("FAIL"):
+        raise ValueError(f"Audit found failures, see {path / 'index.html'}")
 
 
 def infer(cfg, path):
