@@ -26,6 +26,7 @@ def test_real_browser(tmp_path):
         np.savez(
             tmp_path / f"{id}.npz",
             t=np.arange(10) / 30,
+            **({"right": np.ones((10, 10, 10, 3), np.uint8)} if id == "b" else {}),
             rgb=np.zeros((10, 10, 10, 3), np.uint8),
             pos=np.arange(30).reshape(10, 3) * 0.001,
         )
@@ -79,7 +80,7 @@ def test_real_browser(tmp_path):
             page.get_by_role("button", name="#6", exact=True).click()
             sync.expect(page.locator("#idx")).to_have_value("6")
             sync.expect(page.locator("#title")).to_have_text("b.npz")
-            page.wait_for_url("**/#b?frame=6&cam=rgb", timeout=4000)
+            page.wait_for_url("**/#b?frame=6&cam=*", timeout=4000)
             page.reload()
             sync.expect(page.locator("#idx")).to_have_value("6")
             page.click("#near")
@@ -92,6 +93,42 @@ def test_real_browser(tmp_path):
             page.click("#jobs")
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             page.keyboard.press("Escape")
+            # A malformed or removed link must leave the picker usable.
+            page.goto(base + "#deleted?frame=5")
+            page.reload()
+            sync.expect(page.locator("#error")).to_contain_text("등록되지")
+            page.locator('button[title="b"]').click()
+            sync.expect(page.locator("#photos[data-frame]")).to_have_count(1)
+            assert page.locator("#photos img").count() == 2
+            # Hold the second camera while the first succeeds, then scrub again.
+            pending = []
+            page.route("**/frame?*cam=right&i=4", lambda route: pending.append(route))
+            page.evaluate("setFrame(4)")
+            for _ in range(80):
+                if pending:
+                    break
+                page.wait_for_timeout(25)
+            assert pending
+            assert all(
+                not s.endswith("  4")
+                for s in page.locator("#photos span").all_text_contents()
+            )
+            page.evaluate("setFrame(5)")
+            pending.pop().continue_()
+            sync.expect(page.locator("#photos")).to_have_attribute("data-frame", "5")
+            assert all(
+                s.endswith("  5")
+                for s in page.locator("#photos span").all_text_contents()
+            )
+            page.route("**/frame?*cam=right&i=7", lambda route: route.abort())
+            page.evaluate("setFrame(7)")
+            sync.expect(page.locator("#cameraStatus")).to_have_text("1개 읽기 실패")
+            assert page.locator("#photos img[src]").count() == 1
+            page.select_option("#camera", "rgb")
+            sync.expect(page.locator("#photos")).to_have_attribute("data-frame", "7")
+            assert page.locator("#photos img").count() == 1
+            page.click("#play")
+            sync.expect(page.locator("#photos")).to_have_attribute("data-frame", "9")
             assert not errors
         finally:
             proc.terminate()

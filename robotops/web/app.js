@@ -3,6 +3,16 @@ const $=id=>document.getElementById(id), el=(tag,txt,cl)=>{const x=document.crea
 const opts=(id,items)=>$(id).replaceChildren(...items.map(([k,v])=>new Option(v,k)));
 const get=async path=>{let r=await fetch(path),j=await r.json();if(!r.ok)throw Error(j.error||r.status);return j};
 let catalog=[],e,i=0,n,issues=[],photos=[],nextId='',timer=0,anim=0,plots=[],scene,gl,cam,focus,radius,meshes=[],dots=[],yaw=-.78,pitch=.35,zoom=1,drag,request=0;
+let labelFrames=[], clockOK=false, photoBatch=0;
+function labelFrame(ms){
+ if(e.clock==='index'||!clockOK||!Number.isFinite(ms))return -1;
+ let lo=0,hi=n;
+ while(lo<hi){
+  const mid=Math.floor((lo+hi)/2);
+  if(e.t[mid]*1000<ms)lo=mid+1;else hi=mid;
+ }
+ return lo<n?lo:-1;
+}
 const palette=['#6be2bd','#ffb060','#84aaff','#ff7799'];
 const uri=(route,id)=>route+'?id='+encodeURIComponent(id);
 function list(){
@@ -12,10 +22,17 @@ function list(){
  $('list').replaceChildren(...rows.map(x=>{let b=el('button');b.title=x.id;b.append(el('small',x.family),document.createTextNode(x.title));if(x.id===nextId)b.className='chosen';b.onclick=()=>choose(x.id);return b}));
 }
 async function choose(id,at=null,camName=null){
- const tag=++request;stop();$('save').disabled=$('near').disabled=true;document.querySelector('main').classList.add('loading');nextId=id;list();$('error').textContent='';$('title').textContent='불러오는 중…';
+ const tag=++request;stop();clearTimeout(timer);
+ e=null;photos=[];drag=null;$('photos').replaceChildren();$('facts').replaceChildren();
+ $('crumb').textContent=id;$('save').disabled=$('near').disabled=true;document.querySelector('main').classList.add('loading');nextId=id;list();$('error').textContent='';$('title').textContent='불러오는 중…';
  try{
  let obj=await get(uri('episode',id));if(tag!==request)return;
- e=obj;n=e.t.length;i=0;document.querySelector('main').classList.remove('loading');$('save').disabled=$('near').disabled=false;
+ e=obj;n=e.t.length;i=0;
+ clockOK=e.t.every((v,k)=>Number.isFinite(v)&&(!k||v>e.t[k-1]));
+ labelFrames=e.labels.map(l=>labelFrame(l.start_ms));
+ $('play').disabled=!clockOK||n<2;
+ $('play').title=clockOK?'재생 또는 정지':'시각 오류가 있어 행 단위로만 이동할 수 있습니다';
+ document.querySelector('main').classList.remove('loading');$('save').disabled=$('near').disabled=false;
  $('title').textContent=e.title;$('crumb').textContent=e.family.toUpperCase()+'  /  '+e.id;
  $('facts').replaceChildren(...[n+' frames',e.clock,e.cameras.length+' cam'].map(v=>el('span',v)));
  $('range').max=$('idx').max=n-1;$('end').textContent='/ '+(n-1);
@@ -25,7 +42,7 @@ async function choose(id,at=null,camName=null){
  if(camName && e.cameras.includes(camName))$('camera').value=camName;
  let groups=Object.keys(e.signals),pref=['speed_limit_ratio','clock_delta_ms','leftHand_confidence','hand_action','observation.state','action'];
  groups.sort((x,y)=>(pref.indexOf(x)+1||99)-(pref.indexOf(y)+1||99));
- opts('channel',groups.map(x=>[x,x]));dims();checklist();cameras();sceneInit();setFrame(at??issues[0]??Math.floor(n*.35));
+ opts('channel',groups.map(x=>[x,x]));dims();checklist();cameras();sceneInit();setFrame(Number.isFinite(at)?at:(issues[0]??Math.floor(n*.35)));
  if(e.robot && scene){
   const d=await get(uri('mesh',id));if(tag!==request)return;
   for(const part of d.parts){
@@ -39,17 +56,44 @@ async function choose(id,at=null,camName=null){
 }
 function cameras(){
  const names=$('camera').value==='*'?e.cameras:[$('camera').value].filter(Boolean);
+ $('cameraStatus').textContent='';
+ delete $('photos').dataset.frame;
  $('photos').className='screen'+(names.length>1?' multi':'');$('photos').replaceChildren();
  photos=names.map(name=>{let box=el('div'),im=el('img'),lab=el('span',name);box.append(im,lab);$('photos').append(box);return {name,im,lab,id:e.id}});
  if(!photos.length)$('photos').textContent='연결된 카메라 없음';
 }
-function fetchPhoto(p,index){
- p.want=index;if(p.busy)return;
- p.busy=true;let tmp=new Image();
- tmp.onload=()=>{p.im.src=tmp.src;p.lab.textContent=p.name+'  ·  '+index;finish()};
- tmp.onerror=()=>{p.lab.textContent='읽기 실패 · '+index;p.im.removeAttribute('src');finish()};
- function finish(){p.busy=false;if(photos.includes(p)&&p.want!==index)fetchPhoto(p,p.want)}
- tmp.src=uri('frame',p.id)+'&cam='+encodeURIComponent(p.name)+'&i='+index;
+function requestPhotos(index){
+ const group=photos;
+ if(!group.length)return;
+ group.want=index;
+ $('cameraStatus').textContent='행 '+index+' 불러오는 중';
+ if(group.busy)return;
+ group.busy=true;
+ const serial=++photoBatch;
+ // Hold the old group until all cameras for this row have loaded or failed.
+ Promise.all(group.map(p=>new Promise(resolve=>{
+  const img=new Image();
+  img.alt=p.name+' · '+index;
+  img.onload=()=>resolve(img);
+  img.onerror=()=>resolve(null);
+  img.src=uri('frame',p.id)+'&cam='+encodeURIComponent(p.name)+'&i='+index;
+ }))).then(images=>{
+  if(photos!==group||serial!==photoBatch)return;
+  group.busy=false;
+  // A paused scrub must never paint a stale row. During playback show complete
+  // groups even when the wall clock has passed the requested frame.
+  if(anim||group.want===index){
+   group.forEach((p,k)=>{
+    const im=images[k]||new Image();
+    p.im.replaceWith(im);p.im=im;
+    p.lab.textContent=p.name+'  ·  '+(images[k]?'':'읽기 실패 · ')+index;
+   });
+   $('photos').dataset.frame=String(index);
+   const missing=images.filter(x=>!x).length;
+   $('cameraStatus').textContent=missing?missing+'개 읽기 실패':'';
+  }
+  if(group.want!==index)requestPhotos(group.want);
+ });
 }
 function checklist(){
  const order=['FAIL','WARN','PASS','SKIP'];
@@ -68,7 +112,12 @@ function sceneInit(){
  if(!paths.length){
   $('reset').disabled=true;
   let box=el('div',undefined,'blank');box.id='detail';target.append(box);
-  if(e.labels.length)for(const l of e.labels){let b=el('button',(l.start_ms/1000).toFixed(2)+'s  ·  '+l.label);b.onclick=()=>{stop();setFrame(e.t.findIndex(v=>v*1000>=l.start_ms))};box.append(b,el('br'))}
+  for(const [k,l] of e.labels.entries()){
+   const target=labelFrames[k],b=el('button',(l.start_ms/1000).toFixed(2)+'s  ·  '+l.label);
+   b.disabled=target<0;
+   b.onclick=()=>{stop();setFrame(target)};
+   box.append(b,el('br'));
+  }
   return;
  }
  try{gl=gl||new THREE.WebGLRenderer({alpha:true,antialias:true})}catch(err){target.append(el('div','WebGL 사용 불가 · 신호 탭에서 좌표 확인','blank'));return}
@@ -111,7 +160,7 @@ function canvas(id){
 function graph(){
  const [s,w,h]=canvas('strip'),x=k=>2+(w-4)*k/Math.max(n-1,1);
  s.fillStyle='#334049';s.fillRect(2,9,w-4,11);s.fillStyle='#3f967e';s.fillRect(2,9,x(i)-2,11);
- for(const l of e.labels){s.fillStyle='#89aaf5';s.fillRect(x(e.t.findIndex(v=>v*1000>=l.start_ms)),4,2,19)}
+ s.fillStyle='#89aaf5';for(const k of labelFrames)if(k>=0)s.fillRect(x(k),4,2,19);
  s.fillStyle='#ffb966';for(let k of issues)s.fillRect(x(k)-1,6,3,17);
  const [c,W,H]=canvas('plot'),a=plots;
  if(!a.length){$('value').textContent='수치 채널 없음';$('readout').textContent='영상과 구간 정보만 제공';return}
@@ -127,14 +176,14 @@ function graph(){
 function setFrame(k){
  if(!e||!Number.isFinite(k))return;i=Math.max(0,Math.min(n-1,Math.round(k)));clearTimeout(timer);timer=setTimeout(()=>{if(e)history.replaceState(null,'','#'+encodeURIComponent(e.id)+'?frame='+i+'&cam='+encodeURIComponent($('camera').value))},140);$('idx').value=$('range').value=i;
  $('time').textContent=e.clock==='index'?'#'+i:(e.t[i]?.toFixed(3)??'—')+' / '+(e.t[n-1]?.toFixed(2)??'—')+' s';
- let l=e.labels.find(x=>x.start_ms<=e.t[i]*1000&&x.end_ms>e.t[i]*1000);
+ let l=clockOK&&e.clock!=='index'&&e.labels.find(x=>x.start_ms<=e.t[i]*1000&&x.end_ms>e.t[i]*1000);
  $('sub').textContent=[l?.label,...e.checks.filter(x=>x.frames.includes(i)).map(x=>'⚠ '+x.key)].filter(Boolean).join('  ·  ')||('Frame '+i+'   /   '+e.clock);
  if($('detail')&&!e.labels.length)$('detail').innerText=Object.entries(e.signals).slice(0,8).map(([k,a])=>k+'\n'+a[i].slice(0,6).map(v=>v?.toFixed(3)).join('  ')).join('\n\n')||'연결된 상태 없음';
- photos.forEach(p=>fetchPhoto(p,i));render();graph()
+ requestPhotos(i);render();graph()
 }
 function stop(){cancelAnimationFrame(anim);anim=0;$('play').textContent='▶'}
 function play(){
- if(!e||$('drawer').open)return;if(anim)return stop();if(i===n-1)setFrame(0);
+ if(!e||!clockOK||n<2||$('drawer').open)return;if(anim)return stop();if(i===n-1)setFrame(0);
  let start=performance.now(),base=i;$('play').textContent='Ⅱ';
  function step(now){
   let elapsed=(now-start)*Number($('speed').value)/1000,k=i;
@@ -145,7 +194,8 @@ function play(){
 $('play').onclick=play;$('prev').onclick=()=>{stop();setFrame(i-1)};$('next').onclick=()=>{stop();setFrame(i+1)};
 $('idx').onchange=$('range').oninput=ev=>{stop();setFrame(+ev.target.value)};
 $('jump').onclick=()=>{stop();setFrame(issues.find(k=>k>i)??issues[0])};
-$('camera').onchange=()=>{cameras();setFrame(i)};
+$('camera').onchange=()=>{if(e){cameras();setFrame(i)}};
+$('speed').onchange=()=>{if(anim){stop();play()}};
 $('channel').onchange=()=>{dims();graph()};$('dim').onchange=()=>{plotData();graph()};
 $('plot').onclick=ev=>{stop();setFrame((ev.offsetX-16)/($('plot').clientWidth-32)*(n-1))};
 $('family').onchange=$('filter').oninput=list;
@@ -156,4 +206,4 @@ $('scene').onwheel=ev=>{if(scene){ev.preventDefault();zoom=Math.min(5,Math.max(.
 window.onresize=()=>{if(e){graph();render()}};
 document.onkeydown=ev=>{if($('drawer').open || ['INPUT','SELECT'].includes(ev.target.tagName))return;let b={Space:'play',ArrowLeft:'prev',ArrowRight:'next'}[ev.code];if(b){ev.preventDefault();$(b).click()}};
 $('save').onclick=()=>{if(!e)return;let a=el('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({episode:e.id,clock:e.clock,checks:e.checks},null,2)],{type:'application/json'}));a.download=e.id+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),500)};
-get('catalog').then(rows=>{catalog=rows;opts('family',[['','전체 데이터셋'],...Array.from(new Set(rows.map(x=>x.family)),f=>[f,f+'  ·  '+rows.filter(x=>x.family===f).length])]);let [slug,args]=location.hash.slice(1).split('?'),id=decodeURIComponent(slug),opts0=new URLSearchParams(args);if(rows.length){if(id&&!rows.some(x=>x.id===id)){document.querySelector('main').classList.add('loading');$('error').textContent='등록되지 않은 에피소드입니다. 왼쪽에서 다시 선택하세요.';$('title').textContent=id;return}choose(id||rows[0].id,opts0.has('frame')?Number(opts0.get('frame')):null,opts0.get('cam'))}else $('title').textContent='robotctl add로 데이터셋을 등록하세요'}).catch(err=>$('error').textContent=String(err));
+get('catalog').then(rows=>{catalog=rows;opts('family',[['','전체 데이터셋'],...Array.from(new Set(rows.map(x=>x.family)),f=>[f,f+'  ·  '+rows.filter(x=>x.family===f).length])]);list();let [slug,args]=location.hash.slice(1).split('?'),id=slug,opts0=new URLSearchParams(args);try{id=decodeURIComponent(slug)}catch{}if(rows.length){if(id&&!rows.some(x=>x.id===id)){list();document.querySelector('main').classList.add('loading');$('error').textContent='등록되지 않은 에피소드입니다. 왼쪽에서 다시 선택하세요.';$('title').textContent=id;return}choose(id||rows[0].id,opts0.has('frame')?Number(opts0.get('frame')):null,opts0.get('cam'))}else {document.querySelector('main').classList.add('loading');$('title').textContent='robotctl add로 데이터셋을 등록하세요'}}).catch(err=>$('error').textContent=String(err));
