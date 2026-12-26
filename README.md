@@ -105,6 +105,8 @@ PASS는 실행한 규칙의 통과다. WARN은 사람이 확인할 후보, FAIL�
 
 ## 추론과 검색
 
+각 추론 단계의 preview.html에서 상대 깊이, 광류, 추적점, 분할과 DINOv2 및 SigLIP의 이미지 간 유사도를 확인한다. 광류는 연속한 두 입력 사이의 픽셀 이동이며 초당 속도로 환산하지 않는다. 두 모델의 점수는 각 모델 안에서 비교한다. 첫 16행까지 표시한다. `./robotctl preview ID ./check.html --step 1`은 0부터 세어 두 번째 단계의 저장된 결과와 원본을 확인해 새 HTML을 만든다. 기존 출력은 덮어쓰지 않는다. NPY 파일의 해시, 크기와 유한값을 확인하고, 새 작업에는 표시한 입력 이미지의 해시도 대조한다.
+
 ```python
 from robotops import load, validate
 from robotops.hub import Hub

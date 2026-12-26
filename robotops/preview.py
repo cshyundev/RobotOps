@@ -1,7 +1,10 @@
 """Static, offline visual evidence for inference jobs."""
 
 import base64
+import hashlib
 import io
+import os
+import tempfile
 from html import escape
 from pathlib import Path
 
@@ -9,7 +12,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from .data import load
-from .util import read
+from .util import read, sha
 
 
 def png(im):
@@ -34,28 +37,144 @@ def depth_image(z, low, high):
     return Image.fromarray(rgb.astype("uint8"))
 
 
-def render(folder, out):
-    folder = Path(folder)
+def image_digest(image):
+    digest = hashlib.sha256(repr((image.mode, image.size)).encode())
+    digest.update(image.tobytes())
+    return digest.hexdigest()
+
+
+def predictions(folder):
     meta = read(folder / "predictions.json")
+    if not isinstance(meta, list) or not meta or not isinstance(meta[0], dict):
+        raise ValueError("Invalid inference manifest")
     m = meta[0]
+    idx = m.get("frames")
+    if (
+        not isinstance(idx, list)
+        or not idx
+        or any(type(i) is not int or i < 0 for i in idx)
+    ):
+        raise ValueError("Invalid input frame list")
+    if m.get("images_sha256") is not None and len(m["images_sha256"]) != len(idx):
+        raise ValueError("Incomplete input checksums")
+    results = {}
+    ranks = dict(depth=3, flow=4, track=3, segment=3, embedding=2, siglip=2)
+    for row in meta:
+        if not isinstance(row, dict) or any(
+            row.get(k) != m.get(k)
+            for k in ("episode", "camera", "frames", "images_sha256")
+        ):
+            raise ValueError("Mismatched inference inputs")
+        task = row.get("task")
+        if task not in ranks or task in results:
+            raise ValueError("Unexpected inference task")
+        file = folder / (task + ".npy")
+        if file.is_symlink() or not file.is_file() or sha(file) != row.get("sha256"):
+            raise ValueError(f"Missing or changed prediction: {task}")
+        x = np.load(file, mmap_mode="r", allow_pickle=False)
+        if (
+            list(x.shape) != row.get("shape")
+            or x.ndim != ranks[task]
+            or not x.size
+            or len(x) != len(idx) - (task == "flow")
+            or (task == "flow" and x.shape[-1] != 2)
+            or (task == "track" and x.shape[-1] != 3)
+            or x.dtype.kind not in "biuf"
+            or any(not np.isfinite(part).all() for part in x)
+        ):
+            raise ValueError(f"Invalid prediction shape or values: {task}")
+        results[task] = x
+    return m, meta, results
+
+
+def motion(image, flow):
+    vis = image.copy()
+    if flow.shape[:2] != (image.height, image.width):
+        raise ValueError("Optical flow dimensions differ from input")
+    draw = ImageDraw.Draw(vis)
+    grid = max(6, min(image.size) // 12)
+    weight = max(1, grid // 12)
+    for y in range(grid // 2, image.height, grid):
+        for x in range(grid // 2, image.width, grid):
+            dx, dy = flow[y, x]
+            if np.hypot(dx, dy) < 0.35:
+                continue
+            end = (x + float(dx), y + float(dy))
+            draw.line([(x, y), end], fill="#112327", width=weight * 3)
+            draw.line([(x, y), end], fill="#60ffe1", width=weight)
+            draw.ellipse(
+                (
+                    end[0] - weight * 2,
+                    end[1] - weight * 2,
+                    end[0] + weight * 2,
+                    end[1] + weight * 2,
+                ),
+                fill="#ffbc64",
+            )
+    return vis
+
+
+def similarities(name, features, idx):
+    vectors = np.asarray(features[:16], dtype=np.float64)
+    norm = np.linalg.norm(vectors, axis=1)
+    valid = norm > 0
+    vectors = vectors / np.where(valid, norm, 1)[:, None]
+    scores = np.clip(vectors @ vectors.T, -1, 1)
+    html = [f'<div><h3>{name}</h3><section><table class="matrix"><tr><th>행</th>']
+    html.extend(f"<th>{i}</th>" for i in idx[:16])
+    html.append("</tr>")
+    for j, i in enumerate(idx[:16]):
+        html.append(f"<tr><th>{i}</th>")
+        for k, score in enumerate(scores[j]):
+            if not (valid[k] and valid[j]):
+                html.append("<td>—</td>")
+                continue
+            color = "52,174,150" if score >= 0 else "197,83,75"
+            alpha = 0.08 + 0.58 * abs(float(score)) ** 4
+            html.append(
+                f'<td style="background:rgba({color},{alpha:.3f})">{score:.3f}</td>'
+            )
+        html.append("</tr>")
+    html.append("</table></section></div>")
+    return "".join(html)
+
+
+def render(folder, out, images=None):
+    folder = Path(folder)
+    m, meta, results = predictions(folder)
     ep = load(m["episode"])
     idx = m["frames"]
-    results = {
-        row["task"]: np.load(folder / (row["task"] + ".npy"), mmap_mode="r")
-        for row in meta
-    }
+    if any(i >= len(ep) for i in idx) or m["camera"] not in ep.cameras:
+        raise ValueError("Original input not available")
     html = [
         """<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>RobotOps · Inference</title>
- <style>body{margin:44px auto;padding:0 20px;max-width:1160px;font:15px/1.6 -apple-system,sans-serif;color:#eef3f7;background:#0f151a}b{color:#7de8be;letter-spacing:1px}section{overflow:auto}table{border-collapse:collapse;width:100%;text-align:left}td,th{padding:10px;border-bottom:1px solid #343e49}img{width:100%;min-width:135px;max-width:230px;border-radius:10px}p{color:#b4c4d0}code{color:#90eed8}</style>
+ <style>body{margin:44px auto;padding:0 20px;max-width:1160px;font:15px/1.6 -apple-system,sans-serif;color:#eef3f7;background:#0f151a}b{color:#7de8be;letter-spacing:1px}section{overflow:auto}table{border-collapse:collapse;width:100%;text-align:left}td,th{padding:10px;border-bottom:1px solid #343e49}img{width:100%;min-width:135px;max-width:230px;border-radius:10px}p{color:#b4c4d0}code{color:#90eed8}.maps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));gap:22px}.maps>div{min-width:0}.matrix{font:13px ui-monospace,monospace;text-align:center;border-spacing:3px;border-collapse:separate}.matrix td,.matrix th{border:none;padding:10px 6px;border-radius:4px}h2{margin-top:32px}small{color:#96b3bd;white-space:nowrap;display:block}td{font-variant-numeric:tabular-nums}th{color:#beccd2;white-space:nowrap}</style>
  <b>ROBOTOPS　 /　 INFERENCE</b>""",
         f"<h1>{escape(ep.src.title)} · {escape(m['camera'])}</h1>",
-        "<p>같은 시점의 원본과 추론 결과를 비교합니다. 상대 깊이는 전체 표본의 2~98 백분위로 색을 맞췄습니다. 미터 단위의 거리로 해석할 수 없습니다. 추적점은 첫 프레임에서 찾은 모서리이며 분할은 지정한 사각형을 기준으로 수행합니다.</p>",
+        f"<p>시연 {escape(ep.src.id)}　·　{len(idx)}개 입력　·　{len(meta)}개 분석　·　결과 파일 해시 확인 완료</p>",
     ]
+    if not m.get("images_sha256"):
+        html.append(
+            "<p>이전 실행에 입력 이미지 해시가 없어 원본이 바뀌었는지 확인할 수 없습니다.</p>"
+        )
+    if "depth" in results:
+        html.append(
+            "<p>상대 깊이는 표본의 2~98 백분위로 색을 맞췄습니다. 미터 단위 거리로 해석할 수 없습니다.</p>"
+        )
+    if "flow" in results:
+        html.append(
+            "<p>광류는 다음 입력 행까지의 픽셀 이동입니다. 민트색 선의 주황색 끝점이 도착 위치입니다. 0.35픽셀 미만은 생략했습니다.</p>"
+        )
+    if "track" in results or "segment" in results:
+        html.append(
+            "<p>추적점은 첫 영상에서 찾은 모서리입니다. 분할은 지정한 사각형을 기준으로 수행합니다.</p>"
+        )
     cols = {
         "image": "원본",
         "depth": "상대 깊이",
         "track": "추적점",
         "segment": "GrabCut 마스크",
+        "flow": "광류 · 다음 입력까지",
     }
     cols = {k: v for k, v in cols.items() if k in results or k == "image"}
     html.append(
@@ -66,7 +185,9 @@ def render(folder, out):
     if "depth" in results:
         lo, hi = np.percentile(results["depth"], [2, 98])
     for j, i in enumerate(idx[:16]):
-        im = ep.frame(i, m["camera"])
+        im = ep.frame(i, m["camera"]) if images is None else images[j]
+        if m.get("images_sha256") and image_digest(im) != m["images_sha256"][j]:
+            raise ValueError(f"Input frame {i} has changed")
         html.append(f"<tr><td>{i}</td><td>{png(im.copy())}</td>")
         if "depth" in results:
             html.append(
@@ -89,9 +210,27 @@ def render(folder, out):
                 + png(Image.fromarray((results["segment"][j] * 255).astype("uint8")))
                 + "</td>"
             )
+        if "flow" in results:
+            if j < len(idx) - 1:
+                flow = results["flow"][j]
+                median = float(np.median(np.linalg.norm(flow, axis=-1)))
+                html.append(
+                    f"<td>{png(motion(im, flow))}<small>{i} → {idx[j + 1]}　중앙값 {median:.2f}px</small></td>"
+                )
+            else:
+                html.append("<td>마지막 입력</td>")
         html.append("</tr>")
+    html.append("</table></section>")
+    if "embedding" in results or "siglip" in results:
+        html.append(
+            '<h2>프레임 간 코사인 유사도</h2><p>각 모델에서 두 이미지의 특징을 비교한 값입니다. 1에 가까울수록 특징이 비슷합니다. 모델마다 점수 분포가 다릅니다.</p><div class="maps">'
+        )
+        for k, title in (("embedding", "DINOv2"), ("siglip", "SigLIP")):
+            if k in results:
+                html.append(similarities(title, results[k], idx))
+        html.append("</div>")
     html.append(
-        "</table></section><h2>실행 기록</h2><section><table><tr><th>Task</th><th>Device</th><th>Shape</th><th>Revision</th><th>Cache hit</th></tr>"
+        "<h2>실행 기록</h2><section><table><tr><th>Task</th><th>Device</th><th>Shape</th><th>Revision</th><th>Cache hit</th></tr>"
     )
     for row in meta:
         html.append(
@@ -105,4 +244,9 @@ def render(folder, out):
     html.append(
         "</table></section><p>첫 16개 프레임까지 표시합니다. 전체 수치는 같은 작업의 NPY 파일에 저장됩니다.</p></html>"
     )
-    Path(out).write_text("".join(html))
+    out = Path(out)
+    with tempfile.NamedTemporaryFile(
+        dir=out.parent, delete=False, mode="w", encoding="utf-8"
+    ) as f:
+        f.write("".join(html))
+    os.replace(f.name, out)

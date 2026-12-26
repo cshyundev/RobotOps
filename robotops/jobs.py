@@ -301,6 +301,7 @@ def infer(cfg, path):
 
     from .data import load
     from .hub import Hub
+    from .preview import image_digest, render
 
     cfg = dict(cfg)
     e = load(cfg["id"])
@@ -308,6 +309,7 @@ def infer(cfg, path):
     if not idx or len(idx) > 512:
         raise ValueError("1..512 frames per inference step")
     images = [e.frame(int(i), cfg.get("camera")) for i in idx]
+    hashes = [image_digest(im) for im in images]
     hub = Hub(cfg.get("device", "auto"))
     r = []
     for task in cfg["models"]:
@@ -326,6 +328,7 @@ def infer(cfg, path):
             camera=cfg.get("camera") or next(iter(e.cameras)),
             frames=idx,
             sha256=sha(file),
+            images_sha256=hashes,
         )
         if hub.last["device"] == "mps":
             import torch
@@ -337,9 +340,7 @@ def infer(cfg, path):
         write(path / "predictions.json", r)
         print(row, flush=True)
     hub.unload()
-    from .preview import render
-
-    render(path, path / "preview.html")
+    render(path, path / "preview.html", images=images)
     return r
 
 

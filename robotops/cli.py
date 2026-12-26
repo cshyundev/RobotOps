@@ -36,6 +36,7 @@ def dispatch():
         "status": [],
         "logs": ["id"],
         "results": ["id"],
+        "preview": ["id", "out"],
         "retry": ["id"],
         "resume": ["id"],
         "worker": [],
@@ -74,6 +75,8 @@ def dispatch():
         if name == "view":
             p.add_argument("--port", type=int, default=0)
             p.add_argument("--no-open", action="store_true")
+        if name == "preview":
+            p.add_argument("--step", type=int, default=0)
         if name == "submit":
             p.add_argument("--queue-only", action="store_true")
         if name == "lineage":
@@ -174,6 +177,19 @@ def dispatch():
         show(jobs.list_jobs())
     elif c == "logs":
         print((jobs.job(a.id) / "run.log").read_text()[-16000:])
+    elif c == "preview":
+        from .preview import render
+
+        dest = Path(a.out)
+        if dest.exists() or dest.is_symlink():
+            raise FileExistsError(dest)
+        if a.step < 0:
+            raise ValueError("Step index must be non-negative")
+        folder = jobs.job(a.id) / f"step-{a.step:02}"
+        if jobs.status(a.id)["step"] <= a.step:
+            raise ValueError("Choose a completed inference step")
+        render(folder, dest)
+        print(dest)
     elif c == "results":
         show([str(p) for p in jobs.job(a.id).glob("step-*/*")])
     elif c == "retry":
