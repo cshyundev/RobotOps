@@ -12,13 +12,26 @@ import sys
 import time
 
 
+def _probe_group(pid, deadline):
+    # On macOS a just-terminated group can briefly report EPERM before ESRCH.
+    # Retry only the existence probe. A lasting denial is still a step failure.
+    while True:
+        try:
+            os.killpg(pid, 0)
+            return
+        except PermissionError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(0.04)
+
+
 def terminate_group(child):
     try:
         os.killpg(child.pid, signal.SIGTERM)
         deadline = time.monotonic() + 1.5
         while time.monotonic() < deadline:
             child.poll()
-            os.killpg(child.pid, 0)
+            _probe_group(child.pid, deadline)
             time.sleep(0.04)
         os.killpg(child.pid, signal.SIGKILL)
     except ProcessLookupError:
