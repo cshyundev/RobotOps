@@ -3,6 +3,7 @@
 import datetime
 import fcntl
 import json
+import math
 import os
 import re
 import shutil
@@ -120,6 +121,26 @@ def status(id):
     return _read_state(job(id), id)
 
 
+def wait(id, timeout=300, *, progress=None):
+    """Observe one job without acquiring a worker lock or changing its lifecycle."""
+    if type(timeout) not in (float, int) or not math.isfinite(timeout) or timeout < 0:
+        raise ValueError("Use a non-negative finite --timeout in seconds")
+    end = time.monotonic() + timeout
+    last = None
+    while True:
+        item = status(id)
+        key = (item["status"], item["step"], item["total"])
+        if progress and key != last:
+            progress(*key)
+            last = key
+        if item["status"] not in ("queued", "running"):
+            return item
+        remaining = end - time.monotonic()
+        if remaining <= 0:
+            return item
+        time.sleep(min(0.25, remaining))
+
+
 def _read_state(folder, expected=None):
     path = folder / "state.json"
     if path.is_symlink() or not path.is_file():
@@ -134,9 +155,11 @@ def _read_state(folder, expected=None):
         or any(k in item and not isinstance(item[k], str) for k in ("started", "title"))
         or type(item.get("step")) is not int
         or type(item.get("total")) is not int
+        or item["total"] < 1
         or not 0 <= item["step"] <= item["total"]
         or not isinstance(item.get("status"), str)
         or item.get("status") not in JOB_STATES
+        or (item["status"] == "completed" and item["step"] != item["total"])
     ):
         raise ValueError(f"Invalid job state in {folder.name}")
     return item

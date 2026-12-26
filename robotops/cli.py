@@ -63,6 +63,7 @@ def dispatch():
         "submit": ["file"],
         "plan": ["file"],
         "status": [],
+        "wait": ["id"],
         "logs": ["id"],
         "results": ["id"],
         "verify": [],
@@ -178,6 +179,18 @@ def dispatch():
             p.add_argument("--ids", nargs="+")
             p.add_argument("--allow-partial", action="store_true")
             p.add_argument("--force", action="store_true")
+        if name == "wait":
+            p.add_argument(
+                "--timeout",
+                type=float,
+                default=300,
+                help="Maximum seconds to observe, default 300. Use 0 for a single snapshot.",
+            )
+            p.add_argument(
+                "--progress",
+                action="store_true",
+                help="Print job state and step changes to stderr",
+            )
         if name == "status":
             p.add_argument("id", nargs="?", help="Read this job only")
             p.add_argument(
@@ -473,6 +486,30 @@ def dispatch():
             sys.exit(3)
     elif c == "_step":
         jobs.step(a.id, int(a.index))
+    elif c == "wait":
+
+        def progress(state, step, total):
+            print(f"{a.id} · {state} · {step}/{total}", file=sys.stderr, flush=True)
+
+        try:
+            result = jobs.wait(
+                a.id, a.timeout, progress=progress if a.progress else None
+            )
+        except KeyboardInterrupt:
+            print(
+                f"대기만 중단했습니다. 작업 상태는 {_command('status', a.id)}로 확인하세요.",
+                file=sys.stderr,
+            )
+            sys.exit(130)
+        show(result)
+        if result["status"] in ("queued", "running"):
+            print(
+                f"Wait timeout · {a.id} · {result['status']} · 작업은 취소하지 않았습니다.",
+                file=sys.stderr,
+            )
+            sys.exit(3)
+        if result["status"] != "completed":
+            sys.exit(2)
     elif c == "status":
         if a.summary or a.id is not None:
             if (a.summary and a.id is not None) or any(
