@@ -131,7 +131,7 @@ def test_real_browser(tmp_path):
             page.set_viewport_size({"width": 390, "height": 850})
             check_region(page, tmp_path, sync, base)
 
-            page.click("#jobs")
+            check_history(page, tmp_path, sync)
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             page.keyboard.press("Escape")
             # A malformed or removed link must leave the picker usable.
@@ -332,3 +332,35 @@ def check_graph_cache(page):
         }
     }""")
     assert all(result.values()), result
+
+
+def check_history(page, tmp_path, sync):
+    for i in range(34):
+        key = f"{i:016x}"
+        write(
+            tmp_path / "state/jobs" / key / "state.json",
+            dict(
+                id=key,
+                title="한글" + "a" * 150 if i == 33 else f"실험 {i}",
+                created=f"2026-12-27T05:{i:02}:00+09:00",
+                status="running" if i == 0 else "completed",
+                step=0 if i == 0 else 1,
+                total=1,
+            ),
+        )
+    page.click("#jobs")
+    box = page.locator("#drawerBody")
+    sync.expect(box).to_contain_text("0000000000000000")
+    assert box.evaluate("e=>e.scrollWidth<=e.clientWidth+1")
+    page.select_option("#jobState", "completed")
+    sync.expect(box).to_contain_text("1–30 / 33")
+    page.get_by_role("button", name="다음 작업").click()
+    sync.expect(box).to_contain_text("31–33 / 33")
+    page.click("#again")
+    sync.expect(box).to_contain_text("31–33 / 33")
+    query = page.locator("#jobQuery")
+    query.fill("실험 0")
+    query.press("Enter")
+    sync.expect(box).to_contain_text("검색 결과가 없습니다.")
+    page.click("#jobReset")
+    sync.expect(box).to_contain_text("1–30 / 34")

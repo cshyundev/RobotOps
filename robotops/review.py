@@ -1,10 +1,12 @@
 """Read-only projections of locally generated reports for the episode inspector."""
 
+import math
 import os
 from pathlib import Path
 
 import numpy as np
 
+from . import jobs
 from .records import AuditTotals, _digest, checked_selection, validate_record
 from .util import STATE, read
 
@@ -104,7 +106,7 @@ def _report(folder, available, frame_offset=0, frame_limit=12):
     return result
 
 
-def overview(rows):
+def overview(rows, *, include_jobs=True):
     result = {"jobs": [], "reports": {}, "errors": []}
     for folder in ("Validation", "Deep"):
         try:
@@ -113,65 +115,110 @@ def overview(rows):
                 result["reports"][folder] = report
         except (OSError, ValueError, KeyError, TypeError) as err:
             result["errors"].append(f"{folder} · {err}")
-    recent = []
-    for file in (STATE / "jobs").glob("*/state.json"):
-        try:
-            item = read(file)
-            if item["id"] != file.parent.name or not isinstance(item["created"], str):
-                raise ValueError("Invalid job record")
-            recent.append((file.parent, item))
-        except (OSError, ValueError, KeyError, TypeError):
-            result["errors"].append("작업 기록 읽기 실패 · " + file.parent.name)
-    for folder, item in sorted(
-        recent, key=lambda pair: pair[1]["created"], reverse=True
-    )[:30]:
-        summary = {
-            key: item.get(key)
-            for key in (
-                "id",
-                "created",
-                "title",
-                "status",
-                "step",
-                "total",
-                "rss_mb",
-                "error",
-            )
-        }
-        summary["outputs"] = []
-        for pred in sorted(folder.glob("step-*/predictions.json")):
-            try:
-                outputs = []
-                for p in read(pred):
-                    if (
-                        not isinstance(p, dict)
-                        or not isinstance(p.get("episode"), str)
-                        or not isinstance(p.get("frames"), list)
-                        or not p["frames"]
-                        or any(type(k) is not int or k < 0 for k in p["frames"])
-                    ):
-                        raise ValueError("Invalid prediction inputs")
-                    outputs.append(
-                        {
-                            k: p.get(k)
-                            for k in (
-                                "episode",
-                                "camera",
-                                "frames",
-                                "task",
-                                "device",
-                                "cache_hit",
-                                "foreground_pixels",
-                            )
-                        }
-                    )
-                summary["outputs"].extend(outputs)
-            except (OSError, ValueError, KeyError, TypeError):
-                result["errors"].append(
-                    "추론 기록 읽기 실패 · " + folder.name + " / " + pred.parent.name
-                )
-        result["jobs"].append(summary)
+    if include_jobs:
+        history = job_history()
+        result["jobs"] = [j for j in history["jobs"] if j["status"] != "unreadable"]
+        result["errors"].extend(history["errors"])
+        for j in history["jobs"]:
+            if j["status"] == "unreadable":
+                result["errors"].append("작업 기록 읽기 실패 · " + j["id"])
     return result
+
+
+def _prediction(item):
+    if not isinstance(item, dict):
+        raise ValueError("Invalid prediction")
+    frames, counts = item.get("frames"), item.get("foreground_pixels")
+    if (
+        any(
+            not isinstance(item.get(k), str) or not item[k]
+            for k in ("episode", "task", "device")
+        )
+        or (item.get("camera") is not None and not isinstance(item["camera"], str))
+        or not isinstance(frames, list)
+        or not frames
+        or any(type(k) is not int or k < 0 for k in frames)
+        or (
+            counts is not None
+            and (
+                not isinstance(counts, list)
+                or len(counts) != len(frames)
+                or any(type(k) is not int or k < 0 for k in counts)
+            )
+        )
+    ):
+        raise ValueError("Invalid prediction inputs")
+    return dict(
+        episode=item["episode"],
+        camera=item.get("camera"),
+        frames=frames,
+        task=item["task"],
+        device=item["device"],
+        cache_hit=item.get("cache_hit") is True,
+        foreground_pixels=counts,
+    )
+
+
+def _job_card(item, errors):
+    key = item["id"]
+    if item["status"] == "unreadable":
+        return dict(id=key, status="unreadable", outputs=[])
+    summary = {
+        key: item.get(key)
+        for key in ("id", "created", "title", "status", "step", "total")
+    }
+    rss = item.get("rss_mb")
+    summary["rss_mb"] = (
+        rss if type(rss) is int or (type(rss) is float and math.isfinite(rss)) else None
+    )
+    summary["error"] = item.get("error") if isinstance(item.get("error"), str) else None
+    summary["outputs"] = []
+    for pred in sorted(jobs.job(key).glob("step-*/predictions.json")):
+        try:
+            if pred.is_symlink() or pred.parent.is_symlink() or not pred.is_file():
+                raise ValueError("Missing or linked predictions")
+            rows = read(pred)
+            if not isinstance(rows, list) or not rows:
+                raise ValueError("Invalid prediction list")
+            summary["outputs"].extend([_prediction(p) for p in rows])
+        except (OSError, ValueError, KeyError, TypeError):
+            errors.append("추론 기록 읽기 실패 · " + key + " / " + pred.parent.name)
+    return summary
+
+
+def job_history(*, state=None, query="", offset=0):
+    """Read one page of outputs. Counts always describe the same state snapshot."""
+    size = 30
+    if type(offset) is not int or offset < 0 or offset % size:
+        raise ValueError("Use a nonnegative multiple of 30 for offset")
+    rows = jobs.list_jobs()
+    stats = jobs.queue_summary(rows)
+    waiting = set(stats.pop("waiting_for_models"))
+    query = query.strip().casefold()
+    selected = jobs.select_jobs(rows, state=state)
+    if query:
+        selected = [
+            j
+            for j in selected
+            if any(query in j.get(k, "").casefold() for k in ("id", "title"))
+        ]
+    # Stable sort keeps the newest submissions first within each group.
+    priority = {"running": 0, "queued": 1}
+    selected.sort(key=lambda item: priority.get(item["status"], 2))
+    offset = min(offset, max(0, (len(selected) - 1) // size * size))
+    errors, cards = [], []
+    for item in selected[offset : offset + size]:
+        card = _job_card(item, errors)
+        card["waiting_for_models"] = item["id"] in waiting
+        cards.append(card)
+    return dict(
+        **stats,
+        matched=len(selected),
+        offset=offset,
+        limit=size,
+        jobs=cards,
+        errors=errors,
+    )
 
 
 def issues(

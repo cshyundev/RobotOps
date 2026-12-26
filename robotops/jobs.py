@@ -45,7 +45,9 @@ def list_jobs():
         except (ValueError, KeyError, TypeError, OSError) as ex:
             item = {"id": id, "status": "unreadable", "error": str(ex)}
         result.append(item)
-    return sorted(result, key=lambda item: item.get("created", ""), reverse=True)
+    return sorted(
+        result, key=lambda item: (item.get("created", ""), item["id"]), reverse=True
+    )
 
 
 def select_jobs(rows, *, state=None, offset=0, limit=None):
@@ -62,8 +64,9 @@ def select_jobs(rows, *, state=None, offset=0, limit=None):
     return rows[offset : None if limit is None else offset + limit]
 
 
-def queue_summary():
-    rows = list_jobs()
+def queue_summary(rows=None):
+    if rows is None:
+        rows = list_jobs()
     missing = missing_model_packages()
     waiting = [
         row["id"]

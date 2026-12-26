@@ -1,14 +1,14 @@
 import numpy as np
 import pytest
 
-from robotops import review
+from robotops import jobs, review
 from robotops.data import Source
 from robotops.util import write
 
 
 def test_review_isolates_bad_records(tmp_path, monkeypatch):
     monkeypatch.setenv("ROBOTOPS_REPORTS", str(tmp_path))
-    monkeypatch.setattr(review, "STATE", tmp_path / "state")
+    monkeypatch.setattr(jobs, "ROOT", tmp_path / "state/jobs")
     root = tmp_path / "Validation"
     write(
         root / "summary.json",
@@ -83,19 +83,19 @@ def test_changed_or_missing_report_does_not_look_clean(tmp_path, monkeypatch):
 
 
 def test_malformed_jobs_do_not_hide_healthy_ones(tmp_path, monkeypatch):
-    monkeypatch.setattr(review, "STATE", tmp_path)
+    monkeypatch.setattr(jobs, "ROOT", tmp_path / "jobs")
     monkeypatch.setenv("ROBOTOPS_REPORTS", str(tmp_path))
-    for name, created in [("A", "now"), ("B", 99)]:
+    for name, created in [("a" * 16, "now"), ("b" * 16, 99)]:
         write(
             tmp_path / "jobs" / name / "state.json",
             dict(id=name, created=created, status="completed", step=1, total=1),
         )
     write(
-        tmp_path / "jobs/A/step-00/predictions.json",
+        jobs.job("a" * 16) / "step-00/predictions.json",
         [dict(task="segment", frames=None)],
     )
     result = review.overview({})
-    assert [j["id"] for j in result["jobs"]] == ["A"]
+    assert [j["id"] for j in result["jobs"]] == ["a" * 16]
     assert not result["jobs"][0]["outputs"] and len(result["errors"]) == 2
 
 

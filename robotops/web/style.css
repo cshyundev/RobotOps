@@ -88,3 +88,15 @@ aside.empty #family,aside.empty #filter,aside.empty #list{display:none}
  .cameraPanel .bar{gap:5px;padding:0 8px}
  #cameraStatus{position:absolute;bottom:6px;left:6px;z-index:1;max-width:calc(100% - 12px);padding:4px 7px;background:#0b111aeb;border-radius:4px;pointer-events:none}
 }
+
+.jobTools{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;gap:6px;align-items:center}
+.jobTools input,.jobTools select{min-width:0;width:100%;padding:8px}
+.jobSummary:not(:empty){margin-bottom:10px}
+#drawerBody .jobTools button{margin:0}
+.jobPages{margin:12px 0 20px;justify-content:space-between}
+#drawerBody h2{overflow-wrap:anywhere}
+.jobBadge{display:inline-block;margin:0 9px 4px 0;padding:4px 7px;border-radius:5px;color:#bfd0de;background:#293842;font-size:12px;vertical-align:middle}
+.jobBadge.running,.jobBadge.completed{color:var(--mint);background:#203c35}
+.jobBadge.failed,.jobBadge.interrupted{color:#ffb2a1;background:#472e2d}
+.jobBadge.queued{color:#ffce8a;background:#40372b}
+@media(max-width:560px){.jobTools{grid-template-columns:minmax(0,1fr) auto}}

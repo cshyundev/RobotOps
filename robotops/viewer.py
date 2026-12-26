@@ -19,7 +19,7 @@ from .checks import label_spans, validate, wide_integer
 from .data import capture_difference, catalog, load
 from .geometry import visuals
 from .playback import Playback
-from .review import issues, neighbors, overview
+from .review import issues, job_history, neighbors, overview
 from .util import file_stamp
 
 WEB = Path(__file__).with_name("web")
@@ -279,7 +279,21 @@ def serve(port=8764, launch=True, rows=None, *, demo=False):
                         (WEB / page).read_bytes(), mimetypes.guess_type(page)[0]
                     )
                 if page == "overview":
-                    return self.send(demo_report if demo else overview(rows))
+                    return self.send(
+                        demo_report
+                        if demo
+                        else overview(
+                            rows, include_jobs=params.get("reports_only") != ["1"]
+                        )
+                    )
+                if page == "job-history" and not demo:
+                    return self.send(
+                        job_history(
+                            state=params.get("state", [None])[0],
+                            query=params.get("q", [""])[0],
+                            offset=int(params.get("offset", ["0"])[0]),
+                        )
+                    )
                 if page == "issue-frames" and not demo:
                     return self.send(finding(params))
                 if page == "neighbors" and not demo:

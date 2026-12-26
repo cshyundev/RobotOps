@@ -3,7 +3,10 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from urllib.error import HTTPError
 from urllib.request import urlopen
+
+import pytest
 
 from robotops.demo import report, sample
 
@@ -42,6 +45,9 @@ def test_demo_ignores_existing_registry(tmp_path):
             assert (
                 not report0["jobs"] and report0["reports"]["Validation"]["total"] == 1
             )
+            with pytest.raises(HTTPError) as ex:
+                urlopen(base + "job-history", timeout=3)
+            assert ex.value.code == 404
             with urlopen(base + "frame?id=demo-transfer&cam=top&i=57", timeout=3) as r:
                 assert r.read(2) == b"\xff\xd8"
             assert list(state.iterdir()) == [config] and config.read_text() == "{"

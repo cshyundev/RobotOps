@@ -105,10 +105,55 @@ function renderReview(obj){
  }
  draw(entries[0][0]);
 }
+const jobNames={running:'실행 중',queued:'대기',failed:'실패',interrupted:'중단',cancelled:'취소',completed:'완료',unreadable:'읽기 실패'};
+let jobFilter={state:'',q:'',offset:0};
+function jobPage(next){
+ jobFilter={...jobFilter,...next};panel('jobs')
+}
+function jobTools(obj){
+ jobFilter.offset=obj.offset;
+ const form=el('form',undefined,'jobTools'),q=el('input'),status=el('select'),submit=el('button','검색'),reset=el('button','초기화');
+ q.type='search';q.id='jobQuery';q.value=jobFilter.q;q.placeholder='작업 ID 또는 제목';q.setAttribute('aria-label','작업 ID 또는 제목');
+ status.id='jobState';status.setAttribute('aria-label','작업 상태');
+ status.add(new Option('전체 상태 · '+obj.total,''));
+ for(const [k,v] of Object.entries(jobNames))status.add(new Option(v+' · '+(obj.states[k]||0),k));
+ status.value=jobFilter.state;
+ reset.id='jobReset';reset.type='button';reset.onclick=()=>jobPage({state:'',q:'',offset:0});
+ form.onsubmit=event=>{event.preventDefault();jobPage({state:status.value,q:q.value.trim(),offset:0})};
+ status.onchange=()=>form.requestSubmit();
+ form.append(q,submit,status,reset);
+ const bar=el('div',undefined,'framePager jobPages');
+ const from=obj.offset,end=from+obj.jobs.length;
+ const info=el('small',obj.matched?(from+1)+'–'+end+' / '+obj.matched:'0 / 0');
+ info.setAttribute('aria-live','polite');
+ function pageButton(label,offset){
+  const b=el('button',label);
+  b.disabled=offset<0||offset>=obj.matched||offset===from;
+  b.onclick=()=>jobPage({offset});return b
+ }
+ bar.append(pageButton('이전 작업',from-obj.limit),info,pageButton('다음 작업',from+obj.limit));
+ const area=el('div',undefined,'jobSummary');
+ const counts=obj.states;
+ for(const key of ['running','queued','failed','interrupted','unreadable']){
+  if(!counts[key])continue;
+  const b=el('button',jobNames[key]+' '+counts[key],key===status.value?'current':'');
+  b.onclick=()=>jobPage({q:'',state:key,offset:0});
+  b.title='전체 작업에서 '+jobNames[key]+'만 보기';area.append(b)
+ }
+ $('drawerBody').append(area,form,bar);
+}
 function renderJobs(obj){
- if(!obj.jobs.length)block('아직 실행한 작업이 없습니다.','robotctl submit으로 작업을 시작할 수 있습니다.');
+ if(!obj.total){block('아직 실행한 작업이 없습니다.','robotctl submit으로 작업을 시작할 수 있습니다.');return}
+ jobTools(obj);
+ if(!obj.jobs.length)block('검색 결과가 없습니다.','상태나 검색어를 바꾸거나 초기화를 누르세요.');
  for(const j of obj.jobs){
-  const s=block(j.title||j.id,j.id+' · '+j.status+' · '+j.step+' / '+j.total+' 단계 · '+new Date(j.created).toLocaleString('ko-KR'));
+  if(j.status==='unreadable'){
+   block(j.id,'작업 상태를 읽을 수 없습니다. state.json 파일을 확인하세요.');continue
+  }
+  const s=block(j.title||j.id,j.id+' · '+j.step+' / '+j.total+' 단계 · '+new Date(j.created).toLocaleString('ko-KR'));
+  s.className='jobCard';
+  s.querySelector('h2').prepend(el('span',jobNames[j.status],'jobBadge '+j.status));
+  if(j.waiting_for_models)s.append(el('p','이 뷰어 환경에는 '+obj.missing_model_packages.join(', ')+' 패키지가 없습니다. 모델 환경에서 같은 ROBOTOPS_HOME으로 robotctl worker를 실행하세요.','WARN'));
   if(j.error)s.append(el('p',j.error,'FAIL'));
   for(const m of j.outputs){
    const b=el('button',m.task+' · '+m.device+(m.cache_hit?' · 캐시':'')+' ↗');
@@ -148,12 +193,20 @@ async function panel(which){
  $('drawerBody').replaceChildren(el('p','불러오는 중…'));
  if(!$('drawer').open)$('drawer').showModal();
  try{
-  const obj=await get(which==='near'?uri('neighbors',e.id)+'&i='+i+'&rev='+e.revision:'overview');
+  const routes={jobs:'job-history?'+new URLSearchParams(jobFilter),review:'overview?reports_only=1'};
+  const obj=await get(which==='near'?uri('neighbors',e.id)+'&i='+i+'&rev='+e.revision:routes[which]);
   if(seq!==panelRequest)return;
   $('drawerBody').replaceChildren();$('drawerBody').scrollTop=0;
   for(const note of obj.errors||[])$('drawerBody').append(el('p',note,'WARN'));
   ({near:renderNear,jobs:renderJobs,review:renderReview})[which](obj)
- }catch(err){if(seq===panelRequest)$('drawerBody').replaceChildren(el('p',String(err),'WARN'))}
+ }catch(err){
+  if(seq!==panelRequest)return;
+  $('drawerBody').replaceChildren(el('p',String(err),'WARN'));
+  if(which==='jobs'){
+   const reset=el('button','전체 작업 다시 불러오기');
+   reset.onclick=()=>jobPage({q:'',state:'',offset:0});$('drawerBody').append(reset)
+  }
+ }
 }
 for(const which of ['review','jobs','near'])$(which).onclick=()=>panel(which);
 $('close').onclick=()=>$('drawer').close();
