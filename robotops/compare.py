@@ -4,8 +4,7 @@ from collections import Counter
 from html import escape
 from pathlib import Path
 
-from .records import AuditTotals, checked_selection, validate_record
-from .util import read
+from .records import load_complete
 
 SEVERITY = {"PASS": 0, "WARN": 1, "FAIL": 2}
 NAMES = {
@@ -31,50 +30,6 @@ REASONS = {
     "changed_metadata": "시연 분류·행 수·시간축 변경",
     "new_affected_frames": "추가된 문제 행이 있음",
 }
-
-
-def _load(path):
-    path = Path(path)
-    header = read(path / "summary.json")
-    if (
-        not isinstance(header, dict)
-        or type(header.get("deep")) is not bool
-        or type(header.get("total")) is not int
-        or header["total"] < 1
-        or type(header.get("completed")) is not int
-        or type(header.get("rows")) is not int
-        or not isinstance(header.get("checks"), dict)
-        or any(type(v) is not int for v in header["checks"].values())
-        or header.get("completed") != header["total"]
-    ):
-        raise ValueError(f"Expected a complete audit: {path}")
-    selection = checked_selection(path, header)
-    stats = AuditTotals()
-    items = {}
-    checks = {}
-    missing_hashes = 0
-    for file in sorted((path / "episodes").glob("*.json")):
-        item = read(file)
-        name = validate_record(item, selected=selection is not None)
-        if name in items:
-            raise ValueError(f"Duplicate episode: {file}")
-        stats.add(item)
-        missing_hashes += int("result_sha256" not in item)
-        items[name] = {k: item.get(k) for k in ("family", "n", "clock")}
-        for c in item["checks"]:
-            checks[name, c["key"]] = c
-    if selection is not None and selection != items.keys():
-        raise ValueError(f"Selection mismatch: {path}")
-    if not stats.matches(header):
-        raise ValueError(f"Summary does not match episodes: {path}")
-    info = dict(
-        deep=header["deep"],
-        episodes=len(items),
-        rows=header["rows"],
-        checks=dict(stats.checks),
-        without_digest=missing_hashes,
-    )
-    return info, items, checks
 
 
 def _classify(a, b):
@@ -114,8 +69,8 @@ def _frame_delta(old, new, x, y):
 
 
 def compare(before, after):
-    left, old, a = _load(before)
-    right, new, b = _load(after)
+    left, old, a = load_complete(before)
+    right, new, b = load_complete(after)
     groups = Counter()
     transitions = Counter()
     changed = []

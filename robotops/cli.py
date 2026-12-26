@@ -59,6 +59,8 @@ def dispatch():
             p.add_argument(key)
         if name in ("check", "audit", "issues"):
             p.add_argument("--deep", action="store_true")
+        if name == "watch":
+            p.add_argument("--no-open", action="store_true")
         if name == "diff":
             p.add_argument("--html")
             p.add_argument("--gate", action="store_true")
@@ -96,6 +98,11 @@ def dispatch():
         if name == "verify":
             target = p.add_mutually_exclusive_group(required=True)
             target.add_argument("id", nargs="?")
+            target.add_argument(
+                "--audit",
+                metavar="DIR",
+                help="Check a complete saved audit without opening the sources",
+            )
             target.add_argument(
                 "--folder",
                 metavar="DIR",
@@ -182,7 +189,7 @@ def dispatch():
     elif c == "watch":
         from .night import watch
 
-        sys.exit(watch(a.out, True))
+        sys.exit(watch(a.out, not a.no_open))
     elif c == "diff":
         from .compare import compare, render_diff
 
@@ -245,6 +252,13 @@ def dispatch():
         print(dest)
     elif c == "results":
         show([str(p) for p in jobs.job(a.id).glob("step-*/*")])
+    elif c == "verify" and a.audit is not None:
+        from .records import load_complete
+
+        if a.inputs:
+            parser.error("--inputs is for inference jobs, not --audit")
+        info, _, _ = load_complete(a.audit)
+        show(dict(consistent=True, **info))
     elif c == "verify":
         show(
             jobs.verify_folder(a.folder, inputs=a.inputs)

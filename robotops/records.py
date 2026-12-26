@@ -1,10 +1,12 @@
 """Shared invariants for saved audit rows, selection and summary totals."""
 
+import fcntl
 import hashlib
 import json
 from collections import Counter, defaultdict
+from pathlib import Path
 
-from .util import read
+from .util import file_stamp, read
 
 
 def _digest(row):
@@ -142,3 +144,65 @@ class AuditTotals:
             ):
                 return False
         return True
+
+
+def audit_running(path):
+    """Detect direct scans and jobs using the same exclusive writer lock."""
+    try:
+        with (path / ".audit.lock").open("rb") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return True
+    except FileNotFoundError:
+        pass
+    return False
+
+
+def load_complete(path):
+    path = Path(path)
+    if audit_running(path):
+        raise ValueError(f"Audit still running: {path}")
+    stamp = file_stamp(path / "summary.json")
+    header = read(path / "summary.json")
+    if (
+        not isinstance(header, dict)
+        or type(header.get("deep")) is not bool
+        or type(header.get("total")) is not int
+        or header["total"] < 1
+        or type(header.get("completed")) is not int
+        or type(header.get("rows")) is not int
+        or not isinstance(header.get("checks"), dict)
+        or any(type(v) is not int for v in header["checks"].values())
+        or header.get("completed") != header["total"]
+    ):
+        raise ValueError(f"Expected a complete audit: {path}")
+    selection = checked_selection(path, header)
+    stats = AuditTotals()
+    items = {}
+    checks = {}
+    missing_hashes = 0
+    for file in sorted((path / "episodes").glob("*.json")):
+        item = read(file)
+        name = validate_record(item, selected=selection is not None)
+        if name in items:
+            raise ValueError(f"Duplicate episode: {file}")
+        stats.add(item)
+        missing_hashes += int("result_sha256" not in item)
+        items[name] = {k: item.get(k) for k in ("family", "n", "clock")}
+        for c in item["checks"]:
+            checks[name, c["key"]] = c
+    if selection is not None and selection != items.keys():
+        raise ValueError(f"Selection mismatch: {path}")
+    if not stats.matches(header):
+        raise ValueError(f"Summary does not match episodes: {path}")
+    info = dict(
+        deep=header["deep"],
+        episodes=len(items),
+        rows=header["rows"],
+        checks=dict(stats.checks),
+        without_digest=missing_hashes,
+    )
+    if audit_running(path) or stamp != file_stamp(path / "summary.json"):
+        raise ValueError(f"Audit changed during verification: {path}")
+    return info, items, checks

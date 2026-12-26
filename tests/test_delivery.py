@@ -77,13 +77,30 @@ def test_invalid_model():
         Hub("cpu").run("invalid", [np.ones((4, 4, 3), np.uint8)])
 
 
+def save_legacy_deep(path):
+    write(
+        path / "summary.json",
+        dict(total=2, completed=2, rows=3, deep=True, checks={"PASS": 4}),
+    )
+    for i in (1, 2):
+        write(
+            path / f"episodes/{i}.json",
+            dict(
+                id=str(i),
+                family="sample",
+                n=i,
+                checks=[
+                    dict(key=k, status="PASS", frames=[], count=0, note="")
+                    for k in ("rows", "finite")
+                ],
+            ),
+        )
+
+
 def test_watch_finished(tmp_path, monkeypatch):
     from robotops.night import watch
 
-    write(
-        tmp_path / "summary.json",
-        dict(total=2, completed=2, rows=3, deep=True, checks={"PASS": 4}),
-    )
+    save_legacy_deep(tmp_path)
     assert watch(tmp_path) == 0
 
 
@@ -94,16 +111,14 @@ def test_watch_active(tmp_path, monkeypatch):
         tmp_path / "summary.json",
         dict(total=2, completed=1, rows=1, deep=True, checks={"PASS": 1}),
     )
-    monkeypatch.setattr(night, "running", lambda out: 7654)
+    activity = iter([7654, None])
+    monkeypatch.setattr(night, "running", lambda out: next(activity))
     monkeypatch.setattr(
         night.subprocess, "Popen", lambda *a, **k: pytest.fail("duplicate worker")
     )
 
     def finish(seconds):
-        write(
-            tmp_path / "summary.json",
-            dict(total=2, completed=2, rows=3, deep=True, checks={"PASS": 4}),
-        )
+        save_legacy_deep(tmp_path)
 
     monkeypatch.setattr(night.time, "sleep", finish)
     assert night.watch(tmp_path) == 0
