@@ -6,6 +6,7 @@ import hashlib
 import io
 import json
 import os
+import shutil
 import tempfile
 from pathlib import Path
 
@@ -13,10 +14,10 @@ import numpy as np
 
 from .data import catalog, load
 from .hub import Hub, snapshot
-from .util import STATE, read, sha, write
+from .util import STATE, file_stamp, read, sha, write
 
 
-def _stamp(src, count, revision, device):
+def source_stamp(src):
     p = src.path
     paths = {
         p,
@@ -32,14 +33,37 @@ def _stamp(src, count, revision, device):
     facts = []
     for path in sorted(paths):
         for item in [path, *sorted(path.rglob("*"))] if path.is_dir() else [path]:
-            if item.exists():
-                st = item.stat()
-                facts.append((str(item), st.st_mtime_ns, st.st_size))
+            facts.append(file_stamp(item))
+    return hashlib.sha256(repr((src, facts)).encode()).hexdigest()
+
+
+def _publish(stage, out):
+    # Keep previous files until the corresponding manifest has been installed.
+    # All files are on one volume. A hard link avoids copying large indexes.
+    names = ("embeddings.npy", "index.html", "frames.json")
+    backup = stage / "original"
+    backup.mkdir()
+    for name in names:
+        target = out / name
+        if target.is_symlink() or (target.exists() and not target.is_file()):
+            raise ValueError(f"Invalid index target: {target}")
+        if target.exists():
+            try:
+                os.link(target, backup / name)
+            except OSError:
+                shutil.copy2(target, backup / name)
+    replaced = []
+    try:
+        for name in names:
+            os.replace(stage / name, out / name)
+            replaced.append(name)
+    except BaseException:
+        for name in reversed(replaced):
+            if (backup / name).exists():
+                os.replace(backup / name, out / name)
             else:
-                facts.append((str(item), None))
-    return hashlib.sha256(
-        repr((1, src, count, revision, device, facts)).encode()
-    ).hexdigest()
+                (out / name).unlink(missing_ok=True)
+        raise
 
 
 def _hash(record):
@@ -136,16 +160,19 @@ def search_index(
         rows, features, errors = [], [], []
         reused = 0
         devices = set()
+        stamps = {}
         try:
             for number, id in enumerate(ids, 1):
                 src = sources[id]
                 try:
-                    key = _stamp(src, count, revision, device)
+                    stamp = source_stamp(src)
+                    # v2 uses the camera-wide normalized RGB conversion.
+                    key = _hash([2, stamp, count, revision, device])
                     file = STATE / "search-cache" / (key + ".json")
                     cached = None if force else _cached(file)
                     if cached is None:
                         part, vectors, model = _sample(src, count, hub, revision)
-                        if _stamp(src, count, revision, device) != key:
+                        if source_stamp(src) != stamp:
                             raise ValueError("Source changed while indexing")
                         record = dict(
                             key=key, rows=part, vectors=vectors.tolist(), model=model
@@ -156,6 +183,7 @@ def search_index(
                         reused += 1
                     if features and len(vectors[0]) != len(features[0]):
                         raise ValueError("Inconsistent embedding dimensions")
+                    stamps[id] = stamp
                     devices.add(model["device"])
                     features.extend(vectors)
                     rows.extend(part)
@@ -186,9 +214,24 @@ def search_index(
                 dict(device=",".join(sorted(devices)), revision=revision),
                 errors,
                 len(ids),
+                stamps=stamps,
             )
-            for filename in ("embeddings.npy", "index.html", "frames.json"):
-                os.replace(stage / filename, out / filename)
+            changed = [
+                k for k, stamp in stamps.items() if source_stamp(sources[k]) != stamp
+            ]
+            if changed:
+                write(
+                    out / "last-error.json",
+                    dict(
+                        errors=[
+                            dict(id=k, error="Source changed while indexing")
+                            for k in changed
+                        ],
+                        source_count=len(ids),
+                    ),
+                )
+                raise RuntimeError(f"Source changed while indexing: {changed[:5]}")
+            _publish(stage, out)
         (out / "last-error.json").unlink(missing_ok=True)
         return dict(
             frames=len(rows),
@@ -198,7 +241,7 @@ def search_index(
         )
 
 
-def save(out, rows, features, model, errors, total):
+def save(out, rows, features, model, errors, total, *, stamps=None):
     x = np.stack(features)
     x = x / np.maximum(np.linalg.norm(x, axis=1, keepdims=True), 1e-10)
     np.save(out / "embeddings.npy", x)
@@ -211,6 +254,8 @@ def save(out, rows, features, model, errors, total):
         rows=[{k: v for k, v in r.items() if k != "thumb"} for r in rows],
         errors=errors,
     )
+    if stamps is not None:
+        info["source_stamps"] = stamps
     info["digest"] = _hash(info)
     write(out / "frames.json", info)
     # Dot products in blocks avoid an unbounded N × N allocation.

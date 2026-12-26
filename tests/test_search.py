@@ -101,3 +101,63 @@ def test_corrupted_checkpoint_recomputes_only_one(scene, tmp_path):
     write(folder / "frames.json", manifest)
     with pytest.raises(ValueError):
         review.neighbors(rows, "a", 0)
+
+
+def test_rewritten_data_with_same_mtime_invalidates_only_its_cache(scene):
+    import os
+
+    folder, rows, _ = scene
+    search.search_index(folder, 2)
+    p = rows["b"].path
+    st = p.stat()
+    np.savez(p, t=np.arange(4), rgb=np.full((4, 8, 8, 3), 6, np.uint8))
+    os.utime(p, ns=(st.st_atime_ns, st.st_mtime_ns))
+    assert p.stat().st_size == st.st_size
+    with pytest.raises(ValueError, match="b"):
+        review.neighbors(rows, "b", 0)
+    with pytest.raises(ValueError, match="b"):
+        review.neighbors(rows, "c", 0, limit=2)
+    assert search.search_index(folder, 2)["reused"] == 2
+    assert len(review.neighbors(rows, "b", 0)["results"]) == 2
+
+
+@pytest.mark.parametrize("failure", ["index.html", "frames.json"])
+@pytest.mark.parametrize("prior", [True, False])
+def test_publish_rolls_back_on_rename_failure(scene, monkeypatch, failure, prior):
+    folder, rows, _ = scene
+    files = ["embeddings.npy", "index.html", "frames.json"]
+    if prior:
+        search.search_index(folder, 1)
+    previous = {k: (folder / k).read_bytes() for k in files if (folder / k).is_file()}
+    original = search.os.replace
+
+    def replace(src, dest):
+        if dest == folder / failure:
+            raise OSError("rename failed")
+        return original(src, dest)
+
+    monkeypatch.setattr(search.os, "replace", replace)
+    with pytest.raises(OSError, match="rename failed"):
+        search.search_index(folder, 3)
+    assert {
+        k: (folder / k).read_bytes() for k in files if (folder / k).is_file()
+    } == previous
+    if prior:
+        assert len(review.neighbors(rows, "a", 0)["results"]) == 2
+
+
+def test_source_edited_while_a_later_item_is_processed(scene, monkeypatch):
+    folder, rows, _ = scene
+    search.search_index(folder, 1)
+    previous = (folder / "frames.json").read_bytes()
+    original = search._sample
+
+    def sample(src, *args):
+        if src.id == "c":
+            rows["a"].path.unlink()
+        return original(src, *args)
+
+    monkeypatch.setattr(search, "_sample", sample)
+    with pytest.raises(RuntimeError, match="changed"):
+        search.search_index(folder, 2)
+    assert (folder / "frames.json").read_bytes() == previous

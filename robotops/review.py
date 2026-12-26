@@ -198,12 +198,22 @@ def neighbors(rows, id, frame, limit=8):
     import hashlib
     import io
 
-    from .search import _hash
+    from .search import _hash, source_stamp
 
     manifest = read(folder / "frames.json")
     digest = manifest.pop("digest", None)
     if digest is not None and digest != _hash(manifest):
         raise ValueError("색인 목록이 손상되었습니다. 다시 생성하세요.")
+
+    def current(key):
+        if "source_stamps" not in manifest:
+            return
+        stamps = manifest["source_stamps"]
+        if not isinstance(stamps, dict) or stamps.get(key) != source_stamp(rows[key]):
+            raise ValueError(
+                f"검색 원본 변경 · {key} · robotctl index로 색인을 갱신하세요."
+            )
+
     index = manifest["rows"]
     data = (folder / "embeddings.npy").read_bytes()
     if (
@@ -223,6 +233,7 @@ def neighbors(rows, id, frame, limit=8):
     ]
     if not valid:
         raise ValueError("선택한 에피소드의 색인이 없습니다.")
+    current(id)
     _, j = min(valid)
     scores = matrix @ matrix[j]
     results = []
@@ -232,6 +243,7 @@ def neighbors(rows, id, frame, limit=8):
         key = r["id"]
         if key not in rows or key in used:
             continue
+        current(key)
         results.append(dict(**r, similarity=round(float(scores[pos]), 5)))
         used.add(key)
         if len(results) == limit:
