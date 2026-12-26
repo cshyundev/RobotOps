@@ -7,6 +7,76 @@ function goToFrame(id,k,cam){
 function block(label,desc){
  const node=el('section');node.append(el('h2',label));if(desc)node.append(el('p',desc));$('drawerBody').append(node);return node;
 }
+function frameLinks(box,report,issue){
+ const size=12;
+ if(!issue.count){
+  const open=el('button','시연 열기');
+  open.disabled=!issue.available;
+  open.onclick=()=>goToFrame(issue.id,null);
+  box.append(open);
+  return
+ }
+ function draw(page){
+  const links=el('div',undefined,'frameLinks');
+  for(const frame of page.frames){
+   const b=el('button','#'+frame);
+   b.disabled=!page.available;
+   b.onclick=()=>goToFrame(page.id,frame);
+   links.append(b)
+  }
+  box.replaceChildren(links);
+  if(page.count<=size||!page.revision)return;
+  const start=page.frame_offset,end=start+page.frames.length;
+  const pager=el('div',undefined,'framePager');
+  const info=el('small',(start+1)+'–'+end+' / '+page.count);
+  info.setAttribute('aria-live','polite');
+  function control(label,offset){
+   const b=el('button',label);
+   b.disabled=offset<0||offset>=page.count||offset===start;
+   b.onclick=async()=>{
+    for(const btn of pager.querySelectorAll('button'))btn.disabled=true;
+    info.textContent='조회 중…';
+    const query=new URLSearchParams({report,id:page.id,key:page.key,offset,rev:page.revision});
+    try{
+     const next=await get('issue-frames?'+query);
+     if(pager.isConnected)draw(next)
+    }catch(err){
+     if(pager.isConnected)box.replaceChildren(el('p',String(err)+' · 목록을 새로고침하세요.','WARN'))
+    }
+   };
+   return b
+  }
+  pager.append(control('처음',0),control('이전',start-size),info,control('다음',start+size),control('마지막',Math.floor((page.count-1)/size)*size));
+  box.append(pager)
+ }
+ draw(issue)
+}
+function findingList(area,chosen,items){
+ const tools=el('div',undefined,'issueTools'),q=el('input'),status=el('select'),count=el('small');
+ q.id='issueQuery';q.type='search';q.placeholder='시연 ID·제목·검사명 검색';q.setAttribute('aria-label','검토 목록 검색');
+ status.id='issueStatus';status.setAttribute('aria-label','검사 상태');
+ for(const [value,name] of [['','모든 상태'],['FAIL','실패'],['WARN','경고']])status.add(new Option(name,value));
+ count.setAttribute('aria-live','polite');
+ tools.append(q,status,count);area.append(tools);
+ const entries=items.map(r=>{
+  const row=el('div',undefined,'result'),detail=el('div'),buttons=el('div',undefined,'chips');
+  detail.append(el('em',r.status,r.status),el('strong',' '+r.title),el('p',r.key+' · '+r.note),el('small',r.id+(r.count?'　·　문제 '+r.count.toLocaleString()+'행':'')));
+  row.append(detail,buttons);area.append(row);
+  if(!r.available)detail.append(el('p','현재 목록에 없음','WARN'));
+  frameLinks(buttons,chosen,r);
+  return {row,status:r.status,text:[r.id,r.title,r.key,r.note].join(' ').toLowerCase()}
+ });
+ function filter(){
+  const query=q.value.trim().toLowerCase();
+  let found=0;
+  for(const entry of entries){
+   entry.row.hidden=(status.value!==''&&entry.status!==status.value)||!entry.text.includes(query);
+   if(!entry.row.hidden)found++
+  }
+  count.textContent=found+' / '+entries.length+'건'
+ }
+ q.oninput=filter;status.onchange=filter;filter()
+}
 function renderReview(obj){
  const entries=Object.entries(obj.reports);
  if(!entries.length){block('저장된 검사가 없습니다.','Validation 폴더에 audit 결과를 저장한 다음 새로고침하세요.');return}
@@ -20,22 +90,14 @@ function renderReview(obj){
   for(const [label,num] of [['검사한 시연',item.completed+' / '+item.total],['검사한 행',item.rows.toLocaleString()],['실패 항목',item.checks.FAIL||0],['경고 항목',item.checks.WARN||0]]){
     let tile=el('div');tile.append(el('small',label),el('b',num));stats.append(tile)
   }
-  area.append(stats,el('p','저장된 결과 · '+new Date(item.updated*1000).toLocaleString('ko-KR')+'　 각 항목에서 처음 12개 프레임까지 이동할 수 있습니다.'));
+  area.append(stats,el('p','저장된 결과 · '+new Date(item.updated*1000).toLocaleString('ko-KR')+'　 문제 행을 누르면 해당 시연으로 이동합니다.'));
   area.append(el('p',item.presentation_episodes==null?'이전 검사 기록입니다. 영상 표시 시각 검사가 추가되기 전 결과일 수 있습니다.':'영상 표시 시각으로 검사한 시연 '+item.presentation_episodes+'편'));
   if(item.unreadable)area.append(el('p','읽기 실패 '+item.unreadable+'편','FAIL'));
   if(item.consistent===false)area.append(el('p','세부 결과와 요약이 일치하지 않습니다. 검사 진행 상태와 결과 파일을 확인하세요.','FAIL'));
   if(item.completed<item.total)area.append(el('p','아직 완료되지 않은 검사입니다.','WARN'));
   if(item.without_digest)area.append(el('p','저장된 결과 해시가 없는 시연 '+item.without_digest+'편','WARN'));
   if(!item.issues.length&&item.consistent!==false&&item.completed===item.total)area.append(el('p','현재 기록에 실패나 경고가 없습니다.'));
-  for(const r of item.issues){
-   const row=el('div',undefined,'result'),detail=el('div'),buttons=el('div',undefined,'chips');
-   detail.append(el('em',r.status,r.status),el('strong',' '+r.title),el('p',r.key+' · '+r.note),el('small',r.id));
-   row.append(detail,buttons);area.append(row);
-   if(!r.available){buttons.append(el('small','현재 목록에 없음'));continue}
-   for(const k of (r.frames.length?r.frames:[null])){
-    let b=el('button',k==null?'시연 열기':'#'+k);b.onclick=()=>goToFrame(r.id,k);buttons.append(b)
-   }
-  }
+  if(item.issues.length)findingList(area,chosen,item.issues)
  }
  for(const [key,r] of entries){
   const b=el('button',r.deep?'전체 디코딩':'기본 검사');b.dataset.key=key;b.onclick=()=>draw(key);bar.append(b);

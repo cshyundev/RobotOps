@@ -34,3 +34,16 @@ dialog::backdrop{background:#060b11ba;backdrop-filter:blur(4px)}dialog .bar{heig
 #roi{margin:4dvh auto auto}
 #roiGuide{min-height:3em}
 #roiCoords{flex-basis:100%;min-height:1.4em}
+
+.issueTools,.framePager{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.issueTools{margin:16px 0 12px}
+.issueTools input{min-width:135px;flex:1 1 200px}
+.issueTools small{margin-left:auto}
+.result[hidden]{display:none}
+.result>div:first-child{min-width:0}
+.result .chips{flex:0 0 47%}
+.framePager{justify-content:flex-end;margin-top:6px;font-variant-numeric:tabular-nums}
+.framePager small{white-space:nowrap}
+#drawerBody .framePager button{margin:0;padding:6px 8px;font-size:12px}
+@media(max-width:850px){.framePager{justify-content:flex-start}}
+@media(max-width:400px){#drawerBody{padding:14px}.framePager{gap:4px}#drawerBody .framePager button{padding:6px 5px}}

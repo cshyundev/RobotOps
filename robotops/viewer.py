@@ -18,7 +18,7 @@ from .checks import label_spans, validate
 from .data import capture_difference, catalog, load
 from .geometry import mesh_data
 from .playback import Playback
-from .review import neighbors, overview
+from .review import issues, neighbors, overview
 from .search import source_stamp
 from .util import file_stamp
 
@@ -80,7 +80,7 @@ def payload(e):
     )
 
 
-class StaleEpisode(ValueError):
+class StaleResult(ValueError):
     """A client tried to combine media from two different versions of a log."""
 
 
@@ -134,7 +134,7 @@ def serve(port=8764, launch=True, rows=None, *, demo=False):
                 ).hexdigest()
                 versions[id] = (quick, revision)
             if expected is not None and expected != revision:
-                raise StaleEpisode("원본이 변경됐습니다. 새로고침 후 다시 확인하세요.")
+                raise StaleResult("원본이 변경됐습니다. 새로고침 후 다시 확인하세요.")
             return get(id, revision), revision
 
     @lru_cache(320)
@@ -224,6 +224,25 @@ def serve(port=8764, launch=True, rows=None, *, demo=False):
                     )
                 if page == "overview":
                     return self.send(demo_report if demo else overview(rows))
+                if page == "issue-frames" and not demo:
+                    report = params["report"][0]
+                    if report not in ("Validation", "Deep") or not expected:
+                        raise ValueError("Choose a saved report and revision")
+                    result = issues(
+                        rows,
+                        report == "Deep",
+                        params["id"][0],
+                        key=params["key"][0],
+                        frame_offset=int(params["offset"][0]),
+                    )
+                    if (
+                        result["count"] != 1
+                        or result["items"][0]["revision"] != expected
+                    ):
+                        raise StaleResult(
+                            "검사 기록이 변경됐습니다. 새로고침 후 다시 확인하세요."
+                        )
+                    return self.send(result["items"][0])
                 if page == "neighbors" and not demo:
                     return self.send(
                         neighbors(rows, params["id"][0], int(params["i"][0]))
@@ -280,7 +299,7 @@ def serve(port=8764, launch=True, rows=None, *, demo=False):
                 )
             except (BrokenPipeError, ConnectionResetError):
                 pass
-            except StaleEpisode as ex:
+            except StaleResult as ex:
                 self.send(dict(error=str(ex)), code=409)
             except Exception as ex:
                 self.send(dict(error=str(ex)), code=422)
