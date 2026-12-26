@@ -18,9 +18,12 @@ if [ ! -x "$envpath/bin/python" ] || [ ! -f "$envpath/.robotops-local" ]; then
   stamp="$envpath/.robotops-install"
   profile=base
   case "${1:-}" in
-    index|submit|mcp|plan|worker|resume|retry|gpu) profile=models ;;
+    index|mcp|gpu) profile=models ;;
     selftest) if [ "${2:-}" = "--models" ]; then profile=models; fi ;;
   esac
+  for arg do
+    case "$arg" in --help|-h) profile=base ;; esac
+  done
   case "${ROBOTOPS_MODELS:-auto}" in
     1) profile=models ;;
     0) profile=base ;;
@@ -30,21 +33,35 @@ if [ ! -x "$envpath/bin/python" ] || [ ! -f "$envpath/.robotops-local" ]; then
   key="$root $(cksum <"$root/uv.lock") $(cksum <"$root/pyproject.toml")"
   prev=$(cat "$stamp" 2>/dev/null || true)
   if [ "$prev" = "models $key" ]; then profile=models; fi
-  if [ ! -x "$envpath/bin/robotctl" ] || [ ! -x "$envpath/bin/python" ] || [ "$prev" != "$profile $key" ]; then
-    if ! command -v uv >/dev/null 2>&1; then
-      echo "RobotOps requires uv to set up this source checkout. See README.md." >&2
-      exit 1
+  ensure_profile() {
+    if [ ! -x "$envpath/bin/robotctl" ] || [ ! -x "$envpath/bin/python" ] || [ "$prev" != "$profile $key" ]; then
+      if ! command -v uv >/dev/null 2>&1; then
+        echo "RobotOps requires uv to set up this source checkout. See README.md." >&2
+        exit 1
+      fi
+      sync_project() {
+        UV_PROJECT_ENVIRONMENT="$envpath" uv sync --project "$root" --frozen --inexact "$@"
+      }
+      if [ "$profile" = models ]; then
+        sync_project --extra models
+      else
+        sync_project
+      fi
+      printf '%s\n' "$profile $key" > "$stamp.$$"
+      mv "$stamp.$$" "$stamp"
+      prev="$profile $key"
     fi
-    sync_project() {
-      UV_PROJECT_ENVIRONMENT="$envpath" uv sync --project "$root" --frozen --inexact "$@"
-    }
-    if [ "$profile" = models ]; then
-      sync_project --extra models
-    else
-      sync_project
-    fi
-    printf '%s\n' "$profile $key" > "$stamp.$$"
-    mv "$stamp.$$" "$stamp"
+  }
+  ensure_profile
+  if [ "${ROBOTOPS_MODELS:-auto}" = auto ] && [ "$profile" = base ]; then
+    case "${1:-}" in
+      submit|worker|resume|retry)
+        requested=$(PYTHONPATH="$root${PYTHONPATH:+:$PYTHONPATH}" "$envpath/bin/python" -m robotops.bootstrap "$@")
+        if [ "$requested" = models ]; then
+          profile=models
+          ensure_profile
+        fi ;;
+    esac
   fi
 fi
 if [ -f "$root/../RobotOps.html" ]; then

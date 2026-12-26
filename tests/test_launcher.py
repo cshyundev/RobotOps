@@ -54,9 +54,41 @@ ln -sf python "$UV_PROJECT_ENVIRONMENT/bin/robotctl"
 
     assert "--extra" not in run("demo")[0]
     assert len(run("view")) == 1
-    assert "--extra models" in run("submit")[-1]
+    assert len(run("plan")) == 1
+    assert len(run("submit")) == 1
+    assert "--extra models" in run("gpu")[-1]
     assert len(run("catalog")) == 2
     (root / "uv.lock").write_text("lock two")
     assert len(run("catalog")) == 3
     env["ROBOTOPS_MODELS"] = "0"
     assert len(run("plan")) == 3
+
+
+def test_bootstrap_reads_neural_steps(tmp_path, monkeypatch):
+    from robotops import jobs
+    from robotops.bootstrap import needs_models
+    from robotops.util import write
+
+    monkeypatch.setattr(jobs, "ROOT", tmp_path / "jobs")
+    file = tmp_path / "spec with spaces.yaml"
+    step = dict(task="infer", id="sample", frames=[0, 1], models=["flow"])
+    spec = {"steps": [step]}
+    write(file, spec)
+    assert not needs_models("submit", [str(file)])
+    step["models"] = ["flow", "embedding"]
+    write(file, spec)
+    assert needs_models("submit", ["--queue-only", str(file)])
+    assert not needs_models("submit", ["--help"])
+    assert not needs_models("worker", [])
+    for i in range(2):
+        folder = jobs.job(str(i) * 16)
+        write(
+            folder / "state.json",
+            dict(status="queued", step=0, total=1, created="today", id=folder.name),
+        )
+        write(folder / "job.json", spec if i else {})
+    assert needs_models("worker", [])
+    assert needs_models("resume", ["1" * 16])
+    assert needs_models("retry", ["1" * 16])
+    file.write_text("{")
+    assert not needs_models("submit", [str(file)])

@@ -48,7 +48,7 @@ export ROBOTOPS_REPORTS="$PWD/my-reports"
 
 ## CLI
 
-소스 ZIP을 푼 macOS·Linux 환경은 uv가 필요하다. `./robotctl demo` 또는 `./robotctl view`를 처음 실행하면 잠금 파일로 .venv에 기본 패키지를 설치한다. 처음 설치할 때 로컬 패키지 캐시가 없으면 네트워크가 필요하다. gpu, index, plan, submit, worker, resume, retry, mcp를 처음 실행하면 models 의존성을 추가한다. 모델 가중치는 자동으로 받지 않는다. `ROBOTOPS_MODELS=0`은 추가 설치를 생략하고 `ROBOTOPS_MODELS=1`은 models까지 설치한다. 이미 설치한 패키지를 지우지 않는다. `doctor --gpu`에서 torch를 찾을 수 없으면 `./robotctl gpu`로 환경부터 준비한다.
+소스 ZIP을 푼 macOS·Linux 환경은 uv가 필요하다. `./robotctl demo` 또는 `./robotctl view`를 처음 실행하면 잠금 파일로 .venv에 기본 패키지를 설치한다. 처음 설치할 때 로컬 패키지 캐시가 없으면 네트워크가 필요하다. 기본 모드에서 plan, CPU 분석만 담은 작업의 submit·worker·resume·retry, 도움말은 모델 패키지를 설치하지 않는다. 신경망 추론 작업을 제출·재개하거나 대기열에 그런 작업이 있을 때 직접 worker를 실행하면 models 의존성을 추가한다. gpu, index, mcp, selftest --models도 models를 설치한다. 사용자 command에 별도로 torch가 필요하면 ROBOTOPS_MODELS=1로 실행한다. 모델 가중치는 자동으로 받지 않는다. `ROBOTOPS_MODELS=0`은 추가 설치를 생략하고 `ROBOTOPS_MODELS=1`은 models까지 설치한다. 이미 설치한 패키지를 지우지 않는다. `doctor --gpu`에서 torch를 찾을 수 없으면 `./robotctl gpu`로 환경부터 준비한다.
 
 아래 예시는 이 폴더 기준이다. Mac에서는 동봉한 실행 파일을 쓴다. 다른 컴퓨터에서는 Python 3.12와 uv로 설치하고 robotctl을 사용한다. 실행 파일이 이동하면 uv로 새 환경을 만든다. 데이터와 가중치는 소스 배포본에 들어 있지 않다.
 
@@ -140,7 +140,7 @@ PASS는 실행한 규칙의 통과다. WARN은 사람이 확인할 후보, FAIL�
 
 1. `./robotctl view`로 시연을 연다. 예제는 cup-252의 77행, wrist 카메라다. 카메라 옆 **분할**을 누르면 재생이 멈춘다. 카메라 여러 대를 함께 보던 경우 분할 창에서 하나를 고른다.
 2. 물체와 배경 일부를 포함하도록 사각형을 그린다. 물체 안쪽을 눌러 전경점을 지정한 뒤 **마스크 확인**을 누른다. 민트색이 배경까지 덮거나 마스크가 비면 영역이나 점을 바꾼다. 화면 크기와 관계없이 원본 픽셀 단위로 저장한다.
-3. **작업 JSON 저장**을 누른다. 파일을 저장한 폴더에서 `robotctl plan segment-cup-252-77.json`으로 검토하고 `robotctl submit segment-cup-252-77.json`으로 실행한다. 소스판은 robotctl 경로를 지정한다. JSON은 YAML로도 읽힌다. 이 CPU 작업만 사용하는 소스판에서는 `ROBOTOPS_MODELS=0`으로 모델 패키지 설치를 생략할 수 있다.
+3. **작업 JSON 저장**을 누른다. 파일을 저장한 폴더에서 `robotctl plan segment-cup-252-77.json`으로 검토하고 `robotctl submit segment-cup-252-77.json`으로 실행한다. 소스판은 robotctl 경로를 지정한다. JSON은 YAML로도 읽힌다. 이 CPU 작업은 소스판의 기본 패키지만으로 실행된다.
 4. 발급된 작업 ID로 `robotctl verify ID`와 `robotctl preview ID ./mask.html --step 0`을 실행한다.
 
 미리보기는 등록된 시연에서 한 행만 CPU로 처리하고 임시 파일을 정리한다. 저장한 JSON에는 해당 행과 카메라, 박스와 선택한 전경점만 작업 설정으로 담긴다. 브라우저는 큐에 제출하지 않는다. 4096×2160 픽셀을 넘는 이미지와 합성 데모에서는 미리보기를 지원하지 않는다. 분할은 자동으로 물체의 종류를 인식하거나 추적하지 않는다.
