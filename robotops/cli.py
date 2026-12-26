@@ -152,6 +152,12 @@ def dispatch():
             p.add_argument("--force", action="store_true")
         if name == "catalog":
             p.add_argument("--family")
+        if name == "demo":
+            p.add_argument(
+                "--export-signals",
+                metavar="DIR",
+                help="Export and verify the synthetic numerical recording without starting a viewer",
+            )
         if name in ("view", "demo"):
             p.add_argument("--port", type=int, default=0)
             p.add_argument("--no-open", action="store_true")
@@ -290,6 +296,15 @@ def dispatch():
         r = validate(load(a.id), a.deep)
         show(r)
         if any(x["status"] == "FAIL" for x in r):
+            sys.exit(2)
+    elif c == "demo" and a.export_signals is not None:
+        from .demo import sample
+        from .signals import export_signals, verify_signals
+
+        export_signals(sample(), a.export_signals, portable=True)
+        result = verify_signals(a.export_signals)
+        show(result)
+        if result["checks"].get("FAIL"):
             sys.exit(2)
     elif c in ("view", "demo"):
         import signal
