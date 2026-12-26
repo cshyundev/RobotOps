@@ -105,3 +105,75 @@ def report(e):
         reports={"Validation": details},
         errors=["데모 · 합성 데이터에서 57~59행의 추적 신뢰도를 낮췄습니다."],
     )
+
+
+def export_project(out):
+    """Write a runnable CPU example, without reading or mutating the user's queue."""
+    from tempfile import TemporaryDirectory
+
+    import yaml
+
+    from .data import load_dataset
+    from .planning import config
+    from .signals import export_signals, verify_signals
+
+    out = Path(out).expanduser()
+    if out.exists() or out.is_symlink():
+        raise FileExistsError(out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    episode = sample()
+    frames = [57, 58, 59]
+    spec = dict(
+        title="원판 옮기기 · 합성 시연",
+        steps=[
+            dict(task="audit", ids=["puck"]),
+            dict(
+                task="infer",
+                id="puck",
+                camera="top",
+                frames=frames,
+                models=["flow", "track", "segment"],
+                device="cpu",
+                box=[145, 47, 112, 68],
+                foreground_disks=[[193, 78, 8], [200, 78, 8], [206, 78, 8]],
+            ),
+        ],
+    )
+    with TemporaryDirectory(dir=out.parent) as tmp:
+        root = Path(tmp) / "starter"
+        root.mkdir()
+        file = root / "puck.npz"
+        np.savez_compressed(
+            file, timestamp=episode.t, top=episode.cameras["top"], **episode.arrays
+        )
+        recipe = root / "job.yaml"
+        recipe.write_text(
+            yaml.safe_dump(spec, allow_unicode=True, sort_keys=False), encoding="utf-8"
+        )
+        (root / "README.md").write_bytes(
+            Path(__file__).with_name("starter.md").read_bytes()
+        )
+        export_signals(episode, root / "signals", portable=True)
+        config(yaml.safe_load(recipe.read_text(encoding="utf-8")))
+        restored = load_dataset(file)[0]
+        if (
+            not np.array_equal(restored.t, episode.t)
+            or not np.array_equal(restored.cameras["top"], episode.cameras["top"])
+            or not all(
+                np.array_equal(restored.arrays[k], v) for k, v in episode.arrays.items()
+            )
+            or not verify_signals(root / "signals")["arrays_verified"]
+        ):
+            raise ValueError("Invalid synthetic project")
+        if out.exists() or out.is_symlink():
+            raise FileExistsError(out)
+        root.rename(out)
+    return dict(
+        folder=str(out),
+        rows=len(episode),
+        frames=frames,
+        camera="top",
+        dataset="puck.npz",
+        job="job.yaml",
+        instructions="README.md",
+    )

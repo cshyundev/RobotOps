@@ -13,6 +13,14 @@ Mac에서 **Try RobotOps.command**를 열거나 터미널에서 `./robotctl demo
 ./robotctl verify --signals ./demo-signals
 ```
 
+### CPU로 첫 작업 실행하기
+
+```bash
+./robotctl demo --export-project ../RobotOps-starter
+```
+
+새 폴더에 RGB 영상과 신호가 든 `puck.npz`, 숫자 채널 교환용 `signals/`, 작업 설정 `job.yaml`, 실습 안내서 `README.md`를 만든다. 배포된 실습 ZIP을 이미 풀었다면 생성 명령은 건너뛴다. [실습 안내서](robotops/starter.md)의 명령을 실행하면 별도 작업 큐에서 경고가 발생한 세 행의 광류·추적·분할을 계산하고 검증한 결과를 `run.*/result/index.html`로 저장한다. 기존 등록 정보와 작업은 유지된다. 입력 파일을 교체할 때는 카메라 이름, 행 번호, 분할 힌트를 함께 수정한다.
+
 ## 새 환경에서 설치 검증
 
 ```bash

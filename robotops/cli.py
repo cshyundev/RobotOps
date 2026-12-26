@@ -210,7 +210,13 @@ def dispatch():
         if name == "catalog":
             p.add_argument("--family")
         if name == "demo":
-            p.add_argument(
+            demo_export = p.add_mutually_exclusive_group()
+            demo_export.add_argument(
+                "--export-project",
+                metavar="DIR",
+                help="Write a synthetic RGB recording, CPU job, signal export and instructions in a new directory",
+            )
+            demo_export.add_argument(
                 "--export-signals",
                 metavar="DIR",
                 help="Export and verify the synthetic numerical recording without starting a viewer",
@@ -356,6 +362,10 @@ def dispatch():
         show(r)
         if any(x["status"] == "FAIL" for x in r):
             sys.exit(2)
+    elif c == "demo" and a.export_project is not None:
+        from .demo import export_project
+
+        show(export_project(a.export_project))
     elif c == "demo" and a.export_signals is not None:
         from .demo import sample
         from .signals import export_signals, verify_signals
