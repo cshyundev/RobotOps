@@ -40,7 +40,6 @@ def snapshot(task, revision=None, download=False):
 
 def hardware():
     import shutil
-    import subprocess
 
     import psutil
 
@@ -49,17 +48,25 @@ def hardware():
         "device": "cpu",
     }
     if shutil.which("nvidia-smi"):
-        q = subprocess.run(
-            [
-                "nvidia-smi",
-                "--query-gpu=name,memory.free,memory.total,utilization.gpu",
-                "--format=csv,noheader",
-            ],
-            text=True,
-            capture_output=True,
-            timeout=8,
-        )
-        info["nvidia"] = q.stdout.splitlines()
+        try:
+            q = subprocess.run(
+                [
+                    "nvidia-smi",
+                    "--query-gpu=name,memory.free,memory.total,utilization.gpu",
+                    "--format=csv,noheader",
+                ],
+                text=True,
+                capture_output=True,
+                timeout=8,
+            )
+            if q.returncode:
+                info["nvidia_error"] = (
+                    q.stderr.strip()[:250] or f"nvidia-smi exited {q.returncode}"
+                )
+            else:
+                info["nvidia"] = q.stdout.splitlines()
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            info["nvidia_error"] = str(exc)
     try:
         import torch
 
@@ -158,9 +165,10 @@ class Hub:
         self.processor = None
 
     def unload(self):
+        loaded = self.model is not None
         self.model = self.processor = self.active = None
         gc.collect()
-        if self.device in ("mps", "cuda"):
+        if loaded and self.device in ("mps", "cuda"):
             import torch
 
             getattr(torch, self.device).empty_cache()
