@@ -126,3 +126,32 @@ def test_no_folder_no_side_effects(snapshot):
     folder, _, call = snapshot
     assert call(2) is None
     assert not folder.exists()
+
+
+@pytest.mark.parametrize("mode", ["watch", "basic", "deep"])
+def test_keyboard_interrupt_explains_how_to_continue(
+    tmp_path, monkeypatch, capsys, mode
+):
+    import shlex
+
+    def stop(*args, **kwargs):
+        raise KeyboardInterrupt
+
+    folder = tmp_path / "demo run's 1"
+    folder.mkdir()
+    (folder / "selection.json").write_text("{}")
+    command = "watch" if mode == "watch" else "audit"
+    flags = ["--deep"] if mode == "deep" else []
+    args = ["robotctl", command, str(folder), *flags]
+    monkeypatch.setattr(sys, "argv", args)
+    monkeypatch.setattr(report, "audit", stop)
+    monkeypatch.setattr(night, "watch", stop)
+    with pytest.raises(SystemExit) as err:
+        cli.main()
+    assert err.value.code == 130
+    out = capsys.readouterr()
+    assert "Traceback" not in out.err and not out.out
+    if mode == "watch":
+        assert "--once" in out.err and "별도" in out.err
+    else:
+        assert shlex.join([*args, "--resume"]) in out.err

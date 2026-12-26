@@ -1,6 +1,7 @@
 import argparse
 import json
 import re
+import shlex
 import sys
 from pathlib import Path
 
@@ -8,6 +9,16 @@ from . import jobs
 from .checks import validate
 from .data import catalog, load
 from .util import read
+
+
+def _command(*args):
+    # The source launcher preserves cwd. It may not be on the user's PATH.
+    if Path(sys.argv[0]).name == "cli.py":
+        launcher = Path(__file__).resolve().parents[1] / "robotctl"
+        if launcher.is_file():
+            return shlex.join([str(launcher), *args])
+        return shlex.join([sys.executable, "-m", "robotops.cli", *args])
+    return shlex.join([sys.argv[0], *args])
 
 
 def dispatch():
@@ -290,13 +301,21 @@ def dispatch():
     elif c == "watch":
         from .night import snapshot, watch
 
-        if a.once:
-            checkpoint = snapshot(a.out)
-            show(checkpoint)
-            if checkpoint["state"] != "complete":
-                sys.exit(3)
-            sys.exit(2 if checkpoint["checks"].get("FAIL") else 0)
-        sys.exit(watch(a.out, not a.no_open))
+        try:
+            if a.once:
+                checkpoint = snapshot(a.out)
+                show(checkpoint)
+                if checkpoint["state"] != "complete":
+                    sys.exit(3)
+                sys.exit(2 if checkpoint["checks"].get("FAIL") else 0)
+            sys.exit(watch(a.out, not a.no_open))
+        except KeyboardInterrupt:
+            once = _command("watch", str(Path(a.out).absolute()), "--once")
+            print(
+                f"관찰을 종료했습니다. 별도로 실행 중인 검사는 계속될 수 있습니다. 상태 확인 명령은 {once}",
+                file=sys.stderr,
+            )
+            sys.exit(130)
     elif c == "diff":
         from .compare import compare, render_diff
 
@@ -315,7 +334,16 @@ def dispatch():
     elif c == "audit":
         from .report import audit
 
-        report = audit(a.out, a.ids, a.deep, a.resume)
+        try:
+            report = audit(a.out, a.ids, a.deep, a.resume)
+        except KeyboardInterrupt:
+            print("검사를 중단했습니다.", file=sys.stderr)
+            if (Path(a.out) / "selection.json").is_file():
+                args = ["audit", str(Path(a.out).absolute())]
+                if a.deep:
+                    args.append("--deep")
+                print(_command(*args, "--resume"), file=sys.stderr)
+            sys.exit(130)
         show(report)
         if report["checks"].get("FAIL"):
             sys.exit(2)
