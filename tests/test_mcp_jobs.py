@@ -51,7 +51,7 @@ def test_reject_inconsistent_filters(queue, bad):
 
 @pytest.mark.parametrize("model", ["flow", "track", "embedding", "siglip", "depth"])
 def test_request_keeps_explicit_camera(monkeypatch, model):
-    monkeypatch.setattr(tools, "find_spec", lambda _: object())
+    monkeypatch.setattr(tools, "missing_model_packages", lambda: [])
     monkeypatch.setattr(tools, "submit", lambda s: s)
     frames = [0, 2, 5]
     spec = tools.enqueue_inference("Arm", model, frames, camera="cam-right")
@@ -74,16 +74,14 @@ def test_request_keeps_explicit_camera(monkeypatch, model):
     ],
 )
 def test_invalid_selection_is_not_submitted(monkeypatch, model, frames):
-    monkeypatch.setattr(tools, "find_spec", lambda _: object())
+    monkeypatch.setattr(tools, "missing_model_packages", lambda: [])
     monkeypatch.setattr(tools, "submit", lambda s: pytest.fail("invalid job accepted"))
     with pytest.raises(ValueError):
         tools.enqueue_inference("Arm", model, frames)
 
 
 def test_missing_model_packages_never_start_a_worker(monkeypatch):
-    monkeypatch.setattr(
-        tools, "find_spec", lambda k: None if k == "torch" else object()
-    )
+    monkeypatch.setattr(tools, "missing_model_packages", lambda: ["torch"])
     monkeypatch.setattr(
         tools, "submit", lambda _: pytest.fail("unexpected worker launch")
     )

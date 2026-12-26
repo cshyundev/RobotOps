@@ -21,6 +21,20 @@ def _command(*args):
     return shlex.join([sys.argv[0], *args])
 
 
+def _queue_notice(ids):
+    print(
+        f"모델 패키지가 없어 실행을 보류한 작업 {len(ids)}건 · {', '.join(ids)}\n"
+        "RobotOps의 models 옵션을 설치한 환경에서 같은 ROBOTOPS_HOME으로 robotctl worker를 실행하세요.",
+        file=sys.stderr,
+    )
+
+
+def _submitted(job_id, *, queue_only=False):
+    print(job_id)
+    if not queue_only and jobs.waiting_for_models(job_id):
+        _queue_notice([job_id])
+
+
 def dispatch():
     parser = argparse.ArgumentParser(prog="robotctl")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -398,9 +412,15 @@ def dispatch():
     elif c == "plan":
         show(jobs.plan(jobs.load_yaml(a.file), verify_assets=True)[1])
     elif c == "submit":
-        print(jobs.submit(jobs.load_yaml(a.file), not a.queue_only))
+        _submitted(
+            jobs.submit(jobs.load_yaml(a.file), not a.queue_only),
+            queue_only=a.queue_only,
+        )
     elif c == "worker":
-        jobs.worker()
+        pending = jobs.worker()
+        if pending:
+            _queue_notice(pending)
+            sys.exit(3)
     elif c == "_step":
         jobs.step(a.id, int(a.index))
     elif c == "status":
@@ -469,9 +489,11 @@ def dispatch():
     elif c == "export-job":
         show(jobs.export_job(a.id, a.out))
     elif c == "retry":
-        print(jobs.retry(a.id))
+        _submitted(jobs.retry(a.id))
     elif c == "resume":
         jobs.resume(a.id)
+        if jobs.waiting_for_models(a.id):
+            _queue_notice([a.id])
     elif c == "cancel":
         jobs.cancel(a.id)
     elif c == "mcp":

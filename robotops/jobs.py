@@ -18,7 +18,7 @@ import psutil
 import yaml
 
 from . import evidence
-from .planning import config, plan
+from .planning import config, missing_model_packages, plan, requires_models
 from .util import STATE, read, sha, write
 
 ROOT = STATE / "jobs"
@@ -415,7 +415,24 @@ def execute(id, lock_fd):
             write(state, s)
 
 
+def _needs_runtime(state):
+    try:
+        spec = evidence.specification(job(state["id"]), state)
+        return requires_models(spec, state["step"])
+    except (OSError, ValueError, KeyError, TypeError):
+        # Let execute() record the integrity error instead of hiding a broken job.
+        return False
+
+
+def waiting_for_models(id):
+    if not missing_model_packages():
+        return False
+    current = status(id)
+    return current["status"] == "queued" and _needs_runtime(current)
+
+
 def worker():
+    """Drain eligible work and return IDs still queued for a model-capable worker."""
     ROOT.mkdir(exist_ok=True, parents=True)
     with (ROOT / "lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -425,14 +442,23 @@ def worker():
                 s.pop("pid", None)
                 s.update(status="interrupted", ended=now())
                 write(job(s["id"]) / "state.json", s)
+        base_only = bool(missing_model_packages())
+        deferred = set()
         while True:
             todo = sorted(
                 (s for s in list_jobs() if s["status"] == "queued"),
                 key=lambda x: x["created"],
             )
-            if not todo:
-                return
-            execute(todo[0]["id"], lock.fileno())
+            for state in todo:
+                key = state["id"]
+                if base_only and (key in deferred or _needs_runtime(state)):
+                    deferred.add(key)
+                    continue
+                execute(key, lock.fileno())
+                break
+            else:
+                # Each pass uses a fresh queue so cancellations drop out.
+                return [state["id"] for state in todo]
 
 
 def step(id, j):

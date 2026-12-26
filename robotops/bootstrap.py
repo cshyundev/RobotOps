@@ -5,36 +5,33 @@ import sys
 import yaml
 
 from . import jobs
-from .hub import MODELS
-from .planning import config
+from .planning import requires_models
 from .util import read
 
 
 def needs_models(command, arguments):
     """Only inspect built-in inference steps. The real CLI diagnoses invalid input."""
 
-    def neural(spec):
-        return any(
-            step["task"] == "infer" and any(name in MODELS for name in step["models"])
-            for step in config(spec)["steps"]
-        )
-
     if any(a in ("-h", "--help") for a in arguments):
         return False
     try:
         if command == "submit":
             files = [arg for arg in arguments if arg not in ("--queue-only", "--")]
-            return len(files) == 1 and neural(jobs.load_yaml(files[0]))
+            return len(files) == 1 and requires_models(jobs.load_yaml(files[0]))
         if command in ("resume", "retry"):
-            return len(arguments) == 1 and neural(
-                read(jobs.job(arguments[0]) / "job.json")
-            )
+            if len(arguments) != 1:
+                return False
+            key = arguments[0]
+            start = jobs.status(key)["step"] if command == "resume" else 0
+            return requires_models(read(jobs.job(key) / "job.json"), start)
         if command == "worker":
             for state in jobs.list_jobs():
                 if state["status"] != "queued":
                     continue
                 try:
-                    if neural(read(jobs.job(state["id"]) / "job.json")):
+                    if requires_models(
+                        read(jobs.job(state["id"]) / "job.json"), state["step"]
+                    ):
                         return True
                 except (ValueError, OSError, TypeError, KeyError):
                     continue

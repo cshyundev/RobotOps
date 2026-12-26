@@ -4,6 +4,7 @@ import copy
 import re
 import shutil
 import sys
+from importlib.util import find_spec
 from pathlib import Path
 
 from .frames import RGB_MEMORY_LIMIT
@@ -155,6 +156,22 @@ def config(spec):
                 "use full cached model revisions",
             )
     return spec
+
+
+def requires_models(spec, start=0):
+    """Only remaining built-in inference steps need the optional runtime."""
+    return any(
+        step["task"] == "infer" and any(name in MODELS for name in step["models"])
+        for step in config(spec)["steps"][start:]
+    )
+
+
+def missing_model_packages():
+    return [
+        name
+        for name in ("torch", "torchvision", "transformers")
+        if find_spec(name) is None
+    ]
 
 
 def _storage(width, height, count, models):

@@ -1,7 +1,5 @@
 """Local MCP endpoints. Intentionally limited to catalog IDs and model names."""
 
-from importlib.util import find_spec
-
 from mcp.server.fastmcp import FastMCP
 from pydantic import StrictInt
 
@@ -9,6 +7,7 @@ from .checks import validate
 from .data import catalog, load
 from .hub import MODELS
 from .jobs import list_jobs, status, submit
+from .planning import missing_model_packages
 from .review import issues, neighbors
 
 m = FastMCP("robotops")
@@ -108,10 +107,7 @@ def enqueue_inference(
         raise ValueError("Choose depth, embedding, siglip, flow or track")
     if not 0 < len(frames) <= 32 or any(type(i) is not int or i < 0 for i in frames):
         raise ValueError("Select 1..32 non-negative integer rows")
-    if model in MODELS and any(
-        find_spec(package) is None
-        for package in ("torch", "torchvision", "transformers")
-    ):
+    if model in MODELS and missing_model_packages():
         raise ValueError("Neural inference requires RobotOps with the models extra")
     step = dict(task="infer", id=episode_id, frames=frames, models=[model])
     if camera is not None:
