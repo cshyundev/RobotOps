@@ -46,18 +46,28 @@ def list_jobs():
 
 
 def status(id):
-    item = read(job(id) / "state.json")
+    return _read_state(job(id), id)
+
+
+def _read_state(folder, expected=None):
+    path = folder / "state.json"
+    if path.is_symlink() or not path.is_file():
+        raise ValueError(f"Missing or linked state in {folder.name}")
+    item = read(path)
     if (
         not isinstance(item, dict)
-        or item.get("id") != id
+        or not isinstance(item.get("id"), str)
+        or not re.fullmatch("[0-9a-f]{16}", item["id"])
+        or (expected is not None and item["id"] != expected)
         or not isinstance(item.get("created"), str)
         or type(item.get("step")) is not int
         or type(item.get("total")) is not int
         or not 0 <= item["step"] <= item["total"]
+        or not isinstance(item.get("status"), str)
         or item.get("status")
         not in {"queued", "running", "failed", "completed", "cancelled", "interrupted"}
     ):
-        raise ValueError(f"Invalid job state for {id}")
+        raise ValueError(f"Invalid job state in {folder.name}")
     return item
 
 
@@ -124,19 +134,76 @@ def wake():
         )
 
 
+def _verify(folder, state, *, inputs=False, packaged=False):
+    if state["status"] != "completed":
+        raise ValueError("Verification requires a completed job")
+    spec, files = evidence.check(folder, state, detached=packaged)
+    if packaged:
+        evidence.check_package(folder, state, files)
+    summary = dict(id=state["id"], verified=True, steps=state["step"], files=len(files))
+    if inputs:
+        from .inputs import verify_current
+
+        summary["input_frames"] = verify_current(
+            spec, evidence.checked_plan(folder, state)
+        )
+    return summary, files
+
+
 def verify(id, *, inputs=False):
     with _transition(id) as state:
-        if state["status"] != "completed":
-            raise ValueError("Verification requires a completed job")
-        spec, files = evidence.check(job(id), state)
-        summary = dict(id=id, verified=True, steps=state["step"], files=len(files))
-        if inputs:
-            from .inputs import verify_current
+        return _verify(job(id), state, inputs=inputs)[0]
 
-            summary["input_frames"] = verify_current(
-                spec, evidence.checked_plan(job(id), state)
+
+def verify_folder(path, *, inputs=False):
+    """Read a delivered job or a raw ID directory without locking or importing it."""
+    folder = Path(path).expanduser()
+    if folder.is_symlink() or not folder.is_dir():
+        raise ValueError("Expected a job directory")
+    marker = folder / "robotops-job.json"
+    packaged = marker.exists() or marker.is_symlink()
+    state = _read_state(folder, None if packaged else folder.name)
+    summary, _ = _verify(folder, state, inputs=inputs, packaged=packaged)
+    return summary
+
+
+def export_job(id, out):
+    """Stage on the destination volume. Publish only after independent verification."""
+    folder = job(id)
+    out = Path(out).expanduser()
+    if out.resolve().is_relative_to(ROOT.resolve()):
+        raise ValueError("Choose a destination outside the queue")
+    if out.exists() or out.is_symlink():
+        raise FileExistsError(out)
+    with _transition(id) as state:
+        _, results = _verify(folder, state)
+        files = evidence.delivery_files(folder, state, results)
+        out.parent.mkdir(exist_ok=True, parents=True)
+        with tempfile.TemporaryDirectory(dir=out.parent, prefix=".export-") as tmp:
+            dest = Path(tmp) / "delivery"
+            dest.mkdir()
+            for j in range(state["total"]):
+                (dest / f"step-{j:02}").mkdir()
+            for name in sorted(files):
+                f = folder / name
+                target = dest / name
+                if not f.is_file() or f.is_symlink():
+                    raise ValueError(f"Expected a regular file: {name}")
+                target.parent.mkdir(exist_ok=True, parents=True)
+                shutil.copyfile(f, target)
+            write(
+                dest / "robotops-job.json",
+                dict(
+                    format="robotops.job/1",
+                    id=id,
+                    state_sha256=sha(folder / "state.json"),
+                ),
             )
-        return summary
+            summary = verify_folder(dest)
+            if out.exists() or out.is_symlink():
+                raise FileExistsError(out)
+            dest.rename(out)
+        return dict(**summary, folder=str(out))
 
 
 def retry(id):

@@ -72,9 +72,20 @@ def record(folder, state, index):
     state["step_sha256"].append(sha(path))
 
 
-def check(folder, state, *, runnable=False):
+def check(folder, state, *, runnable=False, detached=False):
     spec = specification(folder, state)
-    if state["id"] != folder.name or len(spec["steps"]) != state["total"]:
+    if (
+        not isinstance(spec, dict)
+        or not isinstance(spec.get("steps"), list)
+        or not all(
+            isinstance(step, dict) and isinstance(step.get("task"), str)
+            for step in spec["steps"]
+        )
+    ):
+        raise ValueError("Invalid job specification")
+    if (not detached and state["id"] != folder.name) or len(spec["steps"]) != state[
+        "total"
+    ]:
         raise ValueError("Job identity or step count changed")
     plan = checked_plan(folder, state)
     code = sources(folder / "source")
@@ -85,6 +96,8 @@ def check(folder, state, *, runnable=False):
     digests = state.get("step_sha256")
     if not isinstance(digests, list) or len(digests) != state["step"]:
         raise ValueError("Missing step evidence. Use retry for a new run")
+    if (folder / "evidence").is_symlink():
+        raise ValueError("Linked evidence directory")
     results = {}
     for i, expected in enumerate(digests):
         path = folder / "evidence" / f"step-{i:02}.json"
@@ -128,3 +141,30 @@ def check(folder, state, *, runnable=False):
         if extra:
             raise ValueError(f"Unexpected step: {min(extra)}")
     return spec, results
+
+
+def delivery_files(folder, state, results):
+    """Only verified outputs and the records needed to check them elsewhere."""
+    files = {"state.json", "job.json", *results}
+    if "plan_sha256" in state:
+        files.add("plan.json")
+    files.update(str(p.relative_to(folder)) for p in (folder / "source").glob("*.py"))
+    files.update(f"evidence/step-{i:02}.json" for i in range(state["total"]))
+    return files
+
+
+def check_package(folder, state, results):
+    record = folder / "robotops-job.json"
+    if record.is_symlink() or not record.is_file():
+        raise ValueError("Missing or linked job manifest")
+    manifest = read(record)
+    expected = {
+        "format": "robotops.job/1",
+        "id": state["id"],
+        "state_sha256": _file(folder / "state.json"),
+    }
+    if manifest != expected:
+        raise ValueError("Job manifest or recorded state changed")
+    actual = {str(p.relative_to(folder)) for p in _files(folder)}
+    if actual != delivery_files(folder, state, results) | {record.name}:
+        raise ValueError("Unexpected or missing package file")

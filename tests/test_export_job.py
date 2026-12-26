@@ -1,0 +1,136 @@
+import json
+import shutil
+import sys
+from pathlib import Path
+
+import pytest
+
+from robotops import jobs
+from robotops.util import read, write
+
+
+@pytest.fixture
+def completed(tmp_path, monkeypatch):
+    monkeypatch.setattr(jobs, "ROOT", tmp_path / "jobs")
+    monkeypatch.setattr(jobs, "wake", lambda: None)
+    monkeypatch.setenv("ROBOTOPS_HOME", str(tmp_path))
+    command = dict(
+        task="command",
+        argv=[
+            sys.executable,
+            "-c",
+            "from pathlib import Path;p=Path('한글 폴더/ok'); p.parent.mkdir();p.write_text('answer')",
+        ],
+    )
+    ident = jobs.submit(
+        {"steps": [command, dict(task="command", argv=[sys.executable, "-c", "pass"])]}
+    )
+    jobs.worker()
+    assert jobs.verify(ident)["files"] == 1
+    return ident
+
+
+def test_export_move_and_check_without_queue(completed, tmp_path, monkeypatch):
+    source = jobs.job(completed)
+    (source / "partial-00-old").mkdir()
+    (source / "partial-00-old/old.txt").write_text("draft")
+    target = tmp_path / "out"
+    result = jobs.export_job(completed, target)
+    assert result["id"] == completed and result["verified"]
+    assert not (target / "run.log").exists()
+    assert not (target / "partial-00-old").exists()
+    assert not (target / ".transition").exists()
+    assert (target / "step-01").is_dir()
+    moved = target.rename(tmp_path / "복사본")
+    monkeypatch.setattr(jobs, "ROOT", tmp_path / "absent")
+    assert jobs.verify_folder(moved)["files"] == 1
+    assert not jobs.ROOT.exists() and not (moved / ".transition").exists()
+    (moved / "step-00/한글 폴더/ok").write_text("altered")
+    with pytest.raises(ValueError, match="changed"):
+        jobs.verify_folder(moved)
+    assert (source / "step-00/한글 폴더/ok").read_text() == "answer"
+
+
+def test_cannot_replace_destination_or_export_to_queue(completed, tmp_path):
+    out = tmp_path / "already here"
+    out.mkdir()
+    with pytest.raises(FileExistsError):
+        jobs.export_job(completed, out)
+    with pytest.raises(ValueError, match="queue"):
+        jobs.export_job(completed, jobs.job(completed) / "step-00/export")
+    assert not list(out.iterdir()) and jobs.verify(completed)["verified"]
+
+
+@pytest.mark.parametrize(
+    "case", ["evidence", "state", "source", "plan", "extra", "manifest", "symlink"]
+)
+def test_modified_package_rejected(completed, tmp_path, case):
+    out = tmp_path / "run"
+    jobs.export_job(completed, out)
+    if case == "evidence":
+        (out / "evidence/step-00.json").write_text("{}")
+    if case == "state":
+        path = out / "state.json"
+        write(path, {**read(path), "title": "other"})
+    if case == "source":
+        (out / "source/jobs.py").unlink()
+    if case == "plan":
+        (out / "plan.json").unlink()
+    if case == "extra":
+        (out / "extra.txt").touch()
+    if case == "manifest":
+        (out / "robotops-job.json").write_text("[]")
+    if case == "symlink":
+        old = (out / "evidence").rename(tmp_path / "links")
+        (out / "evidence").symlink_to(old, target_is_directory=True)
+    with pytest.raises(ValueError):
+        jobs.verify_folder(out)
+
+
+def test_legacy_raw_job_directory_is_read_only(completed, tmp_path):
+    dest = tmp_path / "remote" / completed
+    shutil.copytree(jobs.job(completed), dest)
+    (dest / ".transition").unlink()
+    path = dest / "state.json"
+    state = read(path)
+    del state["plan_sha256"]
+    write(path, state)
+    (dest / "plan.json").unlink()
+    assert jobs.verify_folder(dest)["id"] == completed
+    assert not (dest / ".transition").exists()
+    with pytest.raises(ValueError, match="legacy"):
+        jobs.verify_folder(dest, inputs=True)
+
+
+def test_failed_export_never_leaves_public_directory(completed, tmp_path, monkeypatch):
+    original = shutil.copyfile
+
+    def corrupt(src, dest, *a, **kw):
+        p = original(src, dest, *a, **kw)
+        if Path(src).name == "ok":
+            Path(p).write_text("wrong")
+        return p
+
+    monkeypatch.setattr(shutil, "copyfile", corrupt)
+    before = set(tmp_path.iterdir())
+    with pytest.raises(ValueError, match="changed"):
+        jobs.export_job(completed, tmp_path / "failed")
+    assert set(tmp_path.iterdir()) == before
+    assert jobs.verify(completed)["verified"]
+
+
+def test_cli_rejects_ambiguous_verify(completed, tmp_path, monkeypatch, capsys):
+    from robotops.cli import main
+
+    out = tmp_path / "work"
+    monkeypatch.setattr(sys, "argv", ["robotctl", "export-job", completed, str(out)])
+    main()
+    assert json.loads(capsys.readouterr().out)["verified"]
+    monkeypatch.setattr(sys, "argv", ["robotctl", "verify", "--folder", str(out)])
+    main()
+    assert json.loads(capsys.readouterr().out)["id"] == completed
+    for args in [[], [completed, "--folder", str(out)]]:
+        monkeypatch.setattr(sys, "argv", ["robotctl", "verify", *args])
+        with pytest.raises(SystemExit) as exc:
+            main()
+        assert exc.value.code == 2

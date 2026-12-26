@@ -39,7 +39,8 @@ def dispatch():
         "status": [],
         "logs": ["id"],
         "results": ["id"],
-        "verify": ["id"],
+        "verify": [],
+        "export-job": ["id", "out"],
         "preview": ["id", "out"],
         "retry": ["id"],
         "resume": ["id"],
@@ -93,6 +94,13 @@ def dispatch():
         if name == "inspect":
             p.add_argument("--html")
         if name == "verify":
+            target = p.add_mutually_exclusive_group(required=True)
+            target.add_argument("id", nargs="?")
+            target.add_argument(
+                "--folder",
+                metavar="DIR",
+                help="Read a completed job directory without changing local state",
+            )
             p.add_argument(
                 "--inputs",
                 action="store_true",
@@ -238,7 +246,13 @@ def dispatch():
     elif c == "results":
         show([str(p) for p in jobs.job(a.id).glob("step-*/*")])
     elif c == "verify":
-        show(jobs.verify(a.id, inputs=a.inputs))
+        show(
+            jobs.verify_folder(a.folder, inputs=a.inputs)
+            if a.folder is not None
+            else jobs.verify(a.id, inputs=a.inputs)
+        )
+    elif c == "export-job":
+        show(jobs.export_job(a.id, a.out))
     elif c == "retry":
         print(jobs.retry(a.id))
     elif c == "resume":
