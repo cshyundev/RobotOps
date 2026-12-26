@@ -190,3 +190,31 @@ def test_replay_reuses_one_cursor_and_releases_on_error(results, monkeypatch):
     with pytest.raises(ValueError, match="decode"):
         preview.render(root, root / "out.html")
     assert calls == ["open", 0, 1, 2, "close"] and not (root / "out.html").exists()
+
+
+def test_mobile_preview_keeps_long_camera_and_images_visible(results):
+    browser_api = pytest.importorskip("playwright.sync_api")
+    folder, e = results
+    camera = "head_main_stereo_right_camera_long_name"
+    e.cameras[camera] = e.cameras.pop("rgb")
+    meta = read(folder / "predictions.json")
+    for row in meta:
+        row["camera"] = camera
+        row["revision"] = "a" * 40
+    write(folder / "predictions.json", meta)
+    out = folder / "report.html"
+    preview.render(folder, out)
+    with browser_api.sync_playwright() as p:
+        if not Path(p.chromium.executable_path).is_file():
+            pytest.skip("no local Chromium")
+        browser = p.chromium.launch()
+        page = browser.new_page()
+        page.goto(out.as_uri())
+        assert page.locator("img").count() == 5
+        for w in [320, 390, 700, 1440]:
+            page.set_viewport_size(dict(width=w, height=860))
+            assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
+            assert page.evaluate(
+                "Array.from(document.images).every(x=>x.naturalWidth>0 && x.getBoundingClientRect().right<=innerWidth)"
+            )
+        browser.close()

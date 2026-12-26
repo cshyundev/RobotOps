@@ -181,7 +181,16 @@ def _render(folder, out, images, cursor):
         raise ValueError("Original input time axis changed")
     html = [
         """<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>RobotOps · Inference</title>
- <style>body{margin:44px auto;padding:0 20px;max-width:1160px;font:15px/1.6 -apple-system,sans-serif;color:#eef3f7;background:#0f151a}b{color:#7de8be;letter-spacing:1px}section{overflow:auto}table{border-collapse:collapse;width:100%;text-align:left}td,th{padding:10px;border-bottom:1px solid #343e49}img{width:100%;min-width:135px;max-width:230px;border-radius:10px}p{color:#b4c4d0}code{color:#90eed8}.maps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));gap:22px}.maps>div{min-width:0}.matrix{font:13px ui-monospace,monospace;text-align:center;border-spacing:3px;border-collapse:separate}.matrix td,.matrix th{border:none;padding:10px 6px;border-radius:4px}h2{margin-top:32px}small{color:#96b3bd;white-space:nowrap;display:block}td{font-variant-numeric:tabular-nums}th{color:#beccd2;white-space:nowrap}</style>
+ <style>body{margin:44px auto;padding:0 20px;max-width:1160px;font:15px/1.6 -apple-system,sans-serif;color:#eef3f7;background:#0f151a}b{color:#7de8be;letter-spacing:1px}section{overflow:auto}table{border-collapse:collapse;width:100%;text-align:left}td,th{padding:10px;border-bottom:1px solid #343e49}img{width:100%;min-width:135px;max-width:230px;border-radius:10px}p{color:#b4c4d0}code{color:#90eed8}.maps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));gap:22px}.maps>div{min-width:0}.matrix{font:13px ui-monospace,monospace;text-align:center;border-spacing:3px;border-collapse:separate}.matrix td,.matrix th{border:none;padding:10px 6px;border-radius:4px}h2{margin-top:32px}small{color:#96b3bd;white-space:nowrap;display:block}td{font-variant-numeric:tabular-nums}th{color:#beccd2;white-space:nowrap}
+ h1,p{overflow-wrap:anywhere}h1{font-size:clamp(22px,4vw,30px);line-height:1.28}
+ @media(max-width:820px){
+ body{margin:24px auto;padding:0 16px}
+ .shots,.shots tbody{display:block;width:100%}.shots tr:first-child{display:none}
+ .shots tr{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:12px 16px;border-top:1px solid #425057;padding:16px 0}
+ .shots td{display:block;border:0;padding:0;min-width:0}.shots td:first-child{grid-column:1/-1;color:#7de8be;font:bold 14px monospace}
+ .shots td:first-child:before{content:"FRAME　"}.shots td[data-label]:before{content:attr(data-label);display:block;font-size:13px;font-weight:600;color:#beccd2;margin-bottom:6px}
+ .shots img{display:block;min-width:0;max-width:370px;height:auto}.shots small{white-space:normal;display:block;margin-top:4px}
+ }</style>
  <b>ROBOTOPS　 /　 INFERENCE</b>""",
         f"<h1>{escape(ep.src.title)} · {escape(m['camera'])}</h1>",
         f"<p>시연 {escape(ep.src.id)}　·　{len(idx)}개 입력　·　{len(meta)}개 분석　·　결과 파일 해시 확인 완료</p>",
@@ -233,7 +242,7 @@ def _render(folder, out, images, cursor):
     }
     cols = {k: v for k, v in cols.items() if k in results or k == "image"}
     html.append(
-        "<section><table><tr><th>Frame</th>"
+        '<section><table class="shots"><tr><th>Frame</th>'
         + "".join("<th>" + v + "</th>" for v in cols.values())
         + "</tr>"
     )
@@ -254,10 +263,10 @@ def _render(folder, out, images, cursor):
             raise ValueError("Segmentation dimensions differ from input")
         if j >= 16:
             continue
-        html.append(f"<tr><td>{i}</td><td>{png(im.copy())}</td>")
+        html.append(f"<tr><td>{i}</td><td data-label='원본'>{png(im.copy())}</td>")
         if "depth" in results:
             html.append(
-                "<td>"
+                "<td data-label='상대 깊이'>"
                 + png(depth_image(results["depth"][j], lo, hi).resize(im.size))
                 + "</td>"
             )
@@ -278,7 +287,7 @@ def _render(folder, out, images, cursor):
             note = f"유효 추적점 {int(visible.sum())} / {len(visible)}"
             if hidden:
                 note += f" · 경계 이탈 {hidden}개 제외"
-            html.append(f"<td>{png(vis)}<small>{note}</small></td>")
+            html.append(f"<td data-label='추적점'>{png(vis)}<small>{note}</small></td>")
         if "segment" in results:
             mask = results["segment"][j].astype(bool)
             overlay = np.array(im)
@@ -295,16 +304,18 @@ def _render(folder, out, images, cursor):
                 if count
                 else "빈 마스크 · 입력 확인"
             )
-            html.append(f"<td>{png(overlay)}<small>{note}</small></td>")
+            html.append(
+                f"<td data-label='GrabCut 마스크'>{png(overlay)}<small>{note}</small></td>"
+            )
         if "flow" in results:
             if j < len(idx) - 1:
                 flow = results["flow"][j]
                 median = float(np.median(np.linalg.norm(flow, axis=-1)))
                 html.append(
-                    f"<td>{png(motion(im, flow))}<small>{i} → {idx[j + 1]}　중앙값 {median:.2f}px</small></td>"
+                    f"<td data-label='광류 · 다음 입력까지'>{png(motion(im, flow))}<small>{i} → {idx[j + 1]}　중앙값 {median:.2f}px</small></td>"
                 )
             else:
-                html.append("<td>마지막 입력</td>")
+                html.append("<td data-label='광류'>마지막 입력</td>")
         html.append("</tr>")
     html.append("</table></section>")
     if "embedding" in results or "siglip" in results:
