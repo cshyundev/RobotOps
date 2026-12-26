@@ -91,6 +91,7 @@ def overview(rows):
                                 "task",
                                 "device",
                                 "cache_hit",
+                                "foreground_pixels",
                             )
                         }
                     )

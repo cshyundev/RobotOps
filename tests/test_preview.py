@@ -86,3 +86,48 @@ def test_source_changed(results):
     e.cameras["rgb"][1, 0, 0] = 255
     with pytest.raises(ValueError, match="changed"):
         preview.render(root, root / "view.html")
+
+
+def test_source_changed_outside_preview_limit(results):
+    root, e = results
+    e.t = np.arange(17)
+    e.cameras["rgb"] = np.zeros((17, 32, 48, 3), np.uint8)
+    file = root / "embedding.npy"
+    np.save(file, np.ones((17, 2)))
+    manifest = root / "predictions.json"
+    row = read(manifest)[0]
+    row.update(
+        shape=[17, 2],
+        frames=list(range(17)),
+        sha256=sha(file),
+        images_sha256=[preview.image_digest(e.frame(j)) for j in range(17)],
+    )
+    write(manifest, [row])
+    e.cameras["rgb"][16, 0, 0] = 255
+    with pytest.raises(ValueError, match="frame 16"):
+        preview.render(root, root / "view.html")
+
+
+def test_segment_summary_from_actual_masks(results):
+    root, e = results
+    manifest = root / "predictions.json"
+    data = np.zeros((3, 32, 48), np.uint8)
+    data[1, 2, 3] = 1
+    file = root / "segment.npy"
+    np.save(file, data)
+    row = read(manifest)[0]
+    row.update(task="segment", shape=list(data.shape), sha256=sha(file))
+    write(manifest, [row])
+    dest = root / "view.html"
+    preview.render(root, dest)
+    assert "빈 마스크 2 / 3" in dest.read_text()
+    row["foreground_pixels"] = [0, 0, 0]
+    write(manifest, [row])
+    with pytest.raises(ValueError, match="pixel count"):
+        preview.render(root, dest)
+    data[2, 4, 5] = 2
+    np.save(file, data)
+    row.update(sha256=sha(file))
+    write(manifest, [row])
+    with pytest.raises(ValueError, match="binary"):
+        preview.render(root, dest)

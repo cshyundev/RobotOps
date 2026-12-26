@@ -83,6 +83,13 @@ def predictions(folder):
             or any(not np.isfinite(part).all() for part in x)
         ):
             raise ValueError(f"Invalid prediction shape or values: {task}")
+        if task == "segment":
+            if any(not np.all((part == 0) | (part == 1)) for part in x):
+                raise ValueError("Expected binary segmentation masks")
+            counts = [int(np.count_nonzero(part)) for part in x]
+            if row.get("foreground_pixels", counts) != counts:
+                raise ValueError("Inconsistent segmentation pixel count")
+            row["foreground_pixels"] = counts
         results[task] = x
     return m, meta, results
 
@@ -159,7 +166,7 @@ def render(folder, out, images=None):
         )
     if "depth" in results:
         html.append(
-            "<p>상대 깊이는 표본의 2~98 백분위로 색을 맞췄습니다. 미터 단위 거리로 해석할 수 없습니다.</p>"
+            "<p>상대 깊이는 표시한 행의 2~98 백분위로 색을 맞췄습니다. 미터 단위 거리로 해석할 수 없습니다.</p>"
         )
     if "flow" in results:
         html.append(
@@ -170,6 +177,16 @@ def render(folder, out, images=None):
     if "segment" in results:
         segment = next(r for r in meta if r["task"] == "segment")
         disks = segment.get("foreground_disks")
+        empty = [
+            frame
+            for frame, count in zip(idx, segment["foreground_pixels"], strict=True)
+            if not count
+        ]
+        if empty:
+            rows = ", ".join(map(str, empty[:12])) + (" …" if len(empty) > 12 else "")
+            html.append(
+                f'<p style="color:#ffc87c">빈 마스크 {len(empty)} / {len(idx)} · {rows}행의 사각형과 전경점을 확인하세요.</p>'
+            )
         method = (
             "프레임별로 수동 지정한 주황색 원 안쪽을 전경으로 고정했습니다."
             if disks
@@ -192,11 +209,22 @@ def render(folder, out, images=None):
         + "</tr>"
     )
     if "depth" in results:
-        lo, hi = np.percentile(results["depth"], [2, 98])
-    for j, i in enumerate(idx[:16]):
+        lo, hi = np.percentile(results["depth"][:16], [2, 98])
+    if images is not None and len(images) != len(idx):
+        raise ValueError("Incomplete input images")
+    for j, i in enumerate(idx):
+        if j >= 16 and not m.get("images_sha256"):
+            break
         im = ep.frame(i, m["camera"]) if images is None else images[j]
         if m.get("images_sha256") and image_digest(im) != m["images_sha256"][j]:
             raise ValueError(f"Input frame {i} has changed")
+        if "segment" in results and results["segment"].shape[1:] != (
+            im.height,
+            im.width,
+        ):
+            raise ValueError("Segmentation dimensions differ from input")
+        if j >= 16:
+            continue
         html.append(f"<tr><td>{i}</td><td>{png(im.copy())}</td>")
         if "depth" in results:
             html.append(
@@ -215,8 +243,6 @@ def render(folder, out, images=None):
             html.append("<td>" + png(vis) + "</td>")
         if "segment" in results:
             mask = results["segment"][j].astype(bool)
-            if mask.shape != (im.height, im.width):
-                raise ValueError("Segmentation dimensions differ from input")
             overlay = np.array(im)
             overlay[mask] = overlay[mask] * 0.35 + np.array([35, 255, 170]) * 0.65
             overlay = Image.fromarray(overlay)

@@ -48,6 +48,13 @@ function renderJobs(obj){
    const b=el('button',m.task+' · '+m.device+(m.cache_hit?' · 캐시':'')+' ↗');
    b.title=m.episode+' #'+m.frames[0];b.onclick=()=>goToFrame(m.episode,m.frames[0],m.camera);
    b.disabled=!catalog.some(x=>x.id===m.episode);s.append(b);
+   if(m.task==='segment'&&Array.isArray(m.foreground_pixels)){
+    const empty=m.frames.filter((_,k)=>m.foreground_pixels[k]===0);
+    if(empty.length){
+     const open=el('button','빈 마스크 '+empty.length+' / '+m.frames.length+' · #'+empty[0]+' ↗','WARN');
+     open.disabled=b.disabled;open.onclick=()=>goToFrame(m.episode,empty[0],m.camera);s.append(open);
+    }
+   }
   }
  }
 }
