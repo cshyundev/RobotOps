@@ -76,7 +76,7 @@ def _checkpoint_rows(rows, src, count):
     return True
 
 
-def _cached(file, src, count, revision):
+def _cached(file, src, count, model):
     from PIL import Image
 
     try:
@@ -85,17 +85,14 @@ def _cached(file, src, count, revision):
             not isinstance(data, dict)
             or data.pop("digest", None) != _hash(data)
             or data["key"] != file.stem
-            or not isinstance(data["model"], dict)
-            or data["model"].get("revision") != revision
-            or not isinstance(data["model"].get("device"), str)
-            or not data["model"]["device"].strip()
+            or data["model"] != model
             or not _checkpoint_rows(data["rows"], src, count)
         ):
             return None
         features = np.asarray(data["vectors"], dtype=np.float32)
         if not _valid(features, len(data["rows"])):
             return None
-        return data["rows"], features, data["model"]
+        return data["rows"], features
     except (
         ValueError,
         KeyError,
@@ -118,7 +115,7 @@ def _valid(matrix, count):
     )
 
 
-def _sample(src, count, hub, revision, identity):
+def _sample(src, count, hub, model):
     e = load(src)
     if not e.cameras or len(e) == 0:
         raise ValueError("no image")
@@ -136,11 +133,19 @@ def _sample(src, count, hub, revision, identity):
         image.thumbnail((512, 512))
         ims.append(image)
     result = np.asarray(
-        hub.run("embedding", ims, batch=4, revision=revision, expected_model=identity),
+        hub.run(
+            "embedding",
+            ims,
+            batch=4,
+            revision=model["revision"],
+            expected_model=model["model_sha256"],
+        ),
         dtype=np.float32,
     )
-    if not _valid(result, len(ims)) or hub.last["revision"] != revision:
-        raise ValueError("Invalid visual embedding or model revision")
+    if not _valid(result, len(ims)) or any(
+        hub.last.get(k) != v for k, v in model.items()
+    ):
+        raise ValueError("Invalid visual embedding or inference environment changed")
     rows = []
     for i, im in zip(indexes, ims, strict=True):
         im.thumbnail((164, 108))
@@ -156,7 +161,7 @@ def _sample(src, count, hub, revision, identity):
                 thumb=base64.b64encode(stream.getvalue()).decode(),
             )
         )
-    return rows, result, dict(device=hub.last["device"], revision=revision)
+    return rows, result
 
 
 def search_index(
@@ -175,27 +180,34 @@ def search_index(
         ids = list(sources) if ids is None else list(ids)
         if not ids or len(set(ids)) != len(ids) or set(ids) - set(sources):
             raise ValueError("Select unique, available episode IDs")
+        from .hub import hardware, neural_runtime
+
         path = snapshot("embedding")
         revision = path.name
         identity = snapshot_digest(path)
+        if device == "auto":
+            device = hardware()["device"]
+        model = dict(
+            revision=revision,
+            model_sha256=identity,
+            device=device,
+            runtime=neural_runtime(),
+        )
         hub = Hub(device=device)
         rows, features, errors = [], [], []
         reused = 0
-        devices = set()
         stamps = {}
         try:
             for number, id in enumerate(ids, 1):
                 src = sources[id]
                 try:
                     stamp = source_stamp(src)
-                    # v3 pins the local processor and model files as well as the revision.
-                    key = _hash([3, stamp, count, revision, device, identity])
+                    # Keep automatic and explicit requests on the same actual backend.
+                    key = _hash([4, stamp, count, model])
                     file = STATE / "search-cache" / (key + ".json")
-                    cached = None if force else _cached(file, src, count, revision)
+                    cached = None if force else _cached(file, src, count, model)
                     if cached is None:
-                        part, vectors, model = _sample(
-                            src, count, hub, revision, identity
-                        )
+                        part, vectors = _sample(src, count, hub, model)
                         if source_stamp(src) != stamp:
                             raise ValueError("Source changed while indexing")
                         record = dict(
@@ -203,12 +215,11 @@ def search_index(
                         )
                         write(file, dict(**record, digest=_hash(record)))
                     else:
-                        part, vectors, model = cached
+                        part, vectors = cached
                         reused += 1
                     if features and len(vectors[0]) != len(features[0]):
                         raise ValueError("Inconsistent embedding dimensions")
                     stamps[id] = stamp
-                    devices.add(model["device"])
                     features.extend(vectors)
                     rows.extend(part)
                     print(
@@ -235,11 +246,7 @@ def search_index(
                 stage,
                 rows,
                 features,
-                dict(
-                    device=",".join(sorted(devices)),
-                    revision=revision,
-                    model_sha256=identity,
-                ),
+                model,
                 errors,
                 len(ids),
                 stamps=stamps,
@@ -288,6 +295,8 @@ def save(out, rows, features, model, errors, total, *, stamps=None):
         rows=[{k: v for k, v in r.items() if k != "thumb"} for r in rows],
         errors=errors,
     )
+    if "runtime" in model:
+        info["runtime"] = model["runtime"]
     if "model_sha256" in model:
         info["model_sha256"] = model["model_sha256"]
     if stamps is not None:

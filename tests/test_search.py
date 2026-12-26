@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from robotops import review, search
+from robotops import hub, review, search
 from robotops.data import Source
 from robotops.util import read
 
@@ -15,6 +15,10 @@ def scene(tmp_path, monkeypatch):
     monkeypatch.setattr(search, "STATE", tmp_path / "state", raising=False)
     monkeypatch.setattr(search, "snapshot", lambda *a: Path("local"), raising=False)
     monkeypatch.setattr(search, "snapshot_digest", lambda path: "1" * 64)
+    monkeypatch.setattr(hub, "hardware", lambda: dict(device="cpu"))
+    monkeypatch.setattr(
+        hub, "neural_runtime", lambda: dict(torch="1", transformers="2", Pillow="3")
+    )
     rows = {}
     for i, k in enumerate(("a", "b", "c")):
         f = tmp_path / (k + ".npz")
@@ -25,11 +29,16 @@ def scene(tmp_path, monkeypatch):
 
     class Mock:
         def __init__(self, device):
-            self.device = "cpu"
+            self.device = device
 
         def run(self, task, ims, **kw):
             calls.append(len(ims))
-            self.last = dict(device="cpu", revision="local")
+            self.last = dict(
+                device=self.device,
+                revision="local",
+                model_sha256=kw["expected_model"],
+                runtime=hub.neural_runtime(),
+            )
             return np.array([[1.0, im.getpixel((0, 0))[0]] for im in ims])
 
         def unload(self):
@@ -224,6 +233,9 @@ def test_search_html_navigation_and_partial_results(scene):
         ("revision", "previous"),
         ("device", None),
         ("device", []),
+        ("device", "mps"),
+        ("model_sha256", "9" * 64),
+        ("runtime", {"Pillow": "9"}),
     ],
 )
 def test_recompute_incompatible_checkpoint(scene, tmp_path, field, value):
@@ -237,7 +249,7 @@ def test_recompute_incompatible_checkpoint(scene, tmp_path, field, value):
     checkpoint.pop("digest")
     part = (
         checkpoint["model"]
-        if field in ("revision", "device")
+        if field in ("revision", "device", "runtime", "model_sha256")
         else checkpoint["rows"][0]
     )
     part[field] = value
@@ -281,3 +293,21 @@ def test_index_binds_to_local_model_files(scene, monkeypatch):
     with pytest.raises(RuntimeError, match="Model files changed"):
         search.search_index(folder, 1)
     assert (folder / "frames.json").read_bytes() == before
+
+
+def test_checkpoint_resolves_actual_device_and_records_versions(scene, monkeypatch):
+    from robotops.search_records import verify_search
+
+    folder, _, calls = scene
+    assert search.search_index(folder, 1, ids=["a"])["reused"] == 0
+    assert search.search_index(folder, 1, ids=["a"], device="cpu")["reused"] == 1
+    monkeypatch.setattr(hub, "hardware", lambda: dict(device="mps"))
+    assert search.search_index(folder, 1)["reused"] == 0
+    assert verify_search(folder)["device"] == "mps"
+    assert search.search_index(folder, 1, device="mps")["reused"] == 3
+    assert len(calls) == 4
+    monkeypatch.setattr(
+        hub, "neural_runtime", lambda: dict(torch="1", transformers="2", Pillow="4")
+    )
+    assert search.search_index(folder, 1)["reused"] == 0
+    assert verify_search(folder)["runtime"]["Pillow"] == "4"

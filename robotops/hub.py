@@ -47,6 +47,15 @@ def resolve_snapshot(task, revision=None, download=False):
     )
 
 
+def neural_runtime():
+    import importlib.metadata as md
+
+    try:
+        return {p: md.version(p) for p in ("torch", "transformers", "Pillow")}
+    except md.PackageNotFoundError as ex:
+        raise RuntimeError("Missing model packages. Install the models extra.") from ex
+
+
 def hardware():
     import shutil
 
@@ -273,10 +282,12 @@ class Hub:
         rev = path.name if path else "opencv"
         import importlib.metadata as md
 
-        versions = [
-            md.version(p)
-            for p in (["torch", "transformers"] if path else ["opencv-python-headless"])
-        ]
+        runtime = neural_runtime() if path else None
+        versions = (
+            [runtime["torch"], runtime["transformers"]]
+            if path
+            else [md.version("opencv-python-headless")]
+        )
         cache_version = 4 if task == "track" else 3
         h = hashlib.sha256(
             str((task, rev, box, device, versions, cache_version)).encode()
@@ -284,7 +295,9 @@ class Hub:
         requested = min(batch, len(ims))
         batches = []
         if path:
-            h.update(f"model={identity},batch={requested}".encode())
+            h.update(
+                f"model={identity},batch={requested},pillow={runtime['Pillow']}".encode()
+            )
         if foreground_disks:
             h.update(repr(foreground_disks).encode())
         for im in ims:
@@ -359,6 +372,7 @@ class Hub:
         if path:
             self.last.update(
                 model_sha256=identity,
+                runtime=runtime,
                 batch_requested=batch,
                 batch_sizes=batches,
                 batch_split=len(batches) > (len(ims) + requested - 1) // requested,

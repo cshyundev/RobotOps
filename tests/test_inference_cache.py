@@ -169,3 +169,18 @@ def test_model_identity_changes_in_same_revision(tmp_path, monkeypatch):
     engine.run("depth", images)
     assert calls and not engine.last["cache_hit"] and engine.last["digest"] != first
     assert engine.last["model_sha256"] == "2" * 64
+
+
+def test_resize_library_identity_is_part_of_disk_cache(tmp_path, monkeypatch):
+    engine, images, calls = simulated_model(tmp_path, monkeypatch)
+    runtime = {"torch": "1", "transformers": "2", "Pillow": "3"}
+    monkeypatch.setattr("robotops.hub.neural_runtime", lambda: dict(runtime))
+    engine.run("depth", images)
+    first = engine.last["digest"]
+    runtime["Pillow"] = "4"
+    engine.run("depth", images)
+    assert engine.last["runtime"] == runtime
+    assert engine.last["digest"] != first and not engine.last["cache_hit"]
+    runtime["Pillow"] = "3"
+    engine.run("depth", images)
+    assert engine.last["digest"] == first and engine.last["cache_hit"]

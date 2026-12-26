@@ -147,6 +147,12 @@ def load_search(folder):
             _key(manifest[k]) for k in ("revision", "device")
         ):
             raise ValueError("검색 색인의 모델 또는 집계 정보가 없습니다.")
+        if "runtime" in manifest:
+            runtime = manifest["runtime"]
+            if not isinstance(runtime, dict) or not all(
+                _key(runtime.get(key)) for key in ("torch", "transformers", "Pillow")
+            ):
+                raise ValueError("잘못된 검색 환경 정보")
         saved = manifest.pop("digest", None)
         if (
             not _digest(saved)
@@ -206,8 +212,11 @@ def verify_search(folder, catalog=None, *, models=False):
         episodes=len(ids),
         source_count=info.get("source_count"),
         revision=info.get("revision"),
+        device=info.get("device"),
         errors=errors,
     )
+    if "runtime" in info:
+        result["runtime"] = info["runtime"]
     if "model_sha256" in info:
         result["model_sha256"] = info["model_sha256"]
     if models:
