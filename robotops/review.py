@@ -10,8 +10,16 @@ import numpy as np
 
 from . import jobs
 from .inputs import clock_digest, image_digest
-from .records import AuditTotals, _digest, checked_selection, validate_record
-from .util import STATE, read
+from .records import (
+    AuditTotals,
+    _digest,
+    audit_running,
+    check_html,
+    checked_selection,
+    read_selection,
+    validate_record,
+)
+from .util import STATE, file_stamp, read
 
 
 def reports_dir():
@@ -24,8 +32,39 @@ def reports_dir():
 
 def _report(folder, available, frame_offset=0, frame_limit=12):
     header = folder / "summary.json"
+    selection_file = folder / "selection.json"
+    busy = audit_running(folder)
+
+    def stamps():
+        return tuple(
+            file_stamp(p) for p in (header, selection_file, folder / "episodes")
+        )
+
+    before = stamps()
     if not header.is_file():
-        return None
+        selection = read_selection(selection_file) if selection_file.is_file() else None
+        if selection and selection["deep"] != (folder.name == "Deep"):
+            raise ValueError("Invalid audit mode")
+        busy = busy or audit_running(folder)
+        if not busy and selection is None:
+            return None
+        return dict(
+            deep=folder.name == "Deep",
+            total=len(selection["ids"]) if selection else None,
+            completed=0,
+            rows=0,
+            checks={},
+            updated=None,
+            issues=[],
+            unreadable=0,
+            without_digest=0,
+            state="running" if busy else "incomplete",
+            complete=False,
+            consistent=False,
+            revision=None,
+            html_verified=False,
+            html_changed=False,
+        )
     summary = read(header)
     result = {k: summary[k] for k in ("completed", "total", "rows", "deep", "checks")}
     if (
@@ -35,6 +74,7 @@ def _report(folder, available, frame_offset=0, frame_limit=12):
             type(result[k]) is not int or result[k] < 0
             for k in ("completed", "total", "rows")
         )
+        or result["total"] < 1
         or result["completed"] > result["total"]
         or not isinstance(result["checks"], dict)
         or any(
@@ -43,7 +83,12 @@ def _report(folder, available, frame_offset=0, frame_limit=12):
         )
     ):
         raise ValueError("Invalid audit summary")
-    result["presentation_episodes"] = summary.get("presentation_episodes")
+    presentation = summary.get("presentation_episodes")
+    if presentation is not None and (
+        type(presentation) is not int or not 0 <= presentation <= result["completed"]
+    ):
+        raise ValueError("Invalid presentation episode count")
+    result["presentation_episodes"] = presentation
     result["updated"] = header.stat().st_mtime
     result["issues"] = []
     result["unreadable"] = 0
@@ -102,6 +147,31 @@ def _report(folder, available, frame_offset=0, frame_limit=12):
         and selection_ok
         and (selection is None or seen <= selection)
         and stats.matches(summary)
+    )
+    result.update(html_verified=False, html_changed=False)
+    if not busy:
+        try:
+            result["html_verified"] = check_html(folder, summary)
+        except (OSError, ValueError):
+            result["html_changed"] = True
+    if busy or audit_running(folder):
+        state = "running"
+    elif before != stamps():
+        state = "changed"
+    elif result["completed"] < result["total"]:
+        state = "incomplete"
+    elif not result["consistent"] or result["html_changed"]:
+        state = "inconsistent"
+    else:
+        state = "complete"
+    if state in ("running", "changed"):
+        result.update(html_verified=False, html_changed=False)
+    result.update(
+        state=state,
+        complete=state == "complete",
+        revision=_digest({"summary": summary, "records": stats.records})
+        if state == "complete"
+        else None,
     )
     result["issues"].sort(
         key=lambda x: (x["status"] != "FAIL", x["key"] == "annotation.bounds", x["id"])

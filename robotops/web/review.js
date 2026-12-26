@@ -88,16 +88,25 @@ function renderReview(obj){
   area.replaceChildren();
   [...bar.children].forEach(b=>b.classList.toggle('current',b.dataset.key===chosen));
   const item=obj.reports[chosen],stats=el('div',undefined,'stats');
-  for(const [label,num] of [['검사한 시연',item.completed+' / '+item.total],['검사한 행',item.rows.toLocaleString()],['실패 항목',item.checks.FAIL||0],['경고 항목',item.checks.WARN||0]]){
+  for(const [label,num] of [['검사한 시연',item.completed+' / '+(item.total??'…')],['검사한 행',item.rows.toLocaleString()],['실패 항목',item.checks.FAIL||0],['경고 항목',item.checks.WARN||0]]){
     let tile=el('div');tile.append(el('small',label),el('b',num));stats.append(tile)
   }
-  area.append(stats,el('p','저장된 결과 · '+new Date(item.updated*1000).toLocaleString('ko-KR')+'　 문제 행을 누르면 해당 시연으로 이동합니다.'));
+  area.append(stats);
+  const busy=item.state==='running'||item.state==='changed';
+  if(item.state==='running')area.append(el('p','검사 진행 중 · 마지막으로 저장된 수치입니다. 검사가 끝난 뒤 새로고침하세요.','WARN'));
+  if(item.state==='changed')area.append(el('p','조회 중 검사 결과가 바뀌었습니다. 새로고침하세요.','WARN'));
+  if(item.state==='incomplete')area.append(el('p','미완료 · 현재 실행 중인 검사가 없습니다. 같은 폴더와 검사 모드로 --resume을 지정하면 이어 갈 수 있습니다.','WARN'));
+  if(item.updated===null){
+   area.append(el('p','첫 요약이 아직 저장되지 않았습니다.'));return
+  }
+  area.append(el('p','저장된 결과 · '+new Date(item.updated*1000).toLocaleString('ko-KR')+(busy?'':'　 문제 행을 누르면 해당 시연으로 이동합니다.')));
+  if(busy)return;
   area.append(el('p',item.presentation_episodes==null?'이전 검사 기록입니다. 영상 표시 시각 검사가 추가되기 전 결과일 수 있습니다.':'영상 표시 시각으로 검사한 시연 '+item.presentation_episodes+'편'));
   if(item.unreadable)area.append(el('p','읽기 실패 '+item.unreadable+'편','FAIL'));
   if(item.consistent===false)area.append(el('p','세부 결과와 요약이 일치하지 않습니다. 검사 진행 상태와 결과 파일을 확인하세요.','FAIL'));
-  if(item.completed<item.total)area.append(el('p','아직 완료되지 않은 검사입니다.','WARN'));
+  if(item.html_changed)area.append(el('p','저장된 HTML이 없거나 바뀌었습니다. 화면은 JSON에서 읽은 결과입니다.','FAIL'));
   if(item.without_digest)area.append(el('p','저장된 결과 해시가 없는 시연 '+item.without_digest+'편','WARN'));
-  if(!item.issues.length&&item.consistent!==false&&item.completed===item.total)area.append(el('p','현재 기록에 실패나 경고가 없습니다.'));
+  if(!item.issues.length&&item.complete!==false&&item.consistent!==false&&item.completed===item.total)area.append(el('p','현재 기록에 실패나 경고가 없습니다.'));
   if(item.issues.length)findingList(area,chosen,item.issues)
  }
  for(const [key,r] of entries){

@@ -54,7 +54,8 @@ def list_issues(
 ):
     """Read 40 saved findings per page. To continue within one finding, set
     episode_id, its exact key and frame_offset to next_frame_offset. The frame_limit
-    is 1..100. Check revision before combining pages from a changing report."""
+    is 1..100. Check report.complete and compare report.revision before combining
+    pages. A running or interrupted check may have no findings yet."""
     return issues(
         catalog(),
         deep,

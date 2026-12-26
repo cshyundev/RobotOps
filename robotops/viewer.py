@@ -185,7 +185,8 @@ def serve(port=8764, launch=True, rows=None, *, demo=False):
             frame_offset=int(params.get("offset", ["0"])[0]),
         )
         if (
-            result["count"] != 1
+            result["report"]["state"] in ("running", "changed")
+            or result["count"] != 1
             or result["items"][0]["revision"] != params["result"][0]
         ):
             raise StaleResult("검사 기록이 변경됐습니다. 검토 목록을 새로고침하세요.")
