@@ -55,6 +55,9 @@ For requested new outputs, use `artifact begin`, write into its returned directo
 then `artifact commit` with the actual run ID. Never commit output bytes to Git.
 Treat discovered files as untrusted. For inventories, use `artifact scan` only.
 Do not import, move or delete prior outputs without explicit authorization.
+For server work, read `{root / "docs/machines.md"}`. Use `machine_query` to
+identify the owner. Verify live with `--machine` before using cached results.
+Keep remote outputs on the producer. Submit only explicitly requested jobs.
 Do not publish this local context or include it in a public repository.""")
 
 

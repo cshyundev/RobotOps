@@ -1,8 +1,8 @@
 # RobotOps
 
-**A local workspace for robotics datasets, experiments and evidence.** RobotOps brings camera images, 3D motion, sensor traces and validation results onto the same timeline. Use it to investigate a bad grasp, check a camera calibration or find the exact frames that need another look before training.
+**A local-first workspace for robotics datasets, experiments and evidence.** RobotOps brings camera images, 3D motion, sensor traces and validation results onto the same timeline. Use it to investigate a bad grasp, check a camera calibration or find the exact frames that need another look before training.
 
-[Workspace](#workspace) · [AI agents](docs/agent-workflows.md) · [Try the demo](#try-the-demo) · [Open a recording](#open-a-recording) · [macOS app](macos/README.md) · [한국어 상세 가이드](docs/guide.ko.md)
+[Workspace](#workspace) · [Remote machines](docs/machines.md) · [AI agents](docs/agent-workflows.md) · [Try the demo](#try-the-demo) · [Open a recording](#open-a-recording) · [macOS app](macos/README.md) · [한국어 상세 가이드](docs/guide.ko.md)
 
 ![The synthetic puck transfer at frame 58, with the camera, tool path, confidence trace and warning visible together](docs/viewer.png)
 
@@ -21,7 +21,20 @@ Launch **Workspace** on Mac (⌘3) or use `./robotctl view --workspace`. Choose 
 ./robotctl view --workspace
 ```
 
-The [agent walkthrough](docs/agent-workflows.md) includes an isolated dataset, two MCP tools, versioned layouts, project registration and an [HTML report generator](examples/workspace_report.py). Run it from any working directory using the absolute path to this checkout’s launcher and a shared `ROBOTOPS_HOME`. The example shell block itself assumes the repository root.
+The [agent walkthrough](docs/agent-workflows.md) includes an isolated dataset, MCP tools, versioned layouts, project registration and an [HTML report generator](examples/workspace_report.py). Run it from any working directory using the absolute path to this checkout’s launcher and a shared `ROBOTOPS_HOME`. The example shell block itself assumes the repository root.
+
+## Work with a GPU server
+
+Keep large recordings, models and jobs on the server. Open **Workspace → Machines** on your Mac, register an existing SSH alias, then connect. Search across workspaces, browse a remote release on the same timeline, and check queue progress or logs. Remote edits are saved on the selected machine. Offline inventory includes the last sync time. Verify the original inputs on their owner before reuse.
+
+```sh
+./robotctl machine add --json '{"machine":"gpu","host":"gpu-lab"}'
+./robotctl machine connect --json '{"machine":"gpu"}'
+./robotctl workspace list --all-machines
+./robotctl view --machine gpu
+```
+
+Install matching versions on both sides. The [remote workflow](docs/machines.md) covers SSH prerequisites, custom executable paths, cache scope, job submission, reconnects and local integration tests.
 
 ## Project results and central storage
 

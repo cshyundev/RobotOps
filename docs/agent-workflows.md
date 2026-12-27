@@ -4,6 +4,16 @@ Use the same local CLI from Codex, Claude Code, GitHub Copilot or Cursor. Use th
 
 For experiment outputs, follow [the central artifact workflow](artifacts.md). Run `python3 examples/agent_context.py --project PROJECT_ID` to print a local handoff for a second repository. `artifact_query` offers read-only search, integrity and lineage operations. `artifact_stage` reserves and publishes new output directories. Keep inventory-only tasks restricted to `robotctl artifact scan`.
 
+## Remote research
+
+Follow the [machine guide](machines.md). Keep the MCP process on the client with the same `ROBOTOPS_HOME` as the viewer. Use only a trusted, user-selected machine. The client connects through SSH. Keep credentials and handshake output out of prompts, reports and repositories.
+
+1. Use `machine_query` with `{"action":"list"}` to discover enabled profiles. Use `{"action":"inventory"}` for local and cached summaries. Scope references by machine ID, owner UUID and object ID. Treat the sync time as a freshness hint. Avoid merging by name.
+2. Use `{"action":"status","machine":"gpu"}` and `{"action":"catalog","machine":"gpu"}` to check resources and catalog IDs. For live verification use `{"action":"query","machine":"gpu","group":"workspace","operation":"verify","request":{"release":"cup@r1"}}`. Require `match`. Use the same format for `sample` or group `artifact` and operation `lineage`, `search` or `verify`. Use the local schemas for request shapes. Stop on disconnection or mismatch.
+3. To save an explicitly requested draft, use `robotctl workspace inspect --machine gpu` and `robotctl workspace draft --machine gpu` with the current revision and a JSON request on `--file -`. Local MCP edit and staging tools target the local owner. Keep new artifact staging, imports, path access and HTML registration on the host that owns the bytes.
+4. Grant `machine_submit` only for authorized work. Example arguments are `{"machine":"gpu","queue_only":true,"spec":{"steps":[{"task":"audit","ids":["cup-252"]}]}}`. Setting `queue_only` to false requests a targeted worker. Observe with `machine_query` using `{"action":"jobs","machine":"gpu","request":{"id":"JOB_ID"}}` or `{"action":"logs","machine":"gpu","request":{"id":"JOB_ID","lines":40}}`. Check the queue after a lost response. Never retry writes blindly.
+5. Report the machine, owner, exact IDs and digest, whether the source was live, job status, and any missing or stale evidence. Sync explicitly through `machine sync` to refresh the index. The older `remote` command transfers files and has a separate authorization scope.
+
 ## Connect once
 
 1. Resolve the absolute path to this checkout’s `robotctl`. Run `robotctl workspace settings` using that path. Compare `home` with **Settings** in the web app. Set `ROBOTOPS_HOME` in the client environment if needed. Different repositories can share this directory. `ROBOTOPS_WORKSPACE` and `ROBOTOPS_BENCH` control automatic source discovery. Keep those paths consistent too.
