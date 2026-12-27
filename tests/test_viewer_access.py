@@ -79,3 +79,10 @@ def test_machine_actions_require_session_and_origin(viewer):
     assert (
         client.post(url + "/machine/serve", headers=headers, json={}).status_code == 422
     )
+    for route, machine in [("/list", ""), (path, "gpu")]:
+        assert (
+            client.post(
+                url + route, headers={**headers, "X-RobotOps-Machine": machine}, json={}
+            ).status_code
+            == 403
+        )

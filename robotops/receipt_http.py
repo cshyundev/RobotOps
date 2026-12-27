@@ -61,7 +61,8 @@ def publish(registry, receipt):
         or not token.isascii()
         or not token.isprintable()
         or " " in token
-        or url != endpoint(os.environ.get("ROBOTOPS_REGISTRY_URL", ""))
+        or not os.environ.get("ROBOTOPS_REGISTRY_URL")
+        or url != endpoint(os.environ["ROBOTOPS_REGISTRY_URL"])
     ):
         raise ValueError(
             "Configure matching ROBOTOPS_REGISTRY_URL and ROBOTOPS_REGISTRY_TOKEN"

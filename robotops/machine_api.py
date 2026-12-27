@@ -2,111 +2,21 @@
 
 import os
 import platform
+import re
 import secrets
 import shutil
 import subprocess
 import sys
 import threading
-from pathlib import Path
-from typing import Literal
 from uuid import uuid4
 
 import psutil
-from pydantic import Field, model_validator
 
 from . import artifacts, jobs, util, workspace
 from .artifact_schema import READ
 from .cli_help import release
-from .workspace_schema import READ as WORKSPACE_READ
-from .workspace_schema import WEB, Id, Overview, Request, Row
-
-PROTOCOL = 1
-
-
-class Target(Request):
-    machine: Id
-
-
-class Profile(Target):
-    host: str = Field(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_.@-]{0,180}$")
-    executable: str = "robotctl"
-    home: str | None = None
-    ssh_config: str | None = None
-
-    @model_validator(mode="after")
-    def check(self):
-        if self.machine == "local":
-            raise ValueError("local is reserved")
-        for name in [
-            self.home,
-            None if self.executable == "robotctl" else self.executable,
-        ]:
-            if name is not None and (
-                not name.startswith("/") or "\n" in name or "\x00" in name
-            ):
-                raise ValueError("Use absolute remote paths or the default robotctl")
-        if self.ssh_config is not None:
-            self.ssh_config = str(
-                Path(self.ssh_config).expanduser().resolve(strict=True)
-            )
-        return self
-
-
-class Serve(Request):
-    port: int = Field(ge=1024, le=65535)
-
-
-class JobList(Request):
-    id: str | None = None
-    state: str | None = None
-    summary: bool = False
-    offset: Row = 0
-    limit: int | None = Field(default=None, ge=1)
-
-
-class Tail(Request):
-    id: str
-    lines: int | None = Field(default=None, ge=1, le=10000)
-
-
-class Submission(Request):
-    spec: dict
-    queue_only: bool = True
-
-
-class Query(Target):
-    request: dict = Field(default_factory=dict)
-
-
-class RequestJob(Target, Submission):
-    pass
-
-
-class Lookup(Query):
-    group: Literal["workspace", "artifact"]
-    action: str
-
-
-ACTIONS = {
-    "add": Profile,
-    "list": Overview,
-    "connect": Target,
-    "disconnect": Target,
-    "sync": Target,
-    "status": Target,
-    "cache": Target,
-    "inventory": Overview,
-    "jobs": Query,
-    "logs": Query,
-    "catalog": Target,
-    "submit": RequestJob,
-    "query": Lookup,
-    "serve": Serve,
-}
-REMOTE_READ = {
-    "workspace": WORKSPACE_READ | {"restore"},
-    "artifact": READ,
-}
+from .machine_schema import PROTOCOL, SESSION_PATTERN, JobList, Submission, Tail
+from .workspace_schema import WEB
 
 
 def node_id():
@@ -295,14 +205,12 @@ def dispatch(op, body):
 
 
 class Peer:
-    def __init__(self):
-        self.token = secrets.token_urlsafe(32)
+    def __init__(self, token):
+        self.token = token
         self.owner = node_id()
 
     def handshake(self):
-        return dict(
-            protocol=PROTOCOL, version=release(), token=self.token, owner=self.owner
-        )
+        return dict(protocol=PROTOCOL, version=release(), owner=self.owner)
 
     def authorized(self, handler):
         return len(
@@ -336,9 +244,17 @@ def serve(port):
 
     from .viewer import serve as viewer
 
+    if sys.stdin.isatty():
+        raise ValueError("The peer is started by the SSH client")
+    token = sys.stdin.buffer.readline(64)
+    if not token.endswith(b"\n") or not re.fullmatch(
+        SESSION_PATTERN.encode(), token[:-1]
+    ):
+        raise ValueError("Missing private session input")
+
     def watch():
         os.read(0, 1)
         os.kill(os.getpid(), signal.SIGTERM)
 
     threading.Thread(target=watch, daemon=True).start()
-    viewer(port, False, peer=Peer())
+    viewer(port, False, peer=Peer(token[:-1].decode("ascii")))

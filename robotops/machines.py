@@ -2,179 +2,29 @@
 
 import atexit
 import http.client
-import json
-import os
-import re
-import secrets
-import selectors
-import shlex
-import socket
-import subprocess
-import tempfile
 import threading
-import time
-from pathlib import Path
 
 from . import workspace
-from .cli_help import release
-from .machine_api import (
-    ACTIONS,
-    PROTOCOL,
-    REMOTE_READ,
-    Target,
-    inventory,
-    metrics,
-    serve,
-)
+from .machine_api import inventory, metrics, serve
+from .machine_schema import ACTIONS, REMOTE_READ, WEB_ACTIONS, Target
+from .ssh_transport import Tunnel
 
 
-class Forward(http.client.HTTPConnection):
-    def __init__(self, path):
-        super().__init__("127.0.0.1", timeout=120)
-        self.path = path
-
-    def connect(self):
-        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        self.sock.settimeout(self.timeout)
-        self.sock.connect(self.path)
-
-
-class Tunnel:
-    def __init__(self, profile):
-        self.folder = tempfile.TemporaryDirectory(prefix="rob-")
-        self.path = str(Path(self.folder.name) / "api")
-        self.closed = threading.Event()
-        self.process = None
-        self.profile = profile
-        port = 20000 + secrets.randbelow(40000)
-        command = [
-            profile["executable"],
-            "machine",
-            "serve",
-            "--json",
-            json.dumps(dict(port=port)),
-        ]
-        if profile["home"]:
-            command[:0] = ["env", "ROBOTOPS_HOME=" + profile["home"]]
-        args = [
-            "ssh",
-            "-T",
-            "-oBatchMode=yes",
-            "-oStrictHostKeyChecking=yes",
-            "-oConnectTimeout=8",
-            "-oServerAliveInterval=10",
-            "-oServerAliveCountMax=2",
-            "-oExitOnForwardFailure=yes",
-            "-oControlMaster=no",
-            "-oControlPath=none",
-            "-oForwardAgent=no",
-            "-oForwardX11=no",
-            "-L",
-            f"{self.path}:127.0.0.1:{port}",
-        ]
-        if profile["ssh_config"]:
-            args.extend(["-F", profile["ssh_config"]])
+def _watch(tunnel):
+    """Retire idle tunnels after a disconnect by another CLI or viewer process."""
+    name = tunnel.profile["machine"]
+    while not tunnel.closed.wait(2):
         try:
-            self.process = subprocess.Popen(
-                [*args, profile["host"], shlex.join(command)],
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL,
-            )
-            with selectors.DefaultSelector() as selector:
-                selector.register(self.process.stdout, selectors.EVENT_READ)
-                raw = b""
-                deadline = time.monotonic() + 30
-                while b"\n" not in raw and len(raw) < 4096:
-                    if not selector.select(max(0, deadline - time.monotonic())):
-                        raise ValueError("SSH startup timed out")
-                    part = os.read(self.process.stdout.fileno(), 4096 - len(raw))
-                    if not part:
-                        break
-                    raw += part
-            if not raw:
-                raise ValueError(
-                    "SSH startup failed. Check the trusted host key, noninteractive login, forwarding and installed robotctl path."
-                )
-            try:
-                hello = json.loads(raw)
-            except ValueError as exc:
-                raise ValueError(
-                    "Expected a RobotOps peer handshake. Check login output and remote installation."
-                ) from exc
+            current = profile(name)
             if (
-                not isinstance(hello, dict)
-                or hello.get("protocol") != PROTOCOL
-                or hello.get("version") != release()
+                tunnel.process.poll() is not None
+                or current["generation"] != tunnel.profile["generation"]
             ):
-                raise ValueError(
-                    f"Version mismatch. Install RobotOps {release()} on both machines."
-                )
-            if not re.fullmatch(
-                "[a-f0-9]{32}", hello.get("owner", "")
-            ) or not re.fullmatch(r"[\w-]{32,80}", hello.get("token", "")):
-                raise ValueError("Malformed remote identity")
-            self.owner = hello["owner"]
-            self._key = hello["token"]
-        except BaseException:
-            self.close()
-            raise
-
-    def watch(self):
-        """Retire idle tunnels after a disconnect by another CLI or viewer process."""
-        name = self.profile["machine"]
-        while not self.closed.wait(2):
-            try:
-                current = profile(name)
-                if (
-                    self.process.poll() is not None
-                    or current["generation"] != self.profile["generation"]
-                ):
-                    close(name, expected=self)
-                    return
-            except (ValueError, OSError):
-                continue
-
-    def close(self):
-        self.closed.set()
-        if self.process:
-            self.process.stdin.close()
-            try:
-                self.process.wait(timeout=2)
-            except subprocess.TimeoutExpired:
-                self.process.kill()
-                self.process.wait()
-            self.process.stdout.close()
-        self.folder.cleanup()
-
-    def request(self, path, op=None, body=None):
-        conn = Forward(self.path)
-        try:
-            payload = json.dumps(dict(op=op, request=body)).encode() if op else None
-            conn.request(
-                "POST" if op else "GET",
-                path,
-                body=payload,
-                headers={
-                    "Authorization": "Bearer " + self._key,
-                    "Content-Type": "application/json",
-                },
-            )
-            r = conn.getresponse()
-            size = int(r.getheader("Content-Length", "-1"))
-            if not 0 <= size <= 256 * 1024**2:
-                raise ValueError("Unsupported remote response size")
-            data = r.read()
-            if len(data) != size:
-                raise ConnectionError("Incomplete remote response")
-            if not op:
-                return r.status, data
-            result = json.loads(data)
-            if r.status != 200:
-                raise ValueError(result.get("error", f"Remote error {r.status}"))
-            return result
-        finally:
-            conn.close()
+                close(name, expected=tunnel)
+                return
+        except (ValueError, OSError):
+            close(name, expected=tunnel)
+            return
 
 
 _sessions = {}
@@ -207,6 +57,55 @@ def profile(name):
     return workspace.transact(lambda s: s.get("machine", name))
 
 
+def _disable(name):
+    """Invalidate old sessions in every process before changing connectivity."""
+
+    def disable(store):
+        current = store.get("machine", name)
+        updated = dict(current, enabled=False, generation=current["generation"] + 1)
+        return store.write("machine", name, updated, update=True)
+
+    result = workspace.transact(disable, True)
+    close(name)
+    return result
+
+
+def _open(profile, *, connect=False):
+    """Called under the per-machine lock. Never hold SQLite open across SSH I/O."""
+    name = profile["machine"]
+    tunnel = Tunnel(profile)
+    try:
+        if profile["owner"] and profile["owner"] != tunnel.owner:
+            raise ValueError(
+                "Different workspace identity. Review the remote home and use a new machine ID."
+            )
+        inventory = None
+        if connect:
+            inventory = tunnel.request("/rpc", "inventory", {})
+            if (
+                not isinstance(inventory, dict)
+                or inventory.get("owner") != tunnel.owner
+            ):
+                raise ValueError("Inventory identity mismatch")
+
+        def commit(store):
+            if store.get("machine", name) != profile:
+                raise ValueError("Connection settings changed")
+            if connect or not profile["owner"]:
+                enabled = dict(profile, enabled=True, owner=tunnel.owner)
+                store.write("machine", name, enabled, update=True)
+            if connect:
+                store.write("machine_cache", name, inventory, update=True)
+
+        workspace.transact(commit, True)
+    except BaseException:
+        tunnel.close()
+        raise
+    _sessions[name] = tunnel
+    threading.Thread(target=_watch, args=(tunnel,), daemon=True).start()
+    return tunnel, inventory
+
+
 def session(name):
     Target(machine=name)
     with _lock(name):
@@ -222,27 +121,7 @@ def session(name):
         ):
             return t
         close(name)
-        t = Tunnel(p)
-
-        def pin(s):
-            current = s.get("machine", name)
-            if not current["enabled"] or current["generation"] != p["generation"]:
-                raise ValueError("Connection settings changed")
-            if current["owner"] and current["owner"] != t.owner:
-                raise ValueError(
-                    "Different workspace identity. Review the remote home and use a new machine ID."
-                )
-            if not current["owner"]:
-                s.write("machine", name, dict(current, owner=t.owner), update=True)
-
-        try:
-            workspace.transact(pin, True)
-        except BaseException:
-            t.close()
-            raise
-        _sessions[name] = t
-        threading.Thread(target=t.watch, daemon=True).start()
-        return t
+        return _open(p)[0]
 
 
 def request(name, op=None, body=None, *, path="/rpc"):
@@ -339,7 +218,7 @@ def execute(action, body, *, web=False):
         # Browser registrations always use the system SSH configuration and fixed executable.
         if set(body) != {"machine", "host"}:
             raise ValueError("Use the local CLI for custom SSH settings")
-    if action not in ACTIONS or web and action in ("serve", "query"):
+    if action not in ACTIONS or web and action not in WEB_ACTIONS:
         raise ValueError("Unsupported machine action")
     q = ACTIONS[action].model_validate(body)
     if action == "serve":
@@ -363,40 +242,14 @@ def execute(action, body, *, web=False):
             True,
         )
         return dict(machine=name, host=q.host, enabled=False)
-    if action in ("connect", "disconnect"):
-
-        def update(s):
-            p = s.get("machine", name)
-            return s.write(
-                "machine",
-                name,
-                dict(p, enabled=action == "connect", generation=p["generation"] + 1),
-                update=True,
-            )
-
-        updated = workspace.transact(update, True)
-        close(name)
-        if action == "disconnect":
-            return dict(machine=name, enabled=False)
-        try:
-            return sync(name)
-        except Exception:
-
-            def rollback(s):
-                current = s.get("machine", name)
-                if current["generation"] == updated["generation"]:
-                    s.write(
-                        "machine",
-                        name,
-                        dict(
-                            current, enabled=False, generation=current["generation"] + 1
-                        ),
-                        update=True,
-                    )
-
-            workspace.transact(rollback, True)
-            close(name)
-            raise
+    if action == "disconnect":
+        _disable(name)
+        return dict(machine=name, enabled=False)
+    if action == "connect":
+        with _lock(name):
+            pending = _disable(name)
+            _, doc = _open(pending, connect=True)
+            return dict(machine=name, cached=False, **doc)
     if action == "cache":
         return cached(name)
     if action == "sync":

@@ -211,6 +211,7 @@ def submit(spec, launch=True, parent=None):
 
 def _env():
     env = dict(os.environ, ROBOTOPS_HOME=str(ROOT.parent.resolve()))
+    env.pop("ROBOTOPS_REGISTRY_TOKEN", None)
     for key in ("ROBOTOPS_WORKSPACE", "ROBOTOPS_BENCH"):
         if env.get(key):
             env[key] = str(Path(env[key]).expanduser().resolve())

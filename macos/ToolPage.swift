@@ -121,7 +121,11 @@ struct ToolPage: View {
           if !f.choices.isEmpty && !f.many {
             Picker(label, selection: b) {
               Text("기본값 " + f.default).tag("")
-              ForEach(f.choices, id: \.self) { Text($0).tag($0) }
+              ForEach(f.choices, id: \.self) { choice in
+                if !(cmd == "machine" && f.name == "action" && choice == "serve") {
+                  Text(choice).tag(choice)
+                }
+              }
             }.labelsHidden()
           } else {
             TextField(
@@ -209,6 +213,11 @@ struct ToolPage: View {
         args.contains("--queue-only") || args.contains("--id")
         ? "기존 워커가 작업을 실행할 수 있습니다." : "선택하지 않은 대기 작업도 실행될 수 있습니다."
       notice += " 외부 프로그램이 포함된 설정은 신뢰할 수 있는지 먼저 확인하세요."
+    case "machine":
+      if args.dropFirst().first == "serve" { return }
+      if !["list", "schema", "cache", "inventory"].contains(args.dropFirst().first ?? "") {
+        notice = "SSH 연결 설정 또는 원격 작업에 영향을 줄 수 있습니다. 대상 머신과 요청을 확인하세요."
+      }
     case "remote": if !args.contains("--dry-run") { notice = "SSH로 설정과 코드를 전송하고 원격 작업을 실행합니다." }
     case "lineage": if args.contains("--publish") { notice = "지정한 레지스트리에 작업 이력을 게시합니다." }
     case "remove", "relocate", "add":

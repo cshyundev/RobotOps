@@ -2,6 +2,7 @@
 
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -12,6 +13,7 @@ import httpx
 import yaml
 
 from .jobs import load_yaml
+from .ssh_transport import ssh_args, validate_host
 from .util import STATE, read, sha
 
 
@@ -87,8 +89,7 @@ def _sources(root):
 
 
 def remote(host, file, *, dry_run=False):
-    if not re.fullmatch(r"[A-Za-z0-9][a-zA-Z0-9_.@-]*", host):
-        raise ValueError("Use an SSH config alias")
+    validate_host(host)
     spec = load_yaml(file)
     if any(step["task"] not in ("audit", "infer") for step in spec["steps"]):
         raise ValueError("Remote supports audit and infer jobs")
@@ -103,9 +104,9 @@ def remote(host, file, *, dry_run=False):
         )
     folder = "robotops-runs/" + uuid.uuid4().hex
     dst = STATE / "remote" / folder.split("/")[-1]
-    dst.mkdir(exist_ok=True, parents=True)
-    ssh = ["ssh", "-oBatchMode=yes", "-oStrictHostKeyChecking=yes", host]
-    rsh = "ssh -oBatchMode=yes -oStrictHostKeyChecking=yes"
+    dst.mkdir(mode=0o700, parents=True)
+    ssh = [*ssh_args(), host]
+    rsh = shlex.join(ssh_args())
 
     def call(*args):
         try:
@@ -122,22 +123,24 @@ def remote(host, file, *, dry_run=False):
         (stage / "config.yaml").write_text(
             yaml.safe_dump(spec, allow_unicode=True), encoding="utf-8"
         )
-        call(*ssh, "mkdir -p " + folder)
+        call(*ssh, "umask 077 && mkdir -p robotops-runs && mkdir " + folder)
         call("rsync", "-a", "-e", rsh, str(stage) + "/", host + ":" + folder + "/")
     run_error = None
     try:
         call(
             *ssh,
-            "cd "
+            "umask 077 && cd "
             + folder
-            + " && export ROBOTOPS_HOME=$PWD/state && uv sync --frozen --extra models && .venv/bin/robotctl submit config.yaml --queue-only && .venv/bin/robotctl worker && .venv/bin/robotctl status",
+            + " && export ROBOTOPS_HOME=$PWD/state && uv sync --frozen --extra models "
+            + "&& job=$(.venv/bin/robotctl submit config.yaml --queue-only) "
+            + '&& .venv/bin/robotctl worker --id "$job" && .venv/bin/robotctl status "$job"',
         )
     except (RuntimeError, OSError) as ex:
         run_error = ex
     try:
         call(
             "rsync",
-            "-a",
+            "-rt",
             "-e",
             rsh,
             host + ":" + folder + "/state/jobs/",

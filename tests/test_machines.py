@@ -16,7 +16,7 @@ import numpy as np
 import pytest
 
 from robotops import machine_api as api
-from robotops import machines, util, workspace
+from robotops import machine_schema, machines, ssh_transport, util, workspace
 from robotops.machines import execute
 
 TARGET = {"machine": "desk"}
@@ -155,6 +155,38 @@ def test_fail_closed(isolated, monkeypatch):
     assert not machines.profile("desk")["enabled"]
 
 
+@pytest.mark.parametrize("interrupt", [False, True])
+def test_first_connect_is_atomic(isolated, monkeypatch, interrupt):
+    execute("add", dict(**TARGET, host="box"))
+    closed = []
+
+    class Pending:
+        owner = "a" * 32
+
+        def __init__(self, p):
+            assert not machines.profile("desk")["enabled"]
+
+        def request(self, *args):
+            if interrupt:
+                execute("disconnect", TARGET)
+                return dict(owner=self.owner)
+            return dict(owner="b" * 32)
+
+        def close(self):
+            closed.append(True)
+
+    monkeypatch.setattr(machines, "Tunnel", Pending)
+    with pytest.raises(
+        ValueError, match="settings changed" if interrupt else "identity mismatch"
+    ):
+        execute("connect", TARGET)
+    assert closed == [True]
+    assert not machines.profile("desk")["enabled"]
+    assert machines.profile("desk")["owner"] is None
+    with pytest.raises(ValueError, match="No cached inventory"):
+        execute("cache", TARGET)
+
+
 def test_protocol_mismatch(isolated, monkeypatch):
     real = subprocess.Popen
 
@@ -165,9 +197,9 @@ def test_protocol_mismatch(isolated, monkeypatch):
             **kwargs,
         )
 
-    monkeypatch.setattr(machines.subprocess, "Popen", popen)
+    monkeypatch.setattr(ssh_transport.subprocess, "Popen", popen)
     with pytest.raises(ValueError, match="Version mismatch"):
-        machines.Tunnel(api.Profile(**TARGET, host="test").model_dump())
+        machines.Tunnel(machine_schema.Profile(**TARGET, host="test").model_dump())
 
 
 def test_headless_auth_and_eof(isolated):
@@ -188,7 +220,11 @@ def test_headless_auth_and_eof(isolated):
         stdout=subprocess.PIPE,
     )
     try:
+        token = "a" * 43
+        proc.stdin.write(token.encode() + b"\n")
+        proc.stdin.flush()
         hello = json.loads(proc.stdout.readline())
+        assert "token" not in hello
 
         def call(path, expected, headers=None):
             c = http.client.HTTPConnection("127.0.0.1", port, timeout=4)
@@ -207,7 +243,7 @@ def test_headless_auth_and_eof(isolated):
 
         call("/rpc", 403)
         call("/catalog", 403, {"Authorization": "Bearer wrong"})
-        headers = {"Authorization": "Bearer " + hello["token"]}
+        headers = {"Authorization": "Bearer " + token}
         call("/workspace", 403, headers)
         assert call("/rpc", 200, headers)["version"] == hello["version"]
     finally:

@@ -92,7 +92,17 @@ def test_remote_lifecycle_stub(stub):
     dest = transfer.remote("example", config)
     assert (dest / "1234/state.json").exists()
     assert [c[0] for c in calls] == ["ssh", "rsync", "ssh", "rsync"]
-    assert all("StrictHostKeyChecking=yes" in " ".join(c) for c in calls)
+    for setting in (
+        "StrictHostKeyChecking=yes",
+        "ForwardAgent=no",
+        "ForwardX11=no",
+        "ControlPath=none",
+        "PermitLocalCommand=no",
+    ):
+        assert all(setting in " ".join(c) for c in calls)
+    assert calls[0][-1].startswith("umask 077")
+    assert 'worker --id "$job"' in calls[2][-1]
+    assert calls[3][1] == "-rt"
 
 
 def test_reject_command_before_dispatch(stub):

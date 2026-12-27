@@ -204,3 +204,10 @@ def test_publication_controls(completed, monkeypatch):
     with pytest.raises(ValueError, match="307"):
         bridge(completed, target, True)
     assert not (completed / "lineage/publication.json").exists()
+
+
+def test_worker_env_omits_registry_credentials(monkeypatch):
+    from robotops.jobs import _env
+
+    monkeypatch.setenv("ROBOTOPS_REGISTRY_TOKEN", "private")
+    assert "ROBOTOPS_REGISTRY_TOKEN" not in _env()

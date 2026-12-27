@@ -30,6 +30,10 @@ def handle_post(handler, dynamic):
             return
         action = urlparse(handler.path).path.removeprefix("/workspace/")
         machine = handler.headers.get("X-RobotOps-Machine")
+        if machine is not None and (
+            not machine.strip() or action.startswith("machine/")
+        ):
+            return handler.send({}, code=403)
         if action.startswith("machine/"):
             from .machines import execute
 

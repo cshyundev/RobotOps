@@ -132,7 +132,7 @@ def command_parser():
             )
         if name in ("workspace", "artifact", "machine"):
             if name == "machine":
-                from .machine_api import ACTIONS
+                from .machine_schema import ACTIONS
             elif name == "workspace":
                 from .workspace_schema import ACTIONS
             else:
@@ -439,7 +439,7 @@ def dispatch():
 
     target = getattr(a, "machine", None)
     if target is not None:
-        from .machine_api import Target
+        from .machine_schema import Target
         from .machines import request
 
         Target(machine=target)

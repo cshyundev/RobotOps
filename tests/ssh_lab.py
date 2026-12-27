@@ -66,6 +66,8 @@ async def main(folder, launcher):
             stdout=asyncio.subprocess.PIPE,
         )
         try:
+            child.stdin.write(await proc.stdin.readline())
+            await child.stdin.drain()
             hello = await child.stdout.readline()
             allowed.add(port)
             proc.stdout.write(hello)
