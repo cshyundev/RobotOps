@@ -28,7 +28,17 @@ def handle_post(handler, dynamic):
             return handler.send({}, code=413)
         action = urlparse(handler.path).path.removeprefix("/workspace/")
         body = json.loads(handler.rfile.read(size))
-        if action.startswith("artifact/"):
+        machine = handler.headers.get("X-RobotOps-Machine")
+        if action.startswith("machine/"):
+            from .machines import execute
+
+            result = execute(action[8:], body, web=True)
+        elif machine:
+            from .machines import request
+
+            prefix = action if action.startswith("artifact/") else "workspace/" + action
+            result = request(machine, prefix, body)
+        elif action.startswith("artifact/"):
             result = artifacts.execute(action[9:], body, web=True)
         else:
             result = workspace.execute(action, body, web=True)
@@ -40,6 +50,28 @@ def handle_post(handler, dynamic):
 def report(handler, params):
     q = ReportRef(project=params["project"][0], report=params["report"][0])
     html = workspace.execute("read-report", q.model_dump())["html"].encode()
+    send_report(handler, html)
+
+
+def forward(handler, page, params):
+    from urllib.parse import urlencode
+
+    from .machines import request
+
+    if page not in ("catalog", "workspace-report", "episode", "frame", "mesh"):
+        return handler.send({}, code=403)
+    if handler.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin":
+        return handler.send({}, code=403)
+    key = params.pop("machine")[0]
+    status, data = request(key, path="/" + page + "?" + urlencode(params, doseq=True))
+    if status != 200:
+        return handler.send(data, code=status)
+    if page == "workspace-report":
+        return send_report(handler, data)
+    return handler.send(data, "image/jpeg" if page == "frame" else "application/json")
+
+
+def send_report(handler, html):
     handler.send_response(200)
     handler.send_header("Content-Type", "text/html; charset=utf-8")
     handler.send_header("X-Content-Type-Options", "nosniff")

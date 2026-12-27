@@ -43,20 +43,27 @@ def catalog(s):
     ]
 
 
+def matches(a, q):
+    """Apply the same producer and consumer scope to live and cached results."""
+    if q.project and q.project not in a["projects"]:
+        return False
+    if q.type and q.type != a["type"] or q.tag and q.tag not in a["tags"]:
+        return False
+    if q.run and (q.run != a["run"] or q.project and a["project"] != q.project):
+        return False
+    if q.experiment and q.experiment != a["experiment"]:
+        return False
+    if q.repository and q.repository not in a["repositories"]:
+        return False
+    if q.query.casefold() not in str(a).casefold():
+        return False
+    return True
+
+
 def lookup(s, q):
     items = []
     for a in reversed(catalog(s)):
-        if q.project and q.project not in a["projects"]:
-            continue
-        if q.type and q.type != a["type"] or q.tag and q.tag not in a["tags"]:
-            continue
-        if q.run and (q.run != a["run"] or q.project and a["project"] != q.project):
-            continue
-        if q.experiment and q.experiment != a["experiment"]:
-            continue
-        if q.repository and q.repository not in a["repositories"]:
-            continue
-        if q.query.casefold() not in str(a).casefold():
+        if not matches(a, q):
             continue
         items.append(a)
     return dict(total=len(items), items=items[q.offset : q.offset + q.limit])

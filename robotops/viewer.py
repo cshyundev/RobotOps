@@ -212,7 +212,16 @@ def _snapshot(src, revision):
     return ep, frames
 
 
-def serve(port=8764, launch=True, rows=None, *, demo=False, workspace=False):
+def serve(
+    port=8764,
+    launch=True,
+    rows=None,
+    *,
+    demo=False,
+    workspace=False,
+    machine=None,
+    peer=None,
+):
     dynamic = rows is None and not demo
     if demo:
         from .demo import report, sample
@@ -357,6 +366,8 @@ def serve(port=8764, launch=True, rows=None, *, demo=False, workspace=False):
             self.wfile.write(data)
 
         def do_POST(self):
+            if peer:
+                return peer.post(self)
             return workspace_http.handle_post(self, dynamic)
 
         def do_GET(self):
@@ -371,6 +382,17 @@ def serve(port=8764, launch=True, rows=None, *, demo=False, workspace=False):
                 page = url.path[1:] or "index.html"
                 params = parse_qs(url.query)
                 expected = params.get("rev", [None])[0]
+                if peer:
+                    if not peer.authorized(self) or page not in (
+                        "catalog",
+                        "workspace-report",
+                        "episode",
+                        "mesh",
+                        "frame",
+                    ):
+                        return self.send({}, code=403)
+                elif dynamic and page != "workspace" and "machine" in params:
+                    return workspace_http.forward(self, page, params)
                 if dynamic and page == "workspace-report":
                     return workspace_http.report(self, params)
                 if dynamic and page in ("workspace", "index.html"):
@@ -589,9 +611,14 @@ def serve(port=8764, launch=True, rows=None, *, demo=False, workspace=False):
 
     server = ThreadingHTTPServer(("127.0.0.1", port), HTTP)
     url = f"http://127.0.0.1:{server.server_port}/"
-    if workspace:
+    if workspace or machine:
         url += "workspace"
-    print(url, flush=True)
+    if machine:
+        url += "?machine=" + machine
+    if peer:
+        print(json.dumps(peer.handshake()), flush=True)
+    else:
+        print(url, flush=True)
     if launch:
         webbrowser.open(url)
     try:

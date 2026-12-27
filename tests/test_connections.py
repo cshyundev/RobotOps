@@ -84,7 +84,23 @@ def test_mcp(tmp_path, monkeypatch):
                     "artifact_stage",
                     "workspace_query",
                     "workspace_edit",
+                    "machine_query",
+                    "machine_submit",
                 }
+                for name in ("list", "inventory"):
+                    assert not (
+                        await sess.call_tool("machine_query", dict(action=name))
+                    ).isError
+                assert (
+                    await sess.call_tool(
+                        "machine_query", dict(action="connect", machine="gpu")
+                    )
+                ).isError
+                assert (
+                    await sess.call_tool(
+                        "machine_submit", dict(machine="unknown", spec={})
+                    )
+                ).isError
                 reserve = await sess.call_tool(
                     "artifact_stage",
                     dict(action="begin", request=dict(project="qa", name="review")),

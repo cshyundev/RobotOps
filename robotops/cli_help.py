@@ -76,6 +76,7 @@ GROUPS = {
         "lookup": "inspect 색인에서 이름과 위치 검색",
         "mcp": "표준 입출력으로 로컬 MCP 서버 시작",
         "fetch": "HTTPS 파일을 받고 SHA-256 대조",
+        "machine": "SSH 머신 연결·동기화·상태와 원격 작업 관리",
         "remote": "SSH로 원격 작업 전달. 미리보기는 --dry-run",
         "lineage": "작업 이력 준비. 게시할 때만 --publish",
     },
@@ -83,6 +84,7 @@ GROUPS = {
 DESCRIPTIONS = {name: text for group in GROUPS.values() for name, text in group.items()}
 
 NOTES = {
+    "machine": "robotctl machine schema · robotctl machine list · robotctl machine inventory",
     "artifact": "robotctl artifact schema · robotctl artifact search · robotctl artifact gc --dry-run",
     "workspace": "robotctl workspace schema · robotctl workspace list · robotctl workspace register --file dataset.json",
     "demo": "실습 폴더를 만들 때는 아직 없는 폴더 경로를 지정하세요.\n  robotctl demo --export-project ./RobotOps-starter",

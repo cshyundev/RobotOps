@@ -56,6 +56,7 @@ def command_parser():
         "commands": [],
         "artifact": [],
         "workspace": [],
+        "machine": [],
         "catalog": [],
         "similar": ["id"],
         "issues": [],
@@ -106,8 +107,33 @@ def command_parser():
         )
         for key in args:
             p.add_argument(key)
-        if name in ("workspace", "artifact"):
-            if name == "workspace":
+        if name in (
+            "workspace",
+            "artifact",
+            "catalog",
+            "submit",
+            "logs",
+            "status",
+            "view",
+        ):
+            hosts = p.add_mutually_exclusive_group()
+            hosts.add_argument("--machine", help="Registered SSH machine ID")
+            if name in ("workspace", "artifact"):
+                hosts.add_argument(
+                    "--all-machines",
+                    action="store_true",
+                    help="Local and cached remote descriptors for list/search",
+                )
+        if name == "logs":
+            p.add_argument(
+                "--follow",
+                action="store_true",
+                help="Poll the log tail until the job leaves the queue",
+            )
+        if name in ("workspace", "artifact", "machine"):
+            if name == "machine":
+                from .machine_api import ACTIONS
+            elif name == "workspace":
                 from .workspace_schema import ACTIONS
             else:
                 from .artifact_schema import ACTIONS
@@ -406,12 +432,20 @@ def dispatch():
     def show(x):
         print(json.dumps(x, ensure_ascii=False, default=str, indent=2))
 
+    target = getattr(a, "machine", None)
+    if target is not None:
+        from .machine_api import Target
+        from .machines import request
+
+        Target(machine=target)
     if c == "commands":
         from .cli_help import schema
 
         show(schema(commands))
-    elif c in ("workspace", "artifact"):
-        if c == "workspace":
+    elif c in ("workspace", "artifact", "machine"):
+        if c == "machine":
+            from .machines import execute
+        elif c == "workspace":
             from .workspace import execute
         else:
             from .artifacts import execute
@@ -424,10 +458,27 @@ def dispatch():
             if a.file
             else json.loads(a.json or "{}")
         )
-        result = execute(a.action, body)
+        if getattr(a, "all_machines", False):
+            from .machines import aggregate
+
+            result = aggregate(c, a.action, body)
+        elif target:
+            result = request(target, c + "/" + a.action, body)
+        else:
+            result = execute(a.action, body)
+        if c == "machine" and a.action == "serve":
+            return
         show(result)
         if a.action == "verify" and result["status"] != "match":
             sys.exit(3)
+    elif c == "catalog" and target:
+        show(
+            [
+                row
+                for row in request(target, "catalog")
+                if not a.family or row["family"] == a.family
+            ]
+        )
     elif c == "catalog":
         show(
             [
@@ -529,6 +580,7 @@ def dispatch():
                 not a.no_open,
                 demo=c == "demo",
                 workspace=getattr(a, "workspace", False),
+                **({"machine": target} if target else {}),
             )
         # Allow the viewer's finally block and process resource cleanup to run
         # when a launcher stops the local server.
@@ -539,6 +591,7 @@ def dispatch():
                 not a.no_open,
                 demo=c == "demo",
                 workspace=getattr(a, "workspace", False),
+                **({"machine": target} if target else {}),
             )
         except KeyboardInterrupt:
             return
@@ -646,6 +699,18 @@ def dispatch():
                 1
             ]
         )
+    elif c == "submit" and target:
+        item = request(
+            target,
+            "submit",
+            dict(
+                spec=jobs.load_yaml(a.file, base_dir=a.base_dir),
+                queue_only=a.queue_only,
+            ),
+        )
+        print(item["id"])
+        if item.get("warning"):
+            print(item["warning"], file=sys.stderr)
     elif c == "submit":
         _submitted(
             jobs.submit(jobs.load_yaml(a.file, base_dir=a.base_dir), not a.queue_only),
@@ -707,14 +772,25 @@ def dispatch():
                 x is not None for x in (a.state, a.offset, a.limit)
             ):
                 parser.error("Use status ID or status --summary without other filters")
-            show(jobs.queue_summary() if a.summary else jobs.status(a.id))
+            if target:
+                show(request(target, "jobs", dict(summary=a.summary, id=a.id)))
+            else:
+                show(jobs.queue_summary() if a.summary else jobs.status(a.id))
+        elif target:
+            show(
+                request(
+                    target,
+                    "jobs",
+                    dict(state=a.state, offset=a.offset or 0, limit=a.limit),
+                )
+            )
         else:
             show(
                 jobs.select_jobs(
                     jobs.list_jobs(), state=a.state, offset=a.offset or 0, limit=a.limit
                 )
             )
-    elif c == "logs":
+    elif c == "logs" and not target and not a.follow:
         text, clipped = jobs.log_tail(a.id, lines=a.lines)
         if clipped:
             print(
@@ -722,6 +798,28 @@ def dispatch():
                 file=sys.stderr,
             )
         print(text, end="" if text.endswith("\n") else "\n")
+    elif c == "logs":
+        import time
+
+        from .machine_api import dispatch as local_call
+
+        previous = ""
+        while True:
+            q = dict(id=a.id, lines=a.lines)
+            data = request(target, "logs", q) if target else local_call("logs", q)
+            text, clipped = data["text"], data["clipped"]
+            if text != previous:
+                if clipped:
+                    print("Log tail clipped to 1 MiB", file=sys.stderr)
+                print(
+                    text.removeprefix(previous),
+                    end="" if text.endswith("\n") else "\n",
+                    flush=True,
+                )
+            if not a.follow or data["status"] not in ("running", "queued"):
+                break
+            previous = text
+            time.sleep(1)
     elif c == "preview":
         print(jobs.export_preview(a.id, a.step, a.out))
     elif c == "results":
