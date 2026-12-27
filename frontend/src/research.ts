@@ -1,20 +1,22 @@
 (() => {
+  const reportLabel = (en: string, ko: string) =>
+    document.documentElement.lang === "ko" ? ko : en;
   const data = __RESEARCH_DATA__;
   const $ = <I extends keyof ResearchTags>(id: I) =>
       document.getElementById(id) as HTMLElementTagNameMap[ResearchTags[I]],
     size = 50;
   const names: Record<string, string> = {
-    all: "전체",
-    file: "파일",
-    class: "클래스",
-    method: "메서드",
-    function: "함수",
-    definition: "정의",
-    import: "의존 모듈",
-    section: "문서 제목",
-    term: "주제어",
-    link: "링크",
-    error: "읽기 실패",
+    all: reportLabel("All", "전체"),
+    file: reportLabel("File", "파일"),
+    class: reportLabel("Class", "클래스"),
+    method: reportLabel("Method", "메서드"),
+    function: reportLabel("Function", "함수"),
+    definition: reportLabel("Definition", "정의"),
+    import: reportLabel("Dependency", "의존 모듈"),
+    section: reportLabel("Heading", "문서 제목"),
+    term: reportLabel("Term", "주제어"),
+    link: reportLabel("Link", "링크"),
+    error: reportLabel("Read error", "읽기 실패"),
   };
   const make = <K extends keyof HTMLElementTagNameMap>(
     tag: K,
@@ -28,15 +30,19 @@
   };
   const counts: Record<string, number> = { all: data.rows.length };
   for (const r of data.rows) counts[r.kind] = (counts[r.kind] || 0) + 1;
-  $("title").textContent = data.source + " · 로컬 색인";
+  $("title").textContent =
+    data.source + reportLabel(" · Local index", " · 로컬 색인");
   $("info").textContent =
     (counts.file || 0) +
-    "개 파일　·　" +
+    reportLabel(" files ·　", "개 파일　·　") +
     ["class", "method", "function", "definition"].reduce(
       (n, k) => n + (counts[k] || 0),
       0,
     ) +
-    "개 정의　·　경로는 색인 루트 기준이며 줄 번호는 1부터 시작합니다.";
+    reportLabel(
+      " definitions · Paths are relative to the index root. Line numbers start at 1.",
+      "개 정의　·　경로는 색인 루트 기준이며 줄 번호는 1부터 시작합니다.",
+    );
   let kind = "all",
     page = 0;
   for (const [key, name] of Object.entries(names)) {
@@ -61,10 +67,20 @@
       b.setAttribute("aria-pressed", String(kind === b.dataset.kind));
     const total = Math.max(1, Math.ceil(rows.length / size));
     $("count").textContent = rows.length
-      ? "검색 결과 " + rows.length.toLocaleString() + "개"
-      : "검색 결과가 없습니다. 검색어나 유형을 바꿔 보세요.";
+      ? reportLabel("Results ", "검색 결과 ") +
+        rows.length.toLocaleString() +
+        reportLabel("", "개")
+      : reportLabel(
+          "No results. Try another query or type.",
+          "검색 결과가 없습니다. 검색어나 유형을 바꿔 보세요.",
+        );
     const header = make("div", "", "row");
-    for (const t of ["유형", "이름", "파일", "위치"])
+    for (const t of [
+      reportLabel("Type", "유형"),
+      reportLabel("Name", "이름"),
+      reportLabel("File", "파일"),
+      reportLabel("Location", "위치"),
+    ])
       header.append(make("span", t));
     $("rows").replaceChildren(header);
     for (const r of rows.slice(page * size, (page + 1) * size)) {

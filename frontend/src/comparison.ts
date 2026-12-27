@@ -1,4 +1,6 @@
 (() => {
+  const reportLabel = (en: string, ko: string) =>
+    document.documentElement.lang === "ko" ? ko : en;
   const q = document.getElementById("q") as HTMLInputElement;
   const added = document.getElementById("added") as HTMLInputElement;
   const groups = [
@@ -24,15 +26,22 @@
       group.hidden = !found;
       group.open = active ? !!found : group.hasAttribute("data-start");
       group.querySelector("summary")!.textContent =
-        group.displayName + " · " + found.toLocaleString("ko-KR");
+        group.displayName +
+        " · " +
+        found.toLocaleString(document.documentElement.lang);
     }
     document.getElementById("count")!.textContent =
       (total
-        ? "표시할 세부 항목 " + total.toLocaleString("ko-KR") + "건"
+        ? reportLabel("Items shown ", "표시할 세부 항목 ") +
+          total.toLocaleString(document.documentElement.lang) +
+          reportLabel(" items", "건")
         : active
-          ? "조건에 맞는 항목이 없습니다."
-          : "세부 항목이 없습니다.") +
-      " · 유지된 PASS와 SKIP은 위 통계에만 포함됩니다.";
+          ? reportLabel("No matching items.", "조건에 맞는 항목이 없습니다.")
+          : reportLabel("No details available.", "세부 항목이 없습니다.")) +
+      reportLabel(
+        " · Unchanged PASS and SKIP counts appear only in the summary.",
+        " · 유지된 PASS와 SKIP은 위 통계에만 포함됩니다.",
+      );
   }
   groups.forEach((group) => {
     if (group.open) group.dataset.start = "1";

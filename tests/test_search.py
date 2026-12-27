@@ -188,7 +188,7 @@ def test_search_html_navigation_and_partial_results(scene):
         errors = []
         page.on("pageerror", lambda err: errors.append(str(err)))
         page.goto((folder / "index.html").as_uri())
-        assert "1편" in page.inner_text("#partial")
+        assert "1 omitted" in page.inner_text("#partial")
         assert not page.evaluate("window.injected")
         page.click("#all")
         cards = page.locator("section button")

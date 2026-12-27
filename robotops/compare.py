@@ -5,35 +5,46 @@ from html import escape
 from pathlib import Path
 
 from .records import frame_ranges, load_complete
+from .report_ui import localized
+from .report_ui import text as ui
 
 SEVERITY = {"PASS": 0, "WARN": 1, "FAIL": 2}
 NAMES = {
-    "regression": "심각도 상승",
-    "improvement": "심각도 하락",
-    "new_issue": "새로 확인한 문제",
-    "unverified": "이전 문제 확인 불가",
-    "changed_issue": "문제 세부 내용 변경",
-    "coverage_lost": "검사 범위 감소",
-    "coverage_gained": "검사 범위 증가",
-    "not_run": "미실행 항목 변화",
-    "persistent": "같은 경고·실패",
-    "unchanged": "통과·건너뜀 유지",
+    "regression": ("More severe", "심각도 상승"),
+    "improvement": ("Less severe", "심각도 하락"),
+    "new_issue": ("New issue", "새로 확인한 문제"),
+    "unverified": ("Prior issue unverified", "이전 문제 확인 불가"),
+    "changed_issue": ("Issue details changed", "문제 세부 내용 변경"),
+    "coverage_lost": ("Coverage lost", "검사 범위 감소"),
+    "coverage_gained": ("Coverage gained", "검사 범위 증가"),
+    "not_run": ("Changes in skipped checks", "미실행 항목 변화"),
+    "persistent": ("Persistent warning or failure", "같은 경고·실패"),
+    "unchanged": ("Unchanged pass or skip", "통과·건너뜀 유지"),
 }
 
 
 REASONS = {
     **NAMES,
-    "current_failures": "이후 검사에 실패가 남아 있음",
-    "different_modes": "검사 모드가 다름",
-    "different_axes": "시각 또는 프레임 번호 변경",
-    "invalid_axes": "유효하지 않은 행 정보",
-    "missing_axis_fingerprints": "행 지문 누락",
-    "different_rules": "검사 규칙 변경",
-    "missing_rule_fingerprints": "검사 규칙 지문 누락",
-    "missing_digests": "결과 해시 누락",
-    "different_episodes": "시연 목록 변경",
-    "changed_metadata": "시연 분류·행 수·시간축 변경",
-    "new_affected_frames": "추가된 문제 행이 있음",
+    "current_failures": (
+        "Failures remain in the later audit",
+        "이후 검사에 실패가 남아 있음",
+    ),
+    "different_modes": ("Audit modes differ", "검사 모드가 다름"),
+    "different_axes": (
+        "Timestamps or frame indices changed",
+        "시각 또는 프레임 번호 변경",
+    ),
+    "invalid_axes": ("Invalid row information", "유효하지 않은 행 정보"),
+    "missing_axis_fingerprints": ("Missing row fingerprints", "행 지문 누락"),
+    "different_rules": ("Validation rules changed", "검사 규칙 변경"),
+    "missing_rule_fingerprints": ("Missing rule fingerprints", "검사 규칙 지문 누락"),
+    "missing_digests": ("Missing result hashes", "결과 해시 누락"),
+    "different_episodes": ("Recording list changed", "시연 목록 변경"),
+    "changed_metadata": (
+        "Recording type, row count or clock changed",
+        "시연 분류·행 수·시간축 변경",
+    ),
+    "new_affected_frames": ("Additional flagged rows", "추가된 문제 행이 있음"),
 }
 
 
@@ -202,7 +213,7 @@ def compare(before, after, *, strict=False):
 
 def _detail(c, delta, before):
     if not c:
-        return "항목 없음"
+        return ui("Missing", "항목 없음")
     status = c["status"]
     text = f'<strong class="{status}">{status}</strong>'
     if status not in ("WARN", "FAIL"):
@@ -210,125 +221,144 @@ def _detail(c, delta, before):
     text += " · " + escape(c["note"])
     if not c["frames"]:
         return text
-    text += f"<br>문제 {c['count']:,}행"
+    text += f"<br>{ui('Flagged', '문제')} {c['count']:,}{ui(' rows', '행')}"
     if delta is None:
         return (
             text
-            + f"<br><small>행 대조 불가 · 대표 행 {frame_ranges(c['frames'][:8])}</small>"
+            + f"<br><small>{ui('Rows incomparable · Sample rows', '행 대조 불가 · 대표 행')} {frame_ranges(c['frames'][:8])}</small>"
         )
     diff = delta["cleared" if before else "added"]
     if diff:
-        label = "해제" if before else "추가"
+        label = ui("Cleared", "해제") if before else ui("Added", "추가")
         color = "PASS" if before else "WARN"
-        text += f'<br><strong class="{color}">{label} {len(diff):,}행</strong> · {frame_ranges(diff)}'
+        text += f'<br><strong class="{color}">{label} {len(diff):,}{ui(" rows", "행")}</strong> · {frame_ranges(diff)}'
     if not before and delta["retained"]:
         text += (
-            f"<br><small>유지 {delta['retained']:,}행 · 대표 행 {frame_ranges(c['frames'][:8])}</small>"
+            f"<br><small>{ui('Retained', '유지')} {delta['retained']:,}{ui(' rows · Sample rows', '행 · 대표 행')} {frame_ranges(c['frames'][:8])}</small>"
             if not diff
-            else f"<br><small>유지 {delta['retained']:,}행</small>"
+            else f"<br><small>{ui('Retained', '유지')} {delta['retained']:,}{ui(' rows', '행')}</small>"
         )
     return text
 
 
+@localized
 def render_diff(report, out):
     a, b = report["before"], report["after"]
 
     def describe(info):
         return (
-            "전체" if info["deep"] else "기본"
-        ) + f" 검사 · {info['episodes']:,}편 · {info['rows']:,}행"
+            (ui("Full", "전체") if info["deep"] else ui("Basic", "기본"))
+            + f" {ui(' audit ·', '검사 ·')} {info['episodes']:,}{ui(' recordings ·', '편 ·')} {info['rows']:,}{ui(' rows', '행')}"
+        )
 
     body = [
-        """<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>RobotOps · 검사 비교</title><style>
-body{max-width:1060px;background:#10161a;color:#edf5f4;margin:40px auto;padding:0 4%;font:15px/1.65 -apple-system,sans-serif}b,.PASS{color:#76e3be}h1{letter-spacing:-1px}p,.SKIP,small{color:#afc2cd}article{background:#1b272d;padding:15px 20px;margin:18px 0;border-radius:12px}
-.WARN{color:#ffcc82}.FAIL{color:#ff9f9f}summary{cursor:pointer;font-size:17px;font-weight:600}details{border-bottom:1px solid #30404a;padding:14px 0}table{width:100%;text-align:left;font-variant-numeric:tabular-nums;border-collapse:collapse}td,th{padding:9px 5px;overflow-wrap:anywhere}tr+tr{border-top:1px solid #30404a}td{width:33%}input{background:#1b272d;border:1px solid #384951;padding:10px;border-radius:6px;color:white;font:inherit;box-sizing:border-box;max-width:100%}section{overflow-x:auto}
-a{color:#76e3be;white-space:nowrap}article,p{word-break:keep-all}label{display:inline-flex;align-items:center;margin:8px;gap:6px}input[type=checkbox]{width:18px;height:18px;accent-color:#76e3be}details table{table-layout:fixed}details td{vertical-align:top}details td:first-child{width:26%}details td:not(:first-child){width:37%}summary{overflow-wrap:anywhere}
-button{cursor:pointer;background:#24363e;color:#edf5f4;border:1px solid #58727d;border-radius:6px;padding:10px 14px;font:inherit}button:hover{background:#304b56}.filters{display:flex;align-items:center;flex-wrap:wrap;gap:8px}.filters input[type=search]{flex:1 1 175px;min-width:0}.filters label{margin:0}.filters button{white-space:nowrap}.mode{font-size:14px;color:#afc2cd}.mode strong{color:#edf5f4}.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:12px}.stats article{margin:0}.stats strong{display:block}.stats span{white-space:nowrap;display:inline-block;margin-right:10px}
-@media(max-width:640px){body{margin-top:24px}h1{font-size:26px}details tr:first-child{display:none}details table,details tbody,details tr.row:not([hidden]),details td{display:block}details td:first-child,details td:not(:first-child){width:auto}details td:first-child{background:#1b272d;border-radius:6px;padding:10px}details td:not(:first-child):before{display:block;color:#afc2cd;font-size:12px}details td:nth-child(2):before{content:attr(data-heading)}details td:nth-child(3):before{content:attr(data-heading)}details tr+tr{padding:10px 0}}
-</style><b>ROBOTOPS　/　AUDIT DIFF</b><h1>검사 결과 비교</h1>""",
+        f"""<!doctype html><html lang="{ui("en", "ko")}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{ui("RobotOps · Audit comparison", "RobotOps · 검사 비교")}</title><style>
+body{{max-width:1060px;background:#10161a;color:#edf5f4;margin:40px auto;padding:0 4%;font:15px/1.65 -apple-system,sans-serif}}b,.PASS{{color:#76e3be}}h1{{letter-spacing:-1px}}p,.SKIP,small{{color:#afc2cd}}article{{background:#1b272d;padding:15px 20px;margin:18px 0;border-radius:12px}}
+.WARN{{color:#ffcc82}}.FAIL{{color:#ff9f9f}}summary{{cursor:pointer;font-size:17px;font-weight:600}}details{{border-bottom:1px solid #30404a;padding:14px 0}}table{{width:100%;text-align:left;font-variant-numeric:tabular-nums;border-collapse:collapse}}td,th{{padding:9px 5px;overflow-wrap:anywhere}}tr+tr{{border-top:1px solid #30404a}}td{{width:33%}}input{{background:#1b272d;border:1px solid #384951;padding:10px;border-radius:6px;color:white;font:inherit;box-sizing:border-box;max-width:100%}}section{{overflow-x:auto}}
+a{{color:#76e3be;white-space:nowrap}}article,p{{word-break:keep-all}}label{{display:inline-flex;align-items:center;margin:8px;gap:6px}}input[type=checkbox]{{width:18px;height:18px;accent-color:#76e3be}}details table{{table-layout:fixed}}details td{{vertical-align:top}}details td:first-child{{width:26%}}details td:not(:first-child){{width:37%}}summary{{overflow-wrap:anywhere}}
+button{{cursor:pointer;background:#24363e;color:#edf5f4;border:1px solid #58727d;border-radius:6px;padding:10px 14px;font:inherit}}button:hover{{background:#304b56}}.filters{{display:flex;align-items:center;flex-wrap:wrap;gap:8px}}.filters input[type=search]{{flex:1 1 175px;min-width:0}}.filters label{{margin:0}}.filters button{{white-space:nowrap}}.mode{{font-size:14px;color:#afc2cd}}.mode strong{{color:#edf5f4}}.stats{{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:12px}}.stats article{{margin:0}}.stats strong{{display:block}}.stats span{{white-space:nowrap;display:inline-block;margin-right:10px}}
+@media(max-width:640px){{body{{margin-top:24px}}h1{{font-size:26px}}details tr:first-child{{display:none}}details table,details tbody,details tr.row:not([hidden]),details td{{display:block}}details td:first-child,details td:not(:first-child){{width:auto}}details td:first-child{{background:#1b272d;border-radius:6px;padding:10px}}details td:not(:first-child):before{{display:block;color:#afc2cd;font-size:12px}}details td:nth-child(2):before{{content:attr(data-heading)}}details td:nth-child(3):before{{content:attr(data-heading)}}details tr+tr{{padding:10px 0}}}}
+</style><b>ROBOTOPS　/　AUDIT DIFF</b><h1>{ui("Compare audits", "검사 결과 비교")}</h1>""",
         f"<p>{describe(a)}　→　{describe(b)}</p>",
     ]
     if a["deep"] != b["deep"]:
         body.append(
-            '<article class="WARN">검사 모드가 다릅니다. 한쪽에서만 수행한 검사는 별도로 집계했습니다. 변경 원인을 데이터 품질로 단정할 수 없습니다.</article>'
+            f'<article class="WARN">{ui("Audit modes differ. Checks run on only one side are counted separately. Differences cannot be attributed solely to data quality.", "검사 모드가 다릅니다. 한쪽에서만 수행한 검사는 별도로 집계했습니다. 변경 원인을 데이터 품질로 단정할 수 없습니다.")}</article>'
         )
     if a["without_digest"] or b["without_digest"]:
         body.append(
-            f"<p>결과 해시가 없어 내용 변경 여부를 대조할 수 없는 시연이 이전 {a['without_digest']}편, 이후 {b['without_digest']}편입니다.</p>"
+            f"<p>{ui('Missing result hashes prevent verifying recording changes. Before ·', '결과 해시가 없어 내용 변경 여부를 대조할 수 없는 시연이 이전')} {a['without_digest']}{ui(' recordings, after ·', '편, 이후')} {b['without_digest']}{ui(' recordings.', '편입니다.')}</p>"
         )
     strict = report["strict"]
-    mode = "엄격 판정" if strict else "기본 판정"
-    body.append(f'<p class="mode">판정 기준　<strong>{mode}</strong></p>')
+    mode = ui("Strict gate", "엄격 판정") if strict else ui("Default gate", "기본 판정")
+    body.append(
+        f'<p class="mode">{ui("Gate policy", "판정 기준")}　<strong>{mode}</strong></p>'
+    )
     reasons = report["gate_reasons"]
     if reasons:
-        why = " · ".join(REASONS[x] for x in reasons)
+        why = " · ".join(ui(*REASONS[x]) for x in reasons)
         body.append(
-            f'<article><strong class="WARN">자동 판정 중단</strong><br>{why}</article>'
+            f'<article><strong class="WARN">{ui("Gate blocked", "자동 판정 중단")}</strong><br>{why}</article>'
         )
     else:
-        body.append("<article><b>자동 판정 통과</b></article>")
+        body.append(f"<article><b>{ui('Gate passed', '자동 판정 통과')}</b></article>")
     labels = {
-        "same": "일치",
-        "different": "변경",
-        "invalid": "유효하지 않음",
-        "missing": "기록 없음",
+        "same": ui("Match", "일치"),
+        "different": ui("Changed", "변경"),
+        "invalid": ui("Invalid", "유효하지 않음"),
+        "missing": ui("Missing evidence", "기록 없음"),
     }
     alignment = report["alignment"]
     common = sum(alignment["axis"].values())
-    body.append(f'<h2>공통 시연 {common:,}편의 비교 조건</h2><div class="stats">')
-    for key, heading in (("axis", "시각·프레임 번호"), ("rules", "검사 규칙")):
+    body.append(
+        f'<h2>{ui("Shared recordings", "공통 시연")} {common:,}{ui(" · Comparison conditions", "편의 비교 조건")}</h2><div class="stats">'
+    )
+    for key, heading in (
+        ("axis", ui("Timestamps and frame indices", "시각·프레임 번호")),
+        ("rules", ui("Validation rules", "검사 규칙")),
+    ):
         body.append(f"<article><strong>{heading}</strong>")
         for state, n in alignment[key].items():
             if n or state == "same":
                 shade = "PASS" if state == "same" else "WARN"
-                body.append(f'<span class="{shade}">{labels[state]} {n:,}편</span>')
+                body.append(
+                    f'<span class="{shade}">{labels[state]} {n:,}{ui(" recording" if n == 1 else " recordings", "편")}</span>'
+                )
         body.append("</article>")
     body.append("</div>")
     if alignment["axis"]["different"] or alignment["axis"]["invalid"]:
         body.append(
-            '<p class="WARN">시각이나 프레임 번호가 달라졌거나 유효하지 않은 시연은 문제 행 대조에서 제외했습니다.</p>'
+            f'<p class="WARN">{ui("Recordings with mismatched or invalid timestamps or frame indices are excluded from row comparison.", "시각이나 프레임 번호가 달라졌거나 유효하지 않은 시연은 문제 행 대조에서 제외했습니다.")}</p>'
         )
     if alignment["axis"]["missing"]:
         rule = (
-            "엄격 판정에서는 행 지문이 빠진 시연을 문제 행 대조에서 제외합니다."
+            ui(
+                "Strict mode excludes recordings without row fingerprints.",
+                "엄격 판정에서는 행 지문이 빠진 시연을 문제 행 대조에서 제외합니다.",
+            )
             if strict
-            else "기본 판정에서는 시연 분류·행 수·시간축 종류가 같으면 행 번호로 대조합니다. 실제 시각과 프레임 번호의 일치 여부는 확인할 수 없습니다."
+            else ui(
+                "Default mode matches by row number when type, row count and clock type agree. Actual timing and frame indices remain unverified.",
+                "기본 판정에서는 시연 분류·행 수·시간축 종류가 같으면 행 번호로 대조합니다. 실제 시각과 프레임 번호의 일치 여부는 확인할 수 없습니다.",
+            )
         )
-        body.append(f'<p class="WARN">행 지문이 없는 기록이 있습니다. {rule}</p>')
+        body.append(
+            f'<p class="WARN">{ui("Some records lack row fingerprints.", "행 지문이 없는 기록이 있습니다.")} {rule}</p>'
+        )
     if alignment["rules"]["different"] or alignment["rules"]["missing"]:
         body.append(
-            "<p>검사 규칙의 일치가 확인되지 않은 시연은 규칙 변경으로 결과가 달라질 수 있습니다. 엄격 판정에서는 통과하지 않습니다.</p>"
+            f"<p>{ui('Rule differences can affect results where rules cannot be verified. Strict mode blocks these cases.', '검사 규칙의 일치가 확인되지 않은 시연은 규칙 변경으로 결과가 달라질 수 있습니다. 엄격 판정에서는 통과하지 않습니다.')}</p>"
         )
     totals = report["frame_totals"]
-    body.append(f"""<h2>문제 행 변화</h2><article>
-<strong class="WARN">추가 {totals["added"]:,}</strong>　·　<b>해제 {totals["cleared"]:,}</b>　·　유지 {totals["retained"]:,}
-<br>문제 행이 있는 검사 중 {totals["compared_checks"]:,}건 대조 · {totals["uncompared_checks"]:,}건 대조 불가　<a href="#items">세부 항목 보기</a></article>
-<p>시연 분류·행 수·시간축 종류가 같고 양쪽에서 실행한 검사끼리 0부터 시작하는 행 번호를 비교합니다. 행 지문에는 시간축 값과 명시된 프레임 번호가 들어갑니다. 시각 없이 자동으로 붙인 행 번호는 영상의 일치 여부를 알려주지 않습니다. 같은 행도 검사별로 셉니다. 해제는 해당 검사에서 더 이상 표시되지 않은 행입니다. 촬영 시각의 일치나 실제 문제의 해결을 보장하지 않습니다.</p>""")
+    body.append(f"""<h2>{ui("Flagged row changes", "문제 행 변화")}</h2><article>
+<strong class="WARN">{ui("Added", "추가")} {totals["added"]:,}</strong>　·　<b>{ui("Cleared", "해제")} {totals["cleared"]:,}</b>　{ui("· Retained", "·\u3000유지")} {totals["retained"]:,}
+<br>{ui("Checks with flagged rows ·", "문제 행이 있는 검사 중")} {totals["compared_checks"]:,}{ui(" compared ·", "건 대조 ·")} {totals["uncompared_checks"]:,}{ui(" incomparable", "건 대조 불가")}　<a href="#items">{ui("Show details", "세부 항목 보기")}</a></article>
+<p>{ui("Comparison uses zero-based rows for checks run on both sides with matching type, row count and clock. Fingerprints include timestamps and explicit frame indices. Automatically assigned indices cannot confirm image alignment. Each check counts separately. Cleared means the check no longer flags a row. It does not confirm matching capture times or resolution of the underlying issue.", "시연 분류·행 수·시간축 종류가 같고 양쪽에서 실행한 검사끼리 0부터 시작하는 행 번호를 비교합니다. 행 지문에는 시간축 값과 명시된 프레임 번호가 들어갑니다. 시각 없이 자동으로 붙인 행 번호는 영상의 일치 여부를 알려주지 않습니다. 같은 행도 검사별로 셉니다. 해제는 해당 검사에서 더 이상 표시되지 않은 행입니다. 촬영 시각의 일치나 실제 문제의 해결을 보장하지 않습니다.")}</p>""")
     groups = report["groups"]
     body.append(
-        f"<article>심각도 상승 {groups['regression']:,}건　·　심각도 하락 {groups['improvement']:,}건　·　새로 확인한 문제 {groups['new_issue']:,}건　·　이전 문제 확인 불가 {groups['unverified']:,}건</article>"
+        f"<article>{ui('More severe', '심각도 상승')} {groups['regression']:,}{ui(' · Less severe', '건\u3000·\u3000심각도 하락')} {groups['improvement']:,}{ui(' · New issues', '건\u3000·\u3000새로 확인한 문제')} {groups['new_issue']:,}{ui(' · Unverified prior issues', '건\u3000·\u3000이전 문제 확인 불가')} {groups['unverified']:,}{ui(' items', '건')}</article>"
     )
     body.append(
-        "<p>같은 시연 ID와 검사 키를 짝지었습니다. PASS, WARN, FAIL 사이의 변화만 심각도에 포함합니다. 이전에 수행하지 않은 항목에서 나온 경고와 실패는 새로 확인한 문제로 표시합니다.</p><h2>상태별 건수</h2><table><tr><th>이전</th><th>이후</th><th>항목 수</th></tr>"
+        f"<p>{ui('Checks match by recording ID and key. Severity compares PASS, WARN and FAIL. Warnings and failures in previously unrun checks count as new issues.', '같은 시연 ID와 검사 키를 짝지었습니다. PASS, WARN, FAIL 사이의 변화만 심각도에 포함합니다. 이전에 수행하지 않은 항목에서 나온 경고와 실패는 새로 확인한 문제로 표시합니다.')}</p><h2>{ui('Counts by status', '상태별 건수')}</h2><table><tr><th>{ui('Previous', '이전')}</th><th>{ui('After', '이후')}</th><th>{ui('Count', '항목 수')}</th></tr>"
     )
 
     def text(v):
-        return "항목 없음" if v == "MISSING" else v
+        return ui("Missing", "항목 없음") if v == "MISSING" else v
 
     for row in report["transitions"]:
         body.append(
             f"<tr><td>{text(row['before'])}</td><td>{text(row['after'])}</td><td>{row['count']:,}</td></tr>"
         )
     body.append(
-        '</table><h2 id="items">시연과 검사 항목</h2><div class="filters"><input type="search" aria-label="검색" id="q" placeholder="시연 ID 또는 검사명"><button type="button" id="reset">초기화</button><label><input type="checkbox" id="added">문제 행이 추가된 검사만 보기</label></div><p id="count" role="status"></p>'
+        f'</table><h2 id="items">{ui("Recordings and checks", "시연과 검사 항목")}</h2><div class="filters"><input type="search" aria-label="{ui("Search", "검색")}" id="q" placeholder="{ui("Recording ID or check name", "시연 ID 또는 검사명")}"><button type="button" id="reset">{ui("Reset", "초기화")}</button><label><input type="checkbox" id="added">{ui("Only checks with new flagged rows", "문제 행이 추가된 검사만 보기")}</label></div><p id="count" role="status"></p>'
     )
 
-    def group(label, items, headers=("이전", "이후")):
+    def group(label, items, headers=(ui("Previous", "이전"), ui("After", "이후"))):
         if not items:
             return
         body.append(
-            f"<details {'open' if len(items) <= 12 else ''}><summary>{label} · {len(items):,}</summary><section><table><tr><th>시연</th><th>{headers[0]}</th><th>{headers[1]}</th></tr>"
+            f"<details {'open' if len(items) <= 12 else ''}><summary>{label} · {len(items):,}</summary><section><table><tr><th>{ui('Recordings', '시연')}</th><th>{headers[0]}</th><th>{headers[1]}</th></tr>"
         )
         for name, left, right, added in items:
             body.append(
@@ -338,29 +368,34 @@ button{cursor:pointer;background:#24363e;color:#edf5f4;border:1px solid #58727d;
 
     def episode(item):
         return (
-            escape(f"{item['family']} · {item['n']:,}행 · {item['clock']}")
+            escape(
+                f"{item['family']} · {item['n']:,}{ui(' rows ·', '행 ·')} {item['clock']}"
+            )
             if item
-            else "시연 없음"
+            else ui("Recording unavailable", "시연 없음")
         )
 
     group(
-        "시연 구성이나 시간축 변경",
+        ui("Recording composition or time base changed", "시연 구성이나 시간축 변경"),
         [
             (escape(r["id"]), episode(r["before"]), episode(r["after"]), False)
             for r in report["episodes"]
         ],
     )
     group(
-        "행 정보·검사 규칙 확인 필요",
+        ui("Review row data and validation rules", "행 정보·검사 규칙 확인 필요"),
         [
             (escape(r["id"]), labels[r["axis"]], labels[r["rules"]], False)
             for r in report["alignment_details"]
         ],
-        ("시각·프레임 번호", "검사 규칙"),
+        (
+            ui("Timestamps and frame indices", "시각·프레임 번호"),
+            ui("Validation rules", "검사 규칙"),
+        ),
     )
     for key, label in NAMES.items():
         group(
-            label,
+            ui(*label),
             [
                 (
                     escape(r["id"]) + "<br><small>" + escape(r["key"]) + "</small>",

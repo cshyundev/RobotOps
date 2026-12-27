@@ -4,6 +4,7 @@ import sys
 
 from . import jobs
 from .cli_output import command, show
+from .report_ui import text as ui
 
 COMMANDS = frozenset(
     {
@@ -27,8 +28,11 @@ COMMANDS = frozenset(
 
 def _queue_notice(ids):
     print(
-        f"모델 패키지가 없어 실행을 보류한 작업 {len(ids)}건 · {', '.join(ids)}\n"
-        "RobotOps의 models 옵션을 설치한 환경에서 같은 ROBOTOPS_HOME으로 robotctl worker를 실행하세요.",
+        f"{ui('Jobs blocked by missing model packages ·', '모델 패키지가 없어 실행을 보류한 작업')} {len(ids)}{ui(' jobs ·', '건 ·')} {', '.join(ids)}\n"
+        + ui(
+            "Run robotctl worker with the models extra and the same ROBOTOPS_HOME.",
+            "RobotOps의 models 옵션을 설치한 환경에서 같은 ROBOTOPS_HOME으로 robotctl worker를 실행하세요.",
+        ),
         file=sys.stderr,
     )
 
@@ -48,14 +52,14 @@ def _wait(a):
         result = jobs.wait(a.id, a.timeout, progress=progress if a.progress else None)
     except KeyboardInterrupt:
         print(
-            f"대기만 중단했습니다. 작업 상태는 {command('status', a.id)}로 확인하세요.",
+            f"{ui('Stopped waiting. Check job status with', '대기만 중단했습니다. 작업 상태는')} {command('status', a.id)}{ui('.', '로 확인하세요.')}",
             file=sys.stderr,
         )
         sys.exit(130)
     show(result)
     if result["status"] in ("queued", "running"):
         print(
-            f"Wait timeout · {a.id} · {result['status']} · 작업은 취소하지 않았습니다.",
+            f"Wait timeout · {a.id} · {result['status']} {ui('· The job was not canceled.', '· 작업은 취소하지 않았습니다.')}",
             file=sys.stderr,
         )
         sys.exit(3)
@@ -98,7 +102,10 @@ def _logs(a, target):
         text, clipped = jobs.log_tail(a.id, lines=a.lines)
         if clipped:
             print(
-                "요청한 줄이 마지막 1 MiB를 넘어 로그 앞부분을 생략했습니다.",
+                ui(
+                    "Earlier log lines omitted beyond the last 1 MiB.",
+                    "요청한 줄이 마지막 1 MiB를 넘어 로그 앞부분을 생략했습니다.",
+                ),
                 file=sys.stderr,
             )
         print(text, end="" if text.endswith("\n") else "\n")
@@ -160,13 +167,14 @@ def dispatch(a, parser, target):
         result = jobs.run_one(key)
         if result is None:
             print(
-                f"Queue busy · {key} · 다른 워커가 큐를 사용 중입니다.", file=sys.stderr
+                f"Queue busy · {key} {ui('· Another worker is using the queue.', '· 다른 워커가 큐를 사용 중입니다.')}",
+                file=sys.stderr,
             )
             sys.exit(3)
         show(result)
         if result["status"] == "queued":
             print(
-                f"모델 패키지 필요 · {key} · models 환경에서 robotctl worker --id {key}로 다시 실행하세요.",
+                f"{ui('Model packages required ·', '모델 패키지 필요 ·')} {key} {ui('· In the models environment run robotctl worker --id', '· models 환경에서 robotctl worker --id')} {key}{ui(' to retry.', '로 다시 실행하세요.')}",
                 file=sys.stderr,
             )
             sys.exit(3)

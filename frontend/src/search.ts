@@ -1,4 +1,6 @@
 (() => {
+  const reportLabel = (en: string, ko: string) =>
+    document.documentElement.lang === "ko" ? ko : en;
   const D = __DATA__,
     N = __NEIGHBORS__;
   const omitted = __OMITTED__;
@@ -28,17 +30,26 @@
   const episodes = new Set(D.map((x) => x.id)).size;
   $("summary").textContent =
     episodes.toLocaleString() +
-    "편 · 대표 프레임 " +
+    reportLabel(" recordings · Reference frames ", "편 · 대표 프레임 ") +
     D.length.toLocaleString() +
-    "장　사진을 누르면 다른 시연과 비교합니다.";
+    reportLabel(
+      " frames. Select an image to compare recordings.",
+      "장　사진을 누르면 다른 시연과 비교합니다.",
+    );
   if (omitted) {
     $("partial").hidden = false;
     $("partial").textContent =
-      "일부만 색인됨 · 제외된 " +
+      reportLabel(
+        "Partial index · See frames.json for the ",
+        "일부만 색인됨 · 제외된 ",
+      ) +
       omitted +
-      "편은 frames.json의 errors에서 확인하세요.";
+      reportLabel(
+        " omitted recordings.",
+        "편은 frames.json의 errors에서 확인하세요.",
+      );
   }
-  g.add(new Option("모든 데이터셋", ""));
+  g.add(new Option(reportLabel("All datasets", "모든 데이터셋"), ""));
   for (const family of new Set(D.map((x) => x.family)))
     g.add(new Option(family, family));
   function address(i: number) {
@@ -94,17 +105,25 @@
     }
     const back = make(
       "button",
-      q.value || g.value ? "검색 결과로" : "목록으로",
+      q.value || g.value
+        ? reportLabel("Back to results", "검색 결과로")
+        : reportLabel("Back to list", "목록으로"),
     );
     back.id = "back";
     back.onclick = () => browse();
     nav.append(
-      jump("prevFrame", "← 이전", -1),
-      jump("nextFrame", "다음 →", 1),
+      jump("prevFrame", reportLabel("← Previous", "← 이전"), -1),
+      jump("nextFrame", reportLabel("Next →", "다음 →"), 1),
       back,
     );
     desc.append(
-      make("b", "기준 장면　" + (pos + 1) + " / " + series.length),
+      make(
+        "b",
+        reportLabel("Reference frame　", "기준 장면　") +
+          (pos + 1) +
+          " / " +
+          series.length,
+      ),
       make("h3", r.title),
       make("p", r.id + " · " + r.cam + " · #" + r.frame),
       nav,
@@ -113,10 +132,19 @@
     hero.replaceChildren(pic(r), desc);
     box.replaceChildren();
     $("empty").hidden = $("notice").hidden = true;
-    $("resultTitle").textContent = "다른 시연의 장면 " + N[i].length + "개";
+    $("resultTitle").textContent =
+      reportLabel("Frames from other recordings ", "다른 시연의 장면 ") +
+      N[i].length +
+      reportLabel("", "개");
     $("count").textContent = N[i].length
-      ? "코사인 유사도순 · 배경과 구도도 점수에 영향을 줍니다."
-      : "비교할 다른 시연이 없습니다.";
+      ? reportLabel(
+          "Sorted by cosine similarity. Background and framing can affect scores.",
+          "코사인 유사도순 · 배경과 구도도 점수에 영향을 줍니다.",
+        )
+      : reportLabel(
+          "No other recordings to compare.",
+          "비교할 다른 시연이 없습니다.",
+        );
     for (const [k, value] of N[i]) card(k, value);
     window.scrollTo(0, 0);
   }
@@ -138,12 +166,15 @@
         card(i);
       }
     });
-    $("resultTitle").textContent = "대표 프레임";
+    $("resultTitle").textContent = reportLabel(
+      "Reference frames",
+      "대표 프레임",
+    );
     $("count").textContent =
       ids.size.toLocaleString() +
-      "편 · " +
+      reportLabel(" recordings · ", "편 · ") +
       box.childElementCount.toLocaleString() +
-      "장";
+      reportLabel(" frames", "장");
     $("empty").hidden = !!box.childElementCount;
   }
   function reset() {
@@ -162,8 +193,10 @@
     browse(false);
     if (location.hash !== "#list") {
       $("notice").hidden = false;
-      $("notice").textContent =
-        "색인에 없는 장면입니다. 목록에서 다시 선택하세요.";
+      $("notice").textContent = reportLabel(
+        "Frame missing from index. Select one from the list.",
+        "색인에 없는 장면입니다. 목록에서 다시 선택하세요.",
+      );
     }
   }
   document.querySelector("form")!.onsubmit = (ev) => {

@@ -18,6 +18,7 @@ from .records import (
     load_complete,
     read_selection,
 )
+from .report_ui import text as ui
 from .util import read
 
 
@@ -63,7 +64,13 @@ def _resume_once(out, data):
         prepare_audit(out, None, True, True, token)
         if audit_running(out) or (read(header) if header.exists() else None) != data:
             return None
-        print("검사가 실행 중이지 않아 저장 지점부터 재개합니다.", flush=True)
+        print(
+            ui(
+                "Audit is idle. Resuming from the checkpoint.",
+                "검사가 실행 중이지 않아 저장 지점부터 재개합니다.",
+            ),
+            flush=True,
+        )
         with open(out / "audit.log", "a") as log:
             return subprocess.Popen(
                 [
@@ -154,7 +161,7 @@ def watch(out, launch=False):
         if count != last:
             progress = data or {}
             print(
-                f"검사 완료 {count} / {progress.get('total', '?')}편  ·  {progress.get('rows', 0):,}행",
+                f"{ui('Audit complete', '검사 완료')} {count} / {progress.get('total', '?')}{ui(' recordings  ·', '편  ·')}  {progress.get('rows', 0):,}{ui(' rows', '행')}",
                 flush=True,
             )
             last = count
@@ -168,14 +175,21 @@ def watch(out, launch=False):
             info, _, _ = load_complete(out, verify_html=True)
             if launch and (out / "index.html").is_file():
                 webbrowser.open((out / "index.html").as_uri())
-            print("전체 디코딩 종료", info["checks"], flush=True)
+            print(
+                ui("Full decode finished", "전체 디코딩 종료"),
+                info["checks"],
+                flush=True,
+            )
             if info["without_digest"]:
-                print(f"결과 해시가 없는 시연 {info['without_digest']}편", flush=True)
+                print(
+                    f"{ui('Missing result hashes for', '결과 해시가 없는 시연')} {info['without_digest']}{ui(' recordings', '편')}",
+                    flush=True,
+                )
             return 2 if info["checks"].get("FAIL") else 0
         if not active:
             if child is not None:
                 raise RuntimeError(
-                    f"검사가 중단되었습니다. {out / 'audit.log'} 파일을 확인하세요."
+                    f"{ui('Audit interrupted.', '검사가 중단되었습니다.')} {out / 'audit.log'} {ui('Check the file.', '파일을 확인하세요.')}"
                 )
             selection = out / "selection.json"
             if not selection.is_file():

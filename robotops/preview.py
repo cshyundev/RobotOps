@@ -15,6 +15,8 @@ from .arrays import finite, samples
 from .data import load
 from .inputs import clock_digest, image_digest
 from .playback import Playback
+from .report_ui import localized
+from .report_ui import text as ui
 from .util import read, sha
 
 
@@ -23,7 +25,7 @@ def png(im):
     im.thumbnail((370, 275))
     im.save(f, format="PNG")
     return (
-        '<img alt="추론 결과" src="data:image/png;base64,'
+        f'<img alt="{ui("Inference output", "추론 결과")}" src="data:image/png;base64,'
         + base64.b64encode(f.getvalue()).decode()
         + '">'
     )
@@ -144,7 +146,9 @@ def similarities(name, features, idx):
     valid = norm > 0
     vectors = vectors / np.where(valid, norm, 1)[:, None]
     scores = np.clip(vectors @ vectors.T, -1, 1)
-    html = [f'<div><h3>{name}</h3><section><table class="matrix"><tr><th>행</th>']
+    html = [
+        f'<div><h3>{name}</h3><section><table class="matrix"><tr><th>{ui(" rows", "행")}</th>'
+    ]
     html.extend(f"<th>{i}</th>" for i in idx[:16])
     html.append("</tr>")
     for j, i in enumerate(idx[:16]):
@@ -163,6 +167,7 @@ def similarities(name, features, idx):
     return "".join(html)
 
 
+@localized
 def render(folder, out, images=None):
     with closing(Playback()) as cursor:
         return _render(folder, out, images, cursor)
@@ -180,37 +185,37 @@ def _render(folder, out, images, cursor):
     ):
         raise ValueError("Original input time axis changed")
     html = [
-        """<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>RobotOps · Inference</title>
- <style>body{margin:44px auto;padding:0 20px;max-width:1160px;font:15px/1.6 -apple-system,sans-serif;color:#eef3f7;background:#0f151a}b{color:#7de8be;letter-spacing:1px}section{overflow:auto}table{border-collapse:collapse;width:100%;text-align:left}td,th{padding:10px;border-bottom:1px solid #343e49}img{width:100%;min-width:135px;max-width:230px;border-radius:10px}p{color:#b4c4d0}code{color:#90eed8}.maps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));gap:22px}.maps>div{min-width:0}.matrix{font:13px ui-monospace,monospace;text-align:center;border-spacing:3px;border-collapse:separate}.matrix td,.matrix th{border:none;padding:10px 6px;border-radius:4px}h2{margin-top:32px}small{color:#96b3bd;white-space:nowrap;display:block}td{font-variant-numeric:tabular-nums}th{color:#beccd2;white-space:nowrap}
- h1,p{overflow-wrap:anywhere}h1{font-size:clamp(22px,4vw,30px);line-height:1.28}
- @media(max-width:820px){
- body{margin:24px auto;padding:0 16px}
- .shots,.shots tbody{display:block;width:100%}.shots tr:first-child{display:none}
- .shots tr{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:12px 16px;border-top:1px solid #425057;padding:16px 0}
- .shots td{display:block;border:0;padding:0;min-width:0}.shots td:first-child{grid-column:1/-1;color:#7de8be;font:bold 14px monospace}
- .shots td:first-child:before{content:"FRAME　"}.shots td[data-label]:before{content:attr(data-label);display:block;font-size:13px;font-weight:600;color:#beccd2;margin-bottom:6px}
- .shots img{display:block;min-width:0;max-width:370px;height:auto}.shots small{white-space:normal;display:block;margin-top:4px}
- }</style>
+        f"""<!doctype html><html lang="{ui("en", "ko")}"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>RobotOps · Inference</title>
+ <style>body{{margin:44px auto;padding:0 20px;max-width:1160px;font:15px/1.6 -apple-system,sans-serif;color:#eef3f7;background:#0f151a}}b{{color:#7de8be;letter-spacing:1px}}section{{overflow:auto}}table{{border-collapse:collapse;width:100%;text-align:left}}td,th{{padding:10px;border-bottom:1px solid #343e49}}img{{width:100%;min-width:135px;max-width:230px;border-radius:10px}}p{{color:#b4c4d0}}code{{color:#90eed8}}.maps{{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));gap:22px}}.maps>div{{min-width:0}}.matrix{{font:13px ui-monospace,monospace;text-align:center;border-spacing:3px;border-collapse:separate}}.matrix td,.matrix th{{border:none;padding:10px 6px;border-radius:4px}}h2{{margin-top:32px}}small{{color:#96b3bd;white-space:nowrap;display:block}}td{{font-variant-numeric:tabular-nums}}th{{color:#beccd2;white-space:nowrap}}
+ h1,p{{overflow-wrap:anywhere}}h1{{font-size:clamp(22px,4vw,30px);line-height:1.28}}
+ @media(max-width:820px){{
+ body{{margin:24px auto;padding:0 16px}}
+ .shots,.shots tbody{{display:block;width:100%}}.shots tr:first-child{{display:none}}
+ .shots tr{{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:12px 16px;border-top:1px solid #425057;padding:16px 0}}
+ .shots td{{display:block;border:0;padding:0;min-width:0}}.shots td:first-child{{grid-column:1/-1;color:#7de8be;font:bold 14px monospace}}
+ .shots td:first-child:before{{content:"FRAME　"}}.shots td[data-label]:before{{content:attr(data-label);display:block;font-size:13px;font-weight:600;color:#beccd2;margin-bottom:6px}}
+ .shots img{{display:block;min-width:0;max-width:370px;height:auto}}.shots small{{white-space:normal;display:block;margin-top:4px}}
+ }}</style>
  <b>ROBOTOPS　 /　 INFERENCE</b>""",
         f"<h1>{escape(ep.src.title)} · {escape(m['camera'])}</h1>",
-        f"<p>시연 {escape(ep.src.id)}　·　{len(idx)}개 입력　·　{len(meta)}개 분석　·　결과 파일 해시 확인 완료</p>",
+        f"<p>{ui('Recordings', '시연')} {escape(ep.src.id)}　·　{len(idx)}{ui(' inputs ·', '개 입력\u3000·')}　{len(meta)}{ui(' analyses · Result hashes verified', '개 분석\u3000·\u3000결과 파일 해시 확인 완료')}</p>",
     ]
     if not m.get("images_sha256"):
         html.append(
-            "<p>이전 실행에 입력 이미지 해시가 없어 원본이 바뀌었는지 확인할 수 없습니다.</p>"
+            f"<p>{ui('This run has no input image hashes. Changes to the original images cannot be verified.', '이전 실행에 입력 이미지 해시가 없어 원본이 바뀌었는지 확인할 수 없습니다.')}</p>"
         )
     if "depth" in results:
         html.append(
-            "<p>상대 깊이는 표시한 행의 2~98 백분위로 색을 맞췄습니다. 미터 단위 거리로 해석할 수 없습니다.</p>"
+            f"<p>{ui('Relative depth uses the 2nd–98th percentiles across displayed rows. Values do not measure distance in meters.', '상대 깊이는 표시한 행의 2~98 백분위로 색을 맞췄습니다. 미터 단위 거리로 해석할 수 없습니다.')}</p>"
         )
     if "flow" in results:
         html.append(
-            "<p>광류는 다음 입력 행까지의 픽셀 이동입니다. 민트색 선의 주황색 끝점이 도착 위치입니다. 0.35픽셀 미만은 생략했습니다.</p>"
+            f"<p>{ui('Flow shows pixel motion to the next input. Orange tips mark endpoints of mint vectors. Motions below 0.35 px are omitted.', '광류는 다음 입력 행까지의 픽셀 이동입니다. 민트색 선의 주황색 끝점이 도착 위치입니다. 0.35픽셀 미만은 생략했습니다.')}</p>"
         )
     if "track" in results:
         visible = np.ones(results["track"].shape[1], dtype=bool)
         html.append(
-            "<p>첫 프레임의 모서리 중 현재까지 추적에 성공하고 화면 안에 남은 점을 표시합니다. 한 번 잃은 점은 다시 사용하지 않습니다.</p>"
+            f"<p>{ui('Only first-frame corners tracked continuously and still in view are shown. Lost points are never reused.', '첫 프레임의 모서리 중 현재까지 추적에 성공하고 화면 안에 남은 점을 표시합니다. 한 번 잃은 점은 다시 사용하지 않습니다.')}</p>"
         )
     if "segment" in results:
         segment = next(r for r in meta if r["task"] == "segment")
@@ -223,22 +228,25 @@ def _render(folder, out, images, cursor):
         if empty:
             rows = ", ".join(map(str, empty[:12])) + (" …" if len(empty) > 12 else "")
             html.append(
-                f'<p style="color:#ffc87c">빈 마스크 {len(empty)} / {len(idx)} · {rows}행의 사각형과 전경점을 확인하세요.</p>'
+                f'<p style="color:#ffc87c">{ui("Empty masks", "빈 마스크")} {len(empty)} / {len(idx)} · {rows}{ui(". Check the boxes and foreground points at those rows.", "행의 사각형과 전경점을 확인하세요.")}</p>'
             )
         method = (
-            "프레임별로 수동 지정한 주황색 원 안쪽을 전경으로 고정했습니다."
+            ui(
+                "Orange disks pin manually selected foreground points per frame.",
+                "프레임별로 수동 지정한 주황색 원 안쪽을 전경으로 고정했습니다.",
+            )
             if disks
-            else "사각형만 사용했습니다."
+            else ui("Only the rectangle was used.", "사각형만 사용했습니다.")
         )
         html.append(
-            f"<p>GrabCut은 지정한 사각형 안에서 분할합니다. {method} 민트색은 추정 마스크입니다.</p>"
+            f"<p>{ui('GrabCut segments within the selected rectangle.', 'GrabCut은 지정한 사각형 안에서 분할합니다.')} {method} {ui('Mint indicates the estimated mask.', '민트색은 추정 마스크입니다.')}</p>"
         )
     cols = {
-        "image": "원본",
-        "depth": "상대 깊이",
-        "track": "추적점",
-        "segment": "GrabCut 마스크",
-        "flow": "광류 · 다음 입력까지",
+        "image": ui("Original", "원본"),
+        "depth": ui("Relative depth", "상대 깊이"),
+        "track": ui("Tracked points", "추적점"),
+        "segment": ui("GrabCut mask", "GrabCut 마스크"),
+        "flow": ui("Flow to next input", "광류 · 다음 입력까지"),
     }
     cols = {k: v for k, v in cols.items() if k in results or k == "image"}
     html.append(
@@ -263,10 +271,12 @@ def _render(folder, out, images, cursor):
             raise ValueError("Segmentation dimensions differ from input")
         if j >= 16:
             continue
-        html.append(f"<tr><td>{i}</td><td data-label='원본'>{png(im.copy())}</td>")
+        html.append(
+            f"<tr><td>{i}</td><td data-label='{ui('Original', '원본')}'>{png(im.copy())}</td>"
+        )
         if "depth" in results:
             html.append(
-                "<td data-label='상대 깊이'>"
+                f"<td data-label='{ui('Relative depth', '상대 깊이')}'>"
                 + png(depth_image(results["depth"][j], lo, hi).resize(im.size))
                 + "</td>"
             )
@@ -284,10 +294,12 @@ def _render(folder, out, images, cursor):
                     draw.ellipse(
                         (x - 2, y - 2, x + 2, y + 2), fill="#6effa7", outline="#123b38"
                     )
-            note = f"유효 추적점 {int(visible.sum())} / {len(visible)}"
+            note = f"{ui('Valid tracks', '유효 추적점')} {int(visible.sum())} / {len(visible)}"
             if hidden:
-                note += f" · 경계 이탈 {hidden}개 제외"
-            html.append(f"<td data-label='추적점'>{png(vis)}<small>{note}</small></td>")
+                note += f" {ui('· Outside frame', '· 경계 이탈')} {hidden}{ui(' excluded', '개 제외')}"
+            html.append(
+                f"<td data-label='{ui('Tracked points', '추적점')}'>{png(vis)}<small>{note}</small></td>"
+            )
         if "segment" in results:
             mask = results["segment"][j].astype(bool)
             overlay = np.array(im)
@@ -302,32 +314,34 @@ def _render(folder, out, images, cursor):
             note = (
                 f"{count:,} px · {100 * mask.mean():.2f}%"
                 if count
-                else "빈 마스크 · 입력 확인"
+                else ui("Empty mask · Check input", "빈 마스크 · 입력 확인")
             )
             html.append(
-                f"<td data-label='GrabCut 마스크'>{png(overlay)}<small>{note}</small></td>"
+                f"<td data-label='{ui('GrabCut mask', 'GrabCut 마스크')}'>{png(overlay)}<small>{note}</small></td>"
             )
         if "flow" in results:
             if j < len(idx) - 1:
                 flow = results["flow"][j]
                 median = float(np.median(np.linalg.norm(flow, axis=-1)))
                 html.append(
-                    f"<td data-label='광류 · 다음 입력까지'>{png(motion(im, flow))}<small>{i} → {idx[j + 1]}　중앙값 {median:.2f}px</small></td>"
+                    f"<td data-label='{ui('Flow to next input', '광류 · 다음 입력까지')}'>{png(motion(im, flow))}<small>{i} → {idx[j + 1]}　{ui('Median', '중앙값')} {median:.2f}px</small></td>"
                 )
             else:
-                html.append("<td data-label='광류'>마지막 입력</td>")
+                html.append(
+                    f"<td data-label='{ui('Optical flow', '광류')}'>{ui('Last input', '마지막 입력')}</td>"
+                )
         html.append("</tr>")
     html.append("</table></section>")
     if "embedding" in results or "siglip" in results:
         html.append(
-            '<h2>프레임 간 코사인 유사도</h2><p>각 모델에서 두 이미지의 특징을 비교한 값입니다. 1에 가까울수록 특징이 비슷합니다. 모델마다 점수 분포가 다릅니다.</p><div class="maps">'
+            f'<h2>{ui("Frame cosine similarity", "프레임 간 코사인 유사도")}</h2><p>{ui("Values closer to 1 indicate more similar image features. Score distributions vary across models.", "각 모델에서 두 이미지의 특징을 비교한 값입니다. 1에 가까울수록 특징이 비슷합니다. 모델마다 점수 분포가 다릅니다.")}</p><div class="maps">'
         )
         for k, title in (("embedding", "DINOv2"), ("siglip", "SigLIP")):
             if k in results:
                 html.append(similarities(title, results[k], idx))
         html.append("</div>")
     html.append(
-        "<h2>실행 기록</h2><section><table><tr><th>Task</th><th>Device</th><th>Shape</th><th>Revision</th><th>Cache hit</th><th>요청 / 실제 배치</th></tr>"
+        f"<h2>{ui('Execution details', '실행 기록')}</h2><section><table><tr><th>Task</th><th>Device</th><th>Shape</th><th>Revision</th><th>Cache hit</th><th>{ui('Requested / actual batch', '요청 / 실제 배치')}</th></tr>"
     )
     for row in meta:
         schedule = row.get("batch_sizes")
@@ -345,7 +359,9 @@ def _render(folder, out, images, cursor):
                 + ", ".join(map(str, schedule))
             )
             if row.get("batch_split"):
-                batch_note += " · 메모리 부족으로 분할"
+                batch_note += (
+                    f" {ui('· Split due to memory limits', '· 메모리 부족으로 분할')}"
+                )
         html.append(
             "<tr>"
             + "".join(
@@ -357,7 +373,7 @@ def _render(folder, out, images, cursor):
             + "</td></tr>"
         )
     html.append(
-        "</table></section><p>첫 16개 프레임까지 표시합니다. 전체 수치는 같은 작업의 NPY 파일에 저장됩니다.</p></html>"
+        f"</table></section><p>{ui('Showing up to 16 frames. Full values are in the job NPY files.', '첫 16개 프레임까지 표시합니다. 전체 수치는 같은 작업의 NPY 파일에 저장됩니다.')}</p></html>"
     )
     out = Path(out)
     with tempfile.NamedTemporaryFile(

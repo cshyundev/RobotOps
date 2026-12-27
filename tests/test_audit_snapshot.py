@@ -152,7 +152,7 @@ def test_keyboard_interrupt_explains_how_to_continue(
     out = capsys.readouterr()
     assert "Traceback" not in out.err and not out.out
     if mode == "watch":
-        assert "--once" in out.err and "별도" in out.err
+        assert "--once" in out.err and "separate" in out.err
     else:
         assert shlex.join([*args, "--resume"]) in out.err
 

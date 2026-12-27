@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ko">
+<html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'">
@@ -59,18 +59,18 @@ section .line{margin:9px 0 3px;display:flex;flex-wrap:nowrap}
 </style>
 <main>
 <header><b>RobotOps</b><small>VISUAL SEARCH　/　DINOv2</small></header>
-<h1>비슷한 장면 찾기</h1>
+<h1>⟦Find similar frames‖비슷한 장면 찾기⟧</h1>
 <p id="summary"></p>
 <p id="partial" hidden></p>
 <form>
-<input type="search" id="query" placeholder="시연 ID, 제목 또는 카메라 검색" aria-label="대표 프레임 검색">
-<select id="group" aria-label="데이터셋"></select>
-<button id="all" type="button">전체 보기</button>
+<input type="search" id="query" placeholder="⟦Search by recording ID, title or camera‖시연 ID, 제목 또는 카메라 검색⟧" aria-label="⟦Search reference frames‖대표 프레임 검색⟧">
+<select id="group" aria-label="⟦Dataset‖데이터셋⟧"></select>
+<button id="all" type="button">⟦Show all‖전체 보기⟧</button>
 </form>
 <p id="notice" role="alert" hidden></p>
 <div id="focus" hidden></div>
 <div class="bar"><h2 id="resultTitle"></h2><p id="count" role="status"></p></div>
-<div id="empty" hidden><p>일치하는 장면이 없습니다. 검색어나 데이터셋을 바꿔 보세요.</p><button id="clearQuery">검색 초기화</button></div>
+<div id="empty" hidden><p>⟦No matching frames. Change the search or dataset.‖일치하는 장면이 없습니다. 검색어나 데이터셋을 바꿔 보세요.⟧</p><button id="clearQuery">⟦Clear search‖검색 초기화⟧</button></div>
 <section aria-labelledby="resultTitle"></section>
 </main>
 <!-- SCRIPT --></html>

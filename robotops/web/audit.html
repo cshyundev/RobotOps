@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ko"><head>
+<html lang="en"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
@@ -52,33 +52,33 @@ summary strong{flex:1;min-width:120px}.badges{display:flex;gap:9px;flex-wrap:wra
 @media print{body{background:white;color:black}main{padding:0}p,small,.muted,.check span,.check p,#found,.PASS,.SKIP,.WARN,.FAIL{color:#222}.scores div,.check{background:white}.filters,button,header a{display:none}details{break-inside:avoid}}
 </style></head>
 <body><main>
-<header>ROBOTOPS　/　$code AUDIT <a href="#review">시연별 결과 ↓</a></header>
-<h1>$mode 결과</h1>
-<p>시연 $completed / $total편　·　$rows행　·　검사 $checks건</p>
+<header>ROBOTOPS　/　$code AUDIT <a href="#review">⟦Recording details ↓‖시연별 결과 ↓⟧</a></header>
+<h1>${mode}⟦ results‖ 결과⟧</h1>
+<p>⟦Recordings‖시연⟧ $completed / ${total}⟦ ·‖편　·⟧　${rows}⟦ rows · Checks‖행　·　검사⟧ ${checks}⟦‖건⟧</p>
 $warnings
 <div class="scores">
-<div><small>실패 항목</small><strong class="FAIL">$failed</strong></div>
-<div><small>경고 항목</small><strong class="WARN">$warn</strong></div>
-<div><small>통과 항목</small><strong class="PASS">$passed</strong></div>
-<div><small>건너뜀</small><strong class="SKIP">$skipped</strong></div>
+<div><small>⟦Failures‖실패 항목⟧</small><strong class="FAIL">$failed</strong></div>
+<div><small>⟦Warnings‖경고 항목⟧</small><strong class="WARN">$warn</strong></div>
+<div><small>⟦Passed‖통과 항목⟧</small><strong class="PASS">$passed</strong></div>
+<div><small>⟦Skipped‖건너뜀⟧</small><strong class="SKIP">$skipped</strong></div>
 </div>
-<h2>데이터셋별 집계</h2>
-<table aria-label="데이터셋별 검사 통계"><thead><tr><th scope="col">데이터셋</th>$labels</tr></thead><tbody>$groups</tbody></table>
-<p>한 시연에 실패와 경고가 함께 있을 수 있습니다. 문제 행 $frames개는 검사별로 센 값입니다. 검사를 건너뛴 항목과 실제 작업 성공 여부는 판정하지 않습니다.</p>
-<p>영상 표시 시각을 사용한 시연은 $presentation편입니다. 표시 간격의 차이만으로 촬영 장치의 결함을 판단할 수 없습니다.</p>
+<h2>⟦Summary by dataset‖데이터셋별 집계⟧</h2>
+<table aria-label="⟦Validation statistics by dataset‖데이터셋별 검사 통계⟧"><thead><tr><th scope="col">⟦Dataset‖데이터셋⟧</th>$labels</tr></thead><tbody>$groups</tbody></table>
+<p>⟦Recordings can have both warnings and failures. Flagged rows ·‖한 시연에 실패와 경고가 함께 있을 수 있습니다. 문제 행⟧ ${frames}⟦. Each check counts separately. Skipped checks and actual task success remain undetermined.‖개는 검사별로 센 값입니다. 검사를 건너뛴 항목과 실제 작업 성공 여부는 판정하지 않습니다.⟧</p>
+<p>⟦Recordings using presentation timestamps ·‖영상 표시 시각을 사용한 시연은⟧ ${presentation}⟦. Irregular frame intervals alone do not establish a camera fault.‖편입니다. 표시 간격의 차이만으로 촬영 장치의 결함을 판단할 수 없습니다.⟧</p>
 <section id="review">
-<div class="line"><h2>시연별 결과</h2><button id="download" disabled>선택 결과 JSON 저장</button></div>
-<p>행 번호는 0부터 시작합니다. 연속 구간은 양 끝을 포함합니다. 저장 파일에는 현재 조건에 맞는 검사와 모든 해당 행 번호가 들어갑니다.</p>
+<div class="line"><h2>⟦Recording details‖시연별 결과⟧</h2><button id="download" disabled>⟦Save filtered JSON‖선택 결과 JSON 저장⟧</button></div>
+<p>⟦Row numbers start at zero. Ranges include both endpoints. The export includes matching checks and all affected rows.‖행 번호는 0부터 시작합니다. 연속 구간은 양 끝을 포함합니다. 저장 파일에는 현재 조건에 맞는 검사와 모든 해당 행 번호가 들어갑니다.⟧</p>
 <div class="filters">
-<input id="q" type="search" placeholder="시연 ID · 검사명 · 설명 검색" aria-label="시연 또는 검사 검색">
-<select id="family" aria-label="데이터셋"><option value="">모든 데이터셋</option></select>
-<select id="status" aria-label="검사 상태"><option value="ALL">모든 상태</option><option value="ISSUES">실패와 경고</option><option value="FAIL">실패</option><option value="WARN">경고</option><option value="SKIP">건너뜀</option><option value="PASS">통과</option></select>
-<button id="toggle">모두 펼치기</button><button id="reset">초기화</button>
+<input id="q" type="search" placeholder="⟦Search IDs, checks and notes‖시연 ID · 검사명 · 설명 검색⟧" aria-label="⟦Search recordings or checks‖시연 또는 검사 검색⟧">
+<select id="family" aria-label="⟦Dataset‖데이터셋⟧"><option value="">⟦All datasets‖모든 데이터셋⟧</option></select>
+<select id="status" aria-label="⟦Check status‖검사 상태⟧"><option value="ALL">⟦All states‖모든 상태⟧</option><option value="ISSUES">⟦Failures and warnings‖실패와 경고⟧</option><option value="FAIL">⟦Failed‖실패⟧</option><option value="WARN">⟦Warning‖경고⟧</option><option value="SKIP">⟦Skipped‖건너뜀⟧</option><option value="PASS">⟦Pass‖통과⟧</option></select>
+<button id="toggle">⟦Expand all‖모두 펼치기⟧</button><button id="reset">⟦Reset‖초기화⟧</button>
 </div>
 <p id="found" role="status"></p>
-<p id="empty" hidden>조건에 맞는 검사가 없습니다. 검색어나 상태를 바꿔 보세요.</p>
+<p id="empty" hidden>⟦No matching checks. Try another search or status.‖조건에 맞는 검사가 없습니다. 검색어나 상태를 바꿔 보세요.⟧</p>
 <div id="results"></div>
-<noscript><p>검색과 저장에는 JavaScript가 필요합니다. 실패와 경고를 아래에 표시합니다.</p><ul>$fallback</ul></noscript>
+<noscript><p>⟦Enable JavaScript to filter or download. Failures and warnings appear below.‖검색과 저장에는 JavaScript가 필요합니다. 실패와 경고를 아래에 표시합니다.⟧</p><ul>$fallback</ul></noscript>
 </section>
 </main>
 <script type="application/json" id="audit">$payload</script>
@@ -87,11 +87,12 @@ $warnings
 "use strict";
 (() => {
     "use strict";
+    const reportLabel = (en, ko) => document.documentElement.lang === "ko" ? ko : en;
     const get = (id) => document.getElementById(id);
     const doc = JSON.parse(get("audit").textContent);
     const q = get("q"), family = get("family"), statusBox = get("status"), list = get("results");
     const states = ["FAIL", "WARN", "PASS", "SKIP"];
-    const number = (n) => n.toLocaleString("ko-KR");
+    const number = (n) => n.toLocaleString(document.documentElement.lang);
     const make = (tag, text, cls = "") => {
         const e = document.createElement(tag);
         if (text !== undefined)
@@ -117,7 +118,10 @@ $warnings
         const card = make("div", undefined, "check");
         card.append(make("b", c.status, c.status), make("strong", c.key), make("span", c.note));
         if (c.count)
-            card.append(make("p", "문제 " + number(c.count) + "행　·　" + ranges(c.frames)));
+            card.append(make("p", reportLabel("Flagged ", "문제 ") +
+                number(c.count) +
+                reportLabel(" rows ·　", "행 ·　") +
+                ranges(c.frames)));
         return card;
     }
     function episode(ep) {
@@ -131,8 +135,8 @@ $warnings
         head.append(make("strong", ep.id), make("small", ep.family +
             " · " +
             number(ep.n) +
-            "행 · " +
-            (ep.clock || "시각 정보 없음")), badges);
+            reportLabel(" rows · ", "행 · ") +
+            (ep.clock || reportLabel("No timing data", "시각 정보 없음"))), badges);
         d.append(head);
         d.ontoggle = () => {
             if (d.open && d.childElementCount === 1) {
@@ -148,8 +152,8 @@ $warnings
     let selected = [];
     function toggleLabel() {
         get("toggle").textContent = list.querySelector("details:not([open])")
-            ? "모두 펼치기"
-            : "모두 접기";
+            ? reportLabel("Expand all", "모두 펼치기")
+            : reportLabel("Collapse all", "모두 접기");
     }
     function filter() {
         const needle = q.value.trim().toLowerCase(), status = statusBox.value;
@@ -178,11 +182,11 @@ $warnings
             number(selected.length) +
                 " / " +
                 number(doc.audit.completed) +
-                "편　·　검사 " +
+                reportLabel(" recordings · Checks ", "편　·　검사 ") +
                 number(checks) +
-                "건　·　문제 행 " +
+                reportLabel(" checks · Flagged rows ", "건　·　문제 행 ") +
                 number(frames) +
-                "개";
+                reportLabel("", "개");
         get("empty").hidden = !!checks;
         get("download").disabled = get("toggle").disabled = !checks;
         toggleLabel();

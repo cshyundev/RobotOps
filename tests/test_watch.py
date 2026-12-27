@@ -346,5 +346,5 @@ def test_watch_finished_failed_check_is_not_a_crash(saved, monkeypatch, capsys):
     monkeypatch.setattr(night, "running", lambda out: None)
     assert night.watch(saved) == 2
     out = capsys.readouterr().out
-    assert "전체 디코딩 종료" in out and "FAIL" in out
+    assert "Full decode finished" in out and "FAIL" in out
     assert night.snapshot(saved)["verified"]

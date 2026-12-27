@@ -69,7 +69,7 @@ def test_changed_axis_cannot_clear_old_warning(audits, other, tmp_path):
     assert all(row["frame_delta"] is None for row in result["changes"])
     html = tmp_path / "result.html"
     render_diff(result, html)
-    assert "시각 또는 프레임 번호 변경" in html.read_text()
+    assert "Timestamps or frame indices changed" in html.read_text()
 
 
 @pytest.mark.parametrize(
@@ -178,16 +178,16 @@ def test_legacy_html_explains_scope_and_exclusions(audits, tmp_path, strict):
     html = tmp_path / "comparison.html"
     render_diff(compare(before, after, strict=strict), html)
     page = html.read_text()
-    assert page.count("기록 없음 1편") == 2
-    assert "행 정보·검사 규칙 확인 필요" in page
-    assert 'data-heading="시각·프레임 번호"' in page
-    assert 'data-heading="검사 규칙"' in page
+    assert page.count("Missing evidence 1 recording") == 2
+    assert "Review row data and validation rules" in page
+    assert 'data-heading="Timestamps and frame indices"' in page
+    assert 'data-heading="Validation rules"' in page
     assert 'id="reset"' in page
-    assert "조건에 맞는 항목이 없습니다" in page
+    assert "No matching items" in page
     if strict:
-        assert "행 지문이 빠진 시연을 문제 행 대조에서 제외" in page
-        assert "자동 판정 중단" in page and "행 대조 불가" in page
-        assert "해제 2행" not in page
+        assert "Strict mode excludes recordings without row fingerprints" in page
+        assert "Gate blocked" in page and "Rows incomparable" in page
+        assert "Cleared 2 rows" not in page
     else:
-        assert "기본 판정에서는" in page
-        assert "자동 판정 통과" in page and "해제 2행" in page
+        assert "Default mode" in page
+        assert "Gate passed" in page and "Cleared 2 rows" in page

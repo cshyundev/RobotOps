@@ -1,5 +1,7 @@
 (() => {
   "use strict";
+  const reportLabel = (en: string, ko: string) =>
+    document.documentElement.lang === "ko" ? ko : en;
   const get = <I extends keyof AuditTags>(id: I) =>
     document.getElementById(id) as HTMLElementTagNameMap[AuditTags[I]];
   type Entry = {
@@ -18,7 +20,7 @@
     statusBox = get("status"),
     list = get("results");
   const states = ["FAIL", "WARN", "PASS", "SKIP"];
-  const number = (n: number) => n.toLocaleString("ko-KR");
+  const number = (n: number) => n.toLocaleString(document.documentElement.lang);
   const make = <K extends keyof HTMLElementTagNameMap>(
     tag: K,
     text?: string,
@@ -49,7 +51,13 @@
     );
     if (c.count)
       card.append(
-        make("p", "문제 " + number(c.count) + "행　·　" + ranges(c.frames)),
+        make(
+          "p",
+          reportLabel("Flagged ", "문제 ") +
+            number(c.count) +
+            reportLabel(" rows ·　", "행 ·　") +
+            ranges(c.frames),
+        ),
       );
     return card;
   }
@@ -69,8 +77,8 @@
         ep.family +
           " · " +
           number(ep.n) +
-          "행 · " +
-          (ep.clock || "시각 정보 없음"),
+          reportLabel(" rows · ", "행 · ") +
+          (ep.clock || reportLabel("No timing data", "시각 정보 없음")),
       ),
       badges,
     );
@@ -87,8 +95,8 @@
   let selected: Entry[] = [];
   function toggleLabel() {
     get("toggle").textContent = list.querySelector("details:not([open])")
-      ? "모두 펼치기"
-      : "모두 접기";
+      ? reportLabel("Expand all", "모두 펼치기")
+      : reportLabel("Collapse all", "모두 접기");
   }
   function filter() {
     const needle = q.value.trim().toLowerCase(),
@@ -123,11 +131,11 @@
       number(selected.length) +
       " / " +
       number(doc.audit.completed) +
-      "편　·　검사 " +
+      reportLabel(" recordings · Checks ", "편　·　검사 ") +
       number(checks) +
-      "건　·　문제 행 " +
+      reportLabel(" checks · Flagged rows ", "건　·　문제 행 ") +
       number(frames) +
-      "개";
+      reportLabel("", "개");
     get("empty").hidden = !!checks;
     get("download").disabled = get("toggle").disabled = !checks;
     toggleLabel();

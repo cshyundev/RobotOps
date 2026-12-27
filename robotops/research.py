@@ -10,6 +10,7 @@ import tempfile
 from contextlib import ExitStack
 from pathlib import Path
 
+from .report_ui import template as render_template
 from .util import file_stamp, sha
 
 MAX_BYTES = 50 * 2**20
@@ -414,7 +415,9 @@ def lookup(index, query="", kind=None, offset=0, limit=40):
 
 
 def render(index):
-    template = (Path(__file__).parent / "web" / "research.html").read_text()
+    template = render_template(
+        (Path(__file__).parent / "web" / "research.html").read_text()
+    )
     payload = json.dumps(
         dict(source=index["source"], rows=list(entries(index))),
         ensure_ascii=False,

@@ -9,6 +9,8 @@ from pathlib import Path
 from string import Template
 
 from .records import AuditTotals, frame_ranges, load_complete
+from .report_ui import localized, template
+from .report_ui import text as ui
 
 TEMPLATE = Path(__file__).with_name("web") / "audit.html"
 ISSUES = ("FAIL", "WARN")
@@ -49,10 +51,18 @@ def document(items, data, missing_hashes, *, issues_only=False, omit_notes=False
     )
 
 
+@localized
 def render(items, data, missing_hashes, *, omit_notes=False):
     doc = document(items, data, missing_hashes, omit_notes=omit_notes)
     labels = ["ep", "n", "ep_fail", "ep_warn", "PASS", "SKIP"]
-    titles = ["시연", "행", "실패 시연", "경고 시연", "통과 항목", "건너뜀"]
+    titles = [
+        ui("Recordings", "시연"),
+        ui("Rows", "행"),
+        ui("Recordings with failures", "실패 시연"),
+        ui("Recordings with warnings", "경고 시연"),
+        ui("Passed", "통과 항목"),
+        ui("Skipped", "건너뜀"),
+    ]
     groups = []
     for family, counts in sorted(data["families"].items()):
         cells = "".join(
@@ -66,26 +76,40 @@ def render(items, data, missing_hashes, *, omit_notes=False):
     ).replace("<", "\\u003c")
     warnings = []
     if omit_notes:
-        warnings.append("이 사본에서는 검사 설명을 제외했습니다.")
+        warnings.append(
+            ui(
+                "Check notes were omitted from this copy.",
+                "이 사본에서는 검사 설명을 제외했습니다.",
+            )
+        )
     if data["completed"] != data["total"]:
-        warnings.append("검사 진행 중 · 완료된 시연만 표시합니다.")
+        warnings.append(
+            ui(
+                "Audit running · Showing completed recordings only.",
+                "검사 진행 중 · 완료된 시연만 표시합니다.",
+            )
+        )
     if missing_hashes:
         warnings.append(
-            f"결과 해시가 없는 시연 {missing_hashes:,}편은 개별 기록의 변경 여부를 확인할 수 없습니다."
+            f"{ui('Missing result hashes for', '결과 해시가 없는 시연')} {missing_hashes:,}{ui(' recordings. Their per-record changes cannot be verified.', '편은 개별 기록의 변경 여부를 확인할 수 없습니다.')}"
         )
     fallback = []
     for row in doc["episodes"]:
         for check in row["checks"]:
             if check["status"] in ISSUES:
                 label = (
-                    frame_ranges(check["frames"]) if check["frames"] else "행 번호 없음"
+                    frame_ranges(check["frames"])
+                    if check["frames"]
+                    else ui("No row numbers", "행 번호 없음")
                 )
                 text = f"{row['id']} · {check['status']} · {check['key']} · {check['note']} · {label}"
                 fallback.append(f"<li>{escape(text)}</li>")
     counts = Counter(data["checks"])
     frames = sum(c["count"] for r in doc["episodes"] for c in r["checks"])
-    return Template(TEMPLATE.read_text(encoding="utf-8")).substitute(
-        mode="전체 디코딩" if data["deep"] else "기본 검사",
+    return Template(template(TEMPLATE.read_text(encoding="utf-8"))).substitute(
+        mode=ui("Full decode", "전체 디코딩")
+        if data["deep"]
+        else ui("Basic audit", "기본 검사"),
         code="DEEP" if data["deep"] else "QUICK",
         total=f"{data['total']:,}",
         completed=f"{data['completed']:,}",
@@ -100,7 +124,8 @@ def render(items, data, missing_hashes, *, omit_notes=False):
         presentation=f"{data['presentation_episodes']:,}",
         groups="".join(groups),
         labels="".join(f'<th scope="col">{title}</th>' for title in titles),
-        fallback="".join(fallback) or "<li>표시할 문제 없음</li>",
+        fallback="".join(fallback)
+        or f"<li>{ui('No issues to show', '표시할 문제 없음')}</li>",
         payload=encoded,
     )
 

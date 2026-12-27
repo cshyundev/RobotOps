@@ -49,7 +49,7 @@ def test_preview_embeds_motion_and_similarity(results):
     out = root / "view.html"
     preview.render(root, out)
     s = out.read_text()
-    assert "DINOv2" in s and "광류" in s and "-1.000" in s
+    assert "DINOv2" in s and "Optical flow" in s and "-1.000" in s
     assert "0 → 1" in s and "1 → 2" in s
 
 
@@ -120,7 +120,7 @@ def test_segment_summary_from_actual_masks(results):
     write(manifest, [row])
     dest = root / "view.html"
     preview.render(root, dest)
-    assert "빈 마스크 2 / 3" in dest.read_text()
+    assert "Empty masks 2 / 3" in dest.read_text()
     row["foreground_pixels"] = [0, 0, 0]
     write(manifest, [row])
     with pytest.raises(ValueError, match="pixel count"):
@@ -144,8 +144,8 @@ def test_legacy_offscreen_track_not_drawn_after_return(results):
     write(manifest, [row])
     preview.render(root, root / "out.html")
     text = (root / "out.html").read_text()
-    assert text.count("경계 이탈 1개 제외") == 2
-    assert text.count("유효 추적점 0 / 1") == 2
+    assert text.count("Outside frame 1 excluded") == 2
+    assert text.count("Valid tracks 0 / 1") == 2
     data[1, 0, 2] = 0
     np.save(file, data)
     row["sha256"] = sha(file)
@@ -162,7 +162,7 @@ def test_preview_batch_schedule(results):
     write(path, rows)
     out = root / "index.html"
     preview.render(root, out)
-    assert "3 / 1, 2 · 메모리 부족으로 분할" in out.read_text()
+    assert "3 / 1, 2 · Split due to memory limits" in out.read_text()
     rows[0]["batch_sizes"] = [3, 2]
     write(path, rows)
     with pytest.raises(ValueError, match="batches"):

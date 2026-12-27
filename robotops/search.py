@@ -13,6 +13,7 @@ import numpy as np
 
 from .data import catalog, load
 from .hub import Hub, snapshot
+from .report_ui import template as render_template
 from .util import STATE, file_stamp, publish_files, read, sha, write
 from .weights import snapshot_digest
 
@@ -317,7 +318,9 @@ def save(out, rows, features, model, errors, total, *, stamps=None):
                 if len(matches) == 10:
                     break
             neighbors.append(matches)
-    code = (Path(__file__).parent / "web/search.html").read_text(encoding="utf-8")
+    code = render_template(
+        (Path(__file__).parent / "web/search.html").read_text(encoding="utf-8")
+    )
     code = code.replace("__OMITTED__", str(len(errors)))
     payload = json.dumps(rows, ensure_ascii=False, separators=(",", ":")).replace(
         "<", r"\u003c"

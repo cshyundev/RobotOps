@@ -188,7 +188,7 @@ def test_omit_notes_removes_text_from_the_file(folder, tmp_path, monkeypatch, ex
         assert not data["audit"]["notes_included"]
         assert all(not c["note"] for e in data["episodes"] for c in e["checks"])
     else:
-        assert "검사 설명을 제외" in raw
+        assert "Check notes were omitted" in raw
 
 
 def test_existing_file_created_during_export_is_preserved(
@@ -208,3 +208,21 @@ def test_existing_file_created_during_export_is_preserved(
         run(monkeypatch, folder, dest)
     assert err.value.code == 2 and dest.read_text() == "other writer"
     assert sorted(p.name for p in tmp_path.iterdir()) == ["audit", "late.json"]
+
+
+def test_report_language_only_applies_to_the_shell(folder, tmp_path, monkeypatch):
+    from robotops import preferences
+    from robotops.audit_view import render
+
+    monkeypatch.setattr(preferences, "FILE", tmp_path / "preferences.json")
+    item = read(folder / "episodes/0.json")
+    note = "⟦Settings‖설정⟧ Camera · 카메라"
+    item["checks"][-1]["note"] = note
+    summary = read(folder / "summary.json")
+    for language, label in [("en", "Recording details"), ("ko", "시연별 결과")]:
+        preferences.update({"language": language})
+        page = render([item], summary, 0)
+        assert f'lang="{language}"' in page
+        assert label in page
+        assert note in page
+        assert "⟦Recording details" not in page

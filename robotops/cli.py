@@ -8,6 +8,7 @@ from .checks import validate
 from .cli_output import command, show
 from .cli_parser import command_parser
 from .data import catalog, load
+from .report_ui import text as ui
 from .util import read
 
 
@@ -282,7 +283,7 @@ def dispatch():
         except KeyboardInterrupt:
             once = command("watch", str(Path(a.out).absolute()), "--once")
             print(
-                f"관찰을 종료했습니다. 별도로 실행 중인 검사는 계속될 수 있습니다. 상태 확인 명령은 {once}",
+                f"{ui('Stopped watching. A separate audit may still be running. Check status with', '관찰을 종료했습니다. 별도로 실행 중인 검사는 계속될 수 있습니다. 상태 확인 명령은')} {once}",
                 file=sys.stderr,
             )
             sys.exit(130)
@@ -312,7 +313,7 @@ def dispatch():
                     a.out, a.ids, a.deep, a.resume, selection_sha256=a.selection_sha256
                 )
         except KeyboardInterrupt:
-            print("검사를 중단했습니다.", file=sys.stderr)
+            print(ui("Audit interrupted.", "검사가 중단되었습니다."), file=sys.stderr)
             if (Path(a.out) / "selection.json").is_file():
                 args = ["audit", str(Path(a.out).absolute())]
                 if a.deep:

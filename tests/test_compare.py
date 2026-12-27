@@ -269,7 +269,7 @@ def test_shift_beyond_first_eight_visible_in_html(tmp_path):
     render_diff(result, dst)
     html = dst.read_text()
     assert "45–47, 81" in html and "39–41, 79" in html
-    assert 'data-added="1"' in html and "추가된 문제 행" in html
+    assert 'data-added="1"' in html and "new flagged rows" in html
 
 
 @pytest.mark.parametrize(
