@@ -4,7 +4,7 @@ import json
 from collections import OrderedDict
 from urllib.parse import urlparse
 
-from . import workspace
+from . import artifacts, workspace
 from .workspace_inputs import stamps
 from .workspace_schema import ReportRef, Selection
 
@@ -27,9 +27,11 @@ def handle_post(handler, dynamic):
         if not 0 < size <= 4 * 1024**2:
             return handler.send({}, code=413)
         action = urlparse(handler.path).path.removeprefix("/workspace/")
-        result = workspace.execute(
-            action, json.loads(handler.rfile.read(size)), web=True
-        )
+        body = json.loads(handler.rfile.read(size))
+        if action.startswith("artifact/"):
+            result = artifacts.execute(action[9:], body, web=True)
+        else:
+            result = workspace.execute(action, body, web=True)
         return handler.send(result)
     except Exception as ex:
         return handler.send(dict(error=str(ex)), code=422)

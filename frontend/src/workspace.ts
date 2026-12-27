@@ -39,6 +39,7 @@ namespace Workspace {
     release: string;
   }
   interface Release extends Dataset {
+    artifacts?: Record<string, string>;
     digest: string;
     parents: Record<string, string>;
     episodes: Record<
@@ -47,6 +48,13 @@ namespace Workspace {
     >;
   }
   interface Index {
+    repo_links: { project: string; repository: string }[];
+    snapshots: {
+      repository: string;
+      snapshot: string;
+      commit: string;
+      dirty: boolean;
+    }[];
     drafts: Record<string, number>;
     recent: Record<string, { episode: string; name: string | null }>;
     dataset: Dataset[];
@@ -68,6 +76,8 @@ namespace Workspace {
       code: string;
       job: string | null;
       registered: string;
+      revisions?: Record<string, unknown>;
+      artifact_pins?: Record<string, string>;
       manifests: Record<string, string>;
     }[];
     report: {
@@ -188,10 +198,12 @@ namespace Workspace {
   function shell(title: string, content: string, tabs = "", wide = false) {
     const section = location.hash.startsWith("#project")
       ? "projects"
-      : "datasets";
+      : location.hash.startsWith("#artifact")
+        ? "artifacts"
+        : "datasets";
     app.innerHTML = `<div class="ws-side"><a class="ws-brand" href="#datasets"><span>◈</span> RobotOps</a>
  <small>WORKSPACE</small>${link("projects", "▤　Projects", section === "projects" ? "chosen" : "")}${link("datasets", "▱　Datasets", section === "datasets" ? "chosen" : "")}
- <small>공용 데이터셋</small><div class="ws-shortcuts">${index.dataset.map((d) => link("data/" + d.release, d.title, d.release === release?.release ? "chosen" : "")).join("")}</div>
+ ${link("artifacts", "◫　Artifacts", section === "artifacts" ? "chosen" : "")} <small>공용 데이터셋</small><div class="ws-shortcuts">${index.dataset.map((d) => link("data/" + d.release, d.title, d.release === release?.release ? "chosen" : "")).join("")}</div>
  <div class="ws-foot">${link("settings", "⚙　Settings")}<a href="/">↗　Episode Inspector</a><small>●　LOCAL WORKSPACE</small></div></div>
  <div class="ws-body"><div class="ws-top"><strong>${html(title)}</strong>${tabs}</div><div class="${wide ? "ws-wide" : "ws-content"}">${content}</div></div>`;
   }
@@ -233,7 +245,299 @@ namespace Workspace {
     });
     click("compose", () => compose());
   }
-  function projectPage(id?: string, tab = "home") {
+  interface Asset {
+    artifact: string;
+    name: string;
+    project: string;
+    run: string | null;
+    experiment: string | null;
+    projects: string[];
+    tags: string[];
+    created: string;
+    version: number;
+    files: number;
+    bytes: number;
+    type: string;
+    retention: string;
+    digest: string;
+    repositories: Record<string, unknown>;
+    metadata: unknown;
+    datasets: Record<string, string>;
+    inputs: Record<string, string>;
+  }
+  interface FileSet extends Asset {
+    manifest: Record<string, { size: number; sha256: string }>;
+    versions: string[];
+  }
+  interface Trace {
+    parents: Record<string, string>;
+    children: string[];
+    releases: string[];
+    shared: string[];
+    producer: Index["run"][number] | null;
+    consumers: Index["run"];
+  }
+  interface Preview {
+    kind: string;
+    text?: string;
+    truncated?: boolean;
+    src?: string;
+    points?: Vec3[];
+    message?: string;
+  }
+  const assetApi = <T>(action: string, body: unknown = {}) =>
+    api<T>("artifact/" + action, body);
+  async function assets(project?: string) {
+    const found: Asset[] = [];
+    for (;;) {
+      const batch = await assetApi<{ items: Asset[]; total: number }>(
+        "search",
+        { project, offset: found.length, limit: 500 },
+      );
+      found.push(...batch.items);
+      if (!batch.items.length || found.length >= batch.total) return found;
+    }
+  }
+  function bytes(n: number) {
+    const idx = Math.min(
+      4,
+      Math.floor(Math.log(Math.max(n, 1)) / Math.log(1024)),
+    );
+    return (
+      (n / 1024 ** idx).toLocaleString("en-US", { maximumFractionDigits: 1 }) +
+      " " +
+      ["B", "KiB", "MiB", "GiB", "TiB"][idx]
+    );
+  }
+  function assetRows(items: Asset[], project?: string) {
+    return items
+      .map(
+        (a) =>
+          `<a class="ws-item asset-row" href="#artifact/${a.artifact}/${project || a.project}"><div><b>${html(a.name)}</b> ${chip("v" + a.version)}<small>${html([a.project, a.experiment, a.run].filter(Boolean).join("  /  "))}　·　${html(a.created.slice(0, 10))}</small></div><div class="asset-type">${html(a.type)}<small>${html(a.tags.map((t) => "#" + t).join(" "))}</small></div><div class="asset-size">${bytes(a.bytes)}<small>${a.files} files</small></div><span>›</span></a>`,
+      )
+      .join("");
+  }
+  const assetOptions = (items: Asset[]) =>
+    items
+      .map((a) =>
+        opt(a.artifact, a.project + " / " + a.name + " v" + a.version),
+      )
+      .join("");
+  function badgeList(ids: string[], items: Asset[], project?: string) {
+    return (
+      ids
+        .map((id) => {
+          const a = items.find((x) => x.artifact === id);
+          return link(
+            "artifact/" + id + "/" + (project || a?.project || ""),
+            a ? a.name + " v" + a.version : id,
+            "ws-chip",
+          );
+        })
+        .join(" ") || "—"
+    );
+  }
+  async function globalResults() {
+    const [items, usage, gc] = await Promise.all([
+      assets(),
+      assetApi<{
+        logical_bytes: number;
+        unique_bytes: number;
+        deduplicated_bytes: number;
+      }>("usage"),
+      assetApi<{ candidates: string[]; reclaimable_bytes: number }>("gc"),
+    ]);
+    const filter = (id: string, label: string, values: string[]) =>
+      `<select id="${id}" aria-label="${label}">${opt("", label)}${[
+        ...new Set(values),
+      ]
+        .sort()
+        .map((x) => opt(x, x))
+        .join("")}</select>`;
+    shell(
+      "Artifacts",
+      `<h1>전체 결과물</h1><div class="ws-box asset-usage">${[
+        ["아티팩트", items.length],
+        ["논리 용량", bytes(usage.logical_bytes)],
+        ["고유 파일 용량", bytes(usage.unique_bytes)],
+        ["중복 제거", bytes(usage.deduplicated_bytes)],
+      ]
+        .map(([l, n]) => `<div><small>${l}</small><b>${n}</b></div>`)
+        .join("")}</div>
+    <div class="ws-tools asset-filters"><input id="artifactQuery" placeholder="이름, 실행 ID, 태그, 메타데이터 검색">${filter(
+      "assetProject",
+      "모든 프로젝트",
+      items.flatMap((a) => a.projects),
+    )}${filter(
+      "assetKind",
+      "모든 유형",
+      items.map((a) => a.type),
+    )}${filter(
+      "assetRepo",
+      "모든 저장소",
+      items.flatMap((a) => Object.keys(a.repositories)),
+    )}</div>
+    <p id="assetCount"></p><div id="results"></div>
+    <details class="ws-box"><summary>정리 후보　${gc.candidates.length}개 · ${bytes(gc.reclaimable_bytes)}</summary><p>참조되지 않은 임시·캐시 항목만 계산합니다. 파일은 삭제하지 않습니다.</p>${badgeList(gc.candidates, items)}</details>`,
+    );
+    const refresh = () => {
+      const project = value("assetProject"),
+        type = value("assetKind"),
+        repo = value("assetRepo"),
+        q = value("artifactQuery").toLowerCase();
+      const selected = items.filter(
+        (a) =>
+          (!project || a.projects.includes(project)) &&
+          (!type || a.type === type) &&
+          (!repo || Object.hasOwn(a.repositories, repo)) &&
+          JSON.stringify(a).toLowerCase().includes(q),
+      );
+      node("#assetCount").textContent = "결과 " + selected.length + "개";
+      node("#results").innerHTML =
+        assetRows(selected, project) ||
+        "<p>일치하는 결과물이 없습니다. 프로젝트에서 실행을 기록한 후 robotctl artifact begin으로 결과를 추가하세요.</p>";
+    };
+    for (const key of [
+      "assetProject",
+      "assetKind",
+      "assetRepo",
+      "artifactQuery",
+    ])
+      node("#" + key).oninput = refresh;
+    refresh();
+  }
+  function plotCloud(box: HTMLElement, rows: Vec3[]) {
+    if (!rows.length) {
+      box.textContent = "점이 없습니다.";
+      return;
+    }
+    const cloud = new THREE.Scene(),
+      camera = new THREE.PerspectiveCamera(45, 1, 0.01, 100);
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setClearColor(0x11161c);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute(
+      "position",
+      new THREE.Float32BufferAttribute(rows.flat(), 3),
+    );
+    g.center();
+    g.computeBoundingSphere();
+    const radius = g.boundingSphere?.radius || 1;
+    g.scale(1 / radius, 1 / radius, 1 / radius);
+    const dots = new THREE.Points(
+      g,
+      new THREE.PointsMaterial({ color: 0x70ddcb, size: 0.014 }),
+    );
+    cloud.add(dots);
+    const canvas = renderer.domElement;
+    camera.position.z = 2.8;
+    box.replaceChildren(canvas);
+    function draw() {
+      renderer.render(cloud, camera);
+    }
+    const obs = new ResizeObserver(() => {
+      if (!canvas.isConnected) {
+        obs.disconnect();
+        g.dispose();
+        dots.material.dispose();
+        renderer.dispose();
+        return;
+      }
+      const w = box.clientWidth,
+        h = 340;
+      if (!w) return;
+      renderer.setSize(w, h);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      draw();
+    });
+    obs.observe(canvas);
+    canvas.onpointerdown = (ev) => canvas.setPointerCapture(ev.pointerId);
+    canvas.onpointermove = (ev) => {
+      if (canvas.hasPointerCapture(ev.pointerId)) {
+        dots.rotation.y += ev.movementX * 0.01;
+        dots.rotation.x += ev.movementY * 0.01;
+        draw();
+      }
+    };
+    canvas.onwheel = (ev) => {
+      ev.preventDefault();
+      camera.position.z = Math.min(
+        12,
+        Math.max(1.1, camera.position.z + ev.deltaY * 0.006),
+      );
+      draw();
+    };
+  }
+  async function detail(id: string, context?: string) {
+    const [a, trace, all] = await Promise.all([
+      assetApi<FileSet>("inspect", { artifact: id }),
+      assetApi<Trace>("lineage", { artifact: id }),
+      assets(),
+    ]);
+    const project =
+      index.project.find((p) => p.project === context)?.project || a.project;
+    const runLink = (run: Index["run"][number]) =>
+      link(
+        "project/" + run.project + "/runs/" + run.run,
+        [run.project, run.experiment, run.run].join(" / "),
+      );
+    const refs = (keys: string[]) =>
+      keys.map((ref) => link("lineage/" + ref, ref, "ws-chip")).join(" ") ||
+      "—";
+    const files = Object.entries(a.manifest);
+    shell(
+      a.name,
+      `<div class="ws-row"><h1>${html(a.name)} ${chip("v" + a.version)}</h1>${btn("checkAsset", "무결성 검사")}</div>
+    <p>${html(a.type)}　·　${bytes(a.bytes)}　·　${html(a.retention)}　·　${html(a.created)}　<span id="assetStatus"></span></p>
+    <div class="ws-box"><h2>생성 경로</h2><p>${trace.producer ? runLink(trace.producer) : link("project/" + a.project + "/artifacts", a.project)}　${html(trace.producer?.summary || "")}</p>
+    <p>입력 릴리스　${refs(Object.keys(a.datasets))}</p><p>입력 결과물　${badgeList(Object.keys(trace.parents), all, project)}</p>
+    <p>사용 실행　${trace.consumers.map(runLink).join(" · ") || "—"}</p><p>사용 릴리스　${refs(trace.releases)}</p><p>파생 결과물　${badgeList(trace.children, all, project)}</p>
+    <p>공유 프로젝트　${trace.shared.map((p) => link("project/" + p + "/artifacts", p)).join(" · ") || "—"}</p></div>
+    <div class="ws-box"><div class="ws-row"><h2>파일 ${a.files}개</h2><select id="filePick">${files.map(([name, info]) => opt(name, name + " · " + bytes(info.size))).join("")}</select></div><div id="assetPreview"></div><code id="fileSha"></code></div>
+    <details class="ws-box"><summary>메타데이터 · 코드 · SHA-256</summary>${pre({ id, digest: a.digest, tags: a.tags, metadata: a.metadata, repositories: a.repositories, inputs: a.inputs, datasets: a.datasets })}</details>
+    <div class="ws-box"><h2>버전 이력</h2>${badgeList(a.versions, all, project)}</div>`,
+      link("project/" + project + "/artifacts", "프로젝트 결과물") +
+        link("artifacts", "전체 결과물"),
+    );
+    click("checkAsset", async () => {
+      const v = await assetApi<{ status: string; failed: string[] }>("verify", {
+        artifact: id,
+      });
+      node("#assetStatus").textContent =
+        v.status === "match"
+          ? "✓ 전체 파일 일치"
+          : "불일치 · " + v.failed.join(", ");
+    });
+    const select = node<HTMLSelectElement>("#filePick"),
+      box = node("#assetPreview");
+    async function preview() {
+      const file = select.value;
+      node("#fileSha").textContent = "SHA-256  " + a.manifest[file].sha256;
+      box.textContent = "확인 중…";
+      try {
+        const v = await assetApi<Preview>("preview", { artifact: id, file });
+        if (select.value !== file) return;
+        if (v.kind === "points" && v.points) plotCloud(box, v.points);
+        else if (v.kind === "image" || v.kind === "video") {
+          const media = el(v.kind === "image" ? "img" : "video");
+          if (media instanceof HTMLVideoElement) media.controls = true;
+          media.src = v.src || "";
+          box.replaceChildren(media);
+        } else if (v.kind === "text")
+          box.replaceChildren(
+            el("pre", (v.text || "") + (v.truncated ? "\n…" : "")),
+          );
+        else box.textContent = v.message || "미리보기 없음";
+      } catch (err) {
+        if (select.value === file) box.textContent = String(err);
+      }
+    }
+    select.onchange = () => void preview();
+    await preview();
+  }
+
+  async function projectPage(id?: string, tab = "home", focus?: string) {
     const p = index.project.find((x) => x.project === id);
     if (!p) {
       shell(
@@ -268,10 +572,18 @@ namespace Workspace {
       links = index.link.filter((x) => x.project === project),
       reports = index.report.filter((x) => x.project === project),
       runs = index.run.filter((x) => x.project === project);
+    const results = await assets(project);
+    const repos = index.repo_links
+      .filter((r) => r.project === project)
+      .map((r) => r.repository);
+    const snapshots = index.snapshots.filter((s) =>
+      repos.includes(s.repository),
+    );
     const tabs = [
       ["home", "개요"],
       ["inputs", "릴리스"],
       ["runs", "실험 · 실행"],
+      ["artifacts", "결과물"],
       ["reports", "Reports"],
     ]
       .map(([k, s]) =>
@@ -281,7 +593,10 @@ namespace Workspace {
     const records = runs
       .map(
         (x) =>
-          `<details class="ws-box"><summary>${html(x.experiment)}　${chip(x.run)}</summary><p>${html(x.summary)}</p>${x.inputs.map((ref) => link("data/" + ref, ref) + "　" + link("lineage/" + ref, "리니지")).join("　")}<p>등록 시 확인 · ${html(x.registered)}</p>${pre({ code: x.code, settings: x.settings, job: x.job, manifests: x.manifests })}</details>`,
+          `<details class="ws-box run-evidence" id="run-${x.run}" ${x.run === focus ? "open" : ""}><summary>${html(x.experiment)}　${chip(x.run)} <span class="run-count">결과물 ${results.filter((a) => a.project === project && a.run === x.run).length}개</span></summary><p>${html(x.summary)}</p>${x.inputs.map((ref) => link("data/" + ref, ref) + "　" + link("lineage/" + ref, "리니지")).join("　")}<p>등록 시 확인 · ${html(x.registered)}</p><p>입력 결과물　${badgeList(Object.keys(x.artifact_pins || {}), results, project)}</p>${assetRows(
+            results.filter((a) => a.project === project && a.run === x.run),
+            project,
+          )}<details><summary>코드와 설정</summary>${pre({ code: x.code, revisions: x.revisions, settings: x.settings, job: x.job, manifests: x.manifests })}</details></details>`,
       )
       .join("");
     const inputs = links.map((x) => datasetRow(rel(x.release))).join("");
@@ -294,11 +609,16 @@ namespace Workspace {
       .join("");
     shell(
       p.title,
-      `<p>${html(p.goal)}</p>${p.repositories?.map((r) => `<code>${html(r)}</code>`).join(" ") || ""}${tab === "home" || tab === "inputs" ? '<div class="ws-row"><h2>연결된 릴리스</h2>' + btn("link", "연결 관리") + "</div>" + inputs : ""}
+      `<p>${html(p.goal)}</p>${repos.map(chip).join("")}${p.repositories?.map((r) => `<code>${html(r)}</code>`).join(" ") || ""}${tab === "home" || tab === "inputs" ? '<div class="ws-row"><h2>연결된 릴리스</h2>' + btn("link", "연결 관리") + "</div>" + inputs : ""}
  ${tab === "home" || tab === "runs" ? '<div class="ws-row"><h2>실험 기록</h2>' + btn("addRun", "기존 실행 등록") + "</div>" + (records || "<p>외부 실행을 입력 릴리스에 연결하세요.</p>") : ""}
+ ${tab === "home" || tab === "artifacts" ? `<div class="ws-row"><h2>${tab === "home" ? "최근 결과물" : "프로젝트 결과물"} · ${results.length}</h2>${tab === "home" ? link("project/" + project + "/artifacts", "전체 보기 ›") : ""}</div>${assetRows(tab === "home" ? results.slice(0, 4) : results, project) || "<p>등록된 결과물이 없습니다. Operations의 artifact 도구에서 새 결과를 등록하세요.</p>"}` : ""}
  ${tab === "home" || tab === "reports" ? "<h2>프로젝트 리포트</h2>" + (reportCards || "<p>robotctl workspace report로 HTML을 등록하세요.</p>") : ""}`,
       tabs,
     );
+    if (focus)
+      document
+        .getElementById("run-" + focus)
+        ?.scrollIntoView({ block: "nearest" });
     const evidence = new Map<string, Promise<CheckResult>>();
     for (const item of app.querySelectorAll<HTMLElement>("[data-evidence]")) {
       const ref = item.dataset.evidence!;
@@ -347,7 +667,7 @@ namespace Workspace {
             input("code", "코드 버전") +
             input("summary", "결과 요약") +
             input("params", "설정 JSON", "{}") +
-            `<label>사용한 입력<select multiple id="inputs">${links.map((l) => opt(l.release, l.release, true)).join("")}</select></label><p>등록 시점의 원본을 검사합니다. 실험 실행은 요청하지 않습니다.</p>`,
+            `<label>입력 결과물<select multiple id="runAssets">${assetOptions(results)}</select></label><label>저장소 상태<select multiple id="runSnapshots">${snapshots.map((s) => opt(s.snapshot, s.repository + " · " + s.commit.slice(0, 9) + (s.dirty ? " · dirty" : ""))).join("")}</select></label><label>사용한 입력<select multiple id="inputs">${links.map((l) => opt(l.release, l.release, true)).join("")}</select></label><p>등록 시점의 원본을 검사합니다. 실험 실행은 요청하지 않습니다.</p>`,
           async () => {
             await api("run", {
               project,
@@ -356,6 +676,12 @@ namespace Workspace {
               summary: value("summary"),
               settings: JSON.parse(value("params")),
               code: value("code"),
+              artifacts: [
+                ...node<HTMLSelectElement>("#runAssets").selectedOptions,
+              ].map((o) => o.value),
+              snapshots: [
+                ...node<HTMLSelectElement>("#runSnapshots").selectedOptions,
+              ].map((o) => o.value),
               inputs: [
                 ...node<HTMLSelectElement>("#inputs").selectedOptions,
               ].map((o) => o.value),
@@ -383,6 +709,8 @@ namespace Workspace {
     const linked = index.link.filter((x) => x.release === ref),
       used = index.run.filter((x) => x.inputs.includes(ref));
     const siblings = index.release.filter((x) => x.dataset === r.dataset);
+    const related = Object.keys(r.artifacts || {});
+    const pins = related.length ? badgeList(related, await assets()) : "—";
     const verifier = await api<CheckResult>("verify", { release: ref });
     const refs = (rows: Release[]) =>
       rows
@@ -394,7 +722,7 @@ namespace Workspace {
  <div class="ws-box"><h2>${verifier.status === "match" ? "✓ 원본 일치" : "원본 확인 필요 · " + verifier.status}</h2><p>${html(m.spec?.path || m.spec?.catalog_ids.join(", ") || "파생 릴리스")} </p><code>SHA-256　${r.digest}</code>
  ${verifier.status === "match" ? "" : pre(verifier)}
  ${m.total ? `<details><summary>경로별 SHA-256 · ${m.total}개</summary><div id="hashes">${pre(m.files)}</div>${m.total > 100 ? btn("more", "다음 100개") : ""}</details>` : ""}</div>
- <div class="ws-box"><h2>리니지</h2><p>입력　${refs(parents.map(rel))}</p><p>파생　${refs(children)}</p><p>전체 버전　${refs(siblings)}</p>
+ <div class="ws-box"><h2>리니지</h2><p>결과물　${pins}</p><p>입력　${refs(parents.map(rel))}</p><p>파생　${refs(children)}</p><p>전체 버전　${refs(siblings)}</p>
  <p>사용 프로젝트　${linked.map((l) => link("project/" + l.project, l.project)).join(" · ") || "—"}</p>
  <p>기존 실행　${used.map((x) => link("project/" + x.project + "/runs", x.project + " / " + x.run)).join(" · ") || "—"}</p></div>
  <h2>에피소드</h2>${Object.entries(r.episodes)
@@ -437,12 +765,13 @@ namespace Workspace {
 
   async function compose(from?: Release) {
     const fresh = await api<Index>("list");
+    const available = await assets();
     const derived = from && Object.keys(from.parents).length > 0;
     modal(
       "릴리스 만들기",
       input("ds", "대상 데이터셋 ID", derived ? from.dataset : "") +
         input("name", "제목", derived ? from.title : "") +
-        `<p>입력 버전을 선택하세요. 체크한 초안은 발행 후 기존 화면에서 닫힙니다. 원본과 과거 버전은 유지됩니다.</p>${fresh.release
+        `<label>참조할 결과물 (선택)<select multiple id="releaseAssets">${assetOptions(available)}</select></label><p>입력 버전을 선택하세요. 체크한 초안은 발행 후 기존 화면에서 닫힙니다. 원본과 과거 버전은 유지됩니다.</p>${fresh.release
           .map((r) => {
             const drafts = Object.keys(r.episodes).filter(
               (id) => fresh.drafts[r.release + "/" + id],
@@ -475,6 +804,9 @@ namespace Workspace {
           title: value("name"),
           parents,
           drafts,
+          artifacts: [
+            ...node<HTMLSelectElement>("#releaseAssets").selectedOptions,
+          ].map((o) => o.value),
           previous: old?.version ?? 0,
         });
         go("data/" + result.release);
@@ -1021,7 +1353,10 @@ robotctl mcp --probe</pre><a href="/">Episode Inspector 열기 ↗</a></div>`,
       );
       return;
     }
-    if (route === "projects" || route === "project") return projectPage(id, ep);
+    if (route === "artifacts") return globalResults();
+    if (route === "artifact") return detail(id, ep);
+    if (route === "projects" || route === "project")
+      return projectPage(id, ep, location.hash.split("/")[3]);
     if (route !== "data" && route !== "lineage") return datasets();
     release = rel(id);
     eid = ep || index.recent[id]?.episode || Object.keys(release.episodes)[0];

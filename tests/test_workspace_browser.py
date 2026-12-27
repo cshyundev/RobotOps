@@ -10,7 +10,7 @@ import pytest
 
 
 def test_workspace_browser(tmp_path, monkeypatch):
-    from robotops import util
+    from robotops import artifacts, util
     from robotops.workspace import execute
 
     playwright = pytest.importorskip("playwright.sync_api")
@@ -125,6 +125,37 @@ def test_workspace_browser(tmp_path, monkeypatch):
             page.fill("#summary", "Reviewed")
             page.click("#confirm")
             page.locator("summary").filter(has_text="signals").wait_for()
+            staged = artifacts.execute(
+                "begin",
+                dict(project="review", run="first", name="Score", type="metrics"),
+            )
+            from pathlib import Path
+
+            (Path(staged["path"]) / "scores.csv").write_text("trial,score\n1,0.985")
+            artifacts.execute("commit", dict(artifact=staged["artifact"]))
+            assert (
+                page.request.post(
+                    url + "/artifact/import", headers=headers, data={}
+                ).status
+                == 422
+            )
+            page.reload()
+            page.click(".run-evidence summary")
+            page.click(".run-evidence .asset-row")
+            playwright.expect(page.locator("#assetPreview")).to_contain_text("0.985")
+            page.click("#checkAsset")
+            playwright.expect(page.locator("#assetStatus")).to_contain_text(
+                "전체 파일 일치"
+            )
+            page.click('.ws-side a[href="#artifacts"]')
+            page.fill("#artifactQuery", "unknown")
+            playwright.expect(page.locator("#assetCount")).to_have_text("결과 0개")
+            page.fill("#artifactQuery", "Score")
+            page.click("#results .asset-row")
+            page.click('.ws-box a[href="#project/review/runs/first"]')
+            page.wait_for_selector(".run-evidence[open] .asset-row")
+            page.click('.ws-top a[href="#project/review/home"]')
+            page.wait_for_selector("#addRun")
             report = tmp_path / "qa.html"
             report.write_text("""<b>QA result</b><script>
                 try{parent.document.body.innerText='unexpected'}catch(e){document.body.append(' isolated')}
@@ -147,7 +178,7 @@ def test_workspace_browser(tmp_path, monkeypatch):
             ).to_contain_text("isolated")
             assert not problems, problems
             src.write_bytes(b"changed")
-            page.click(".ws-item")
+            page.click('.ws-item[href="#data/train@r1"]')
             page.get_by_text("리니지에서 원본 확인").wait_for()
             out = subprocess.run(
                 [

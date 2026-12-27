@@ -351,7 +351,7 @@ def serve(port=8764, launch=True, rows=None, *, demo=False, workspace=False):
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header(
                 "Content-Security-Policy",
-                "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; frame-ancestors 'none'",
+                "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' data:; frame-ancestors 'none'",
             )
             self.end_headers()
             self.wfile.write(data)

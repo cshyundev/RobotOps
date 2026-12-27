@@ -59,6 +59,21 @@ struct Integration {
     ])!)
     precondition(match.contains("match"))
     print("PASS workspace registration and verification")
+    let artifact = commands["artifact"]!
+    _ = await run(commands["workspace"]!.arguments([
+      "action":"project", "json": #"{"project":"qa","title":"Check"}"#
+    ])!)
+    let result = await run(artifact.arguments([
+      "action":"begin", "json": #"{"project":"qa","name":"Measurement","type":"metrics"}"#
+    ])!)
+    let item = try JSONSerialization.jsonObject(with: Data(result.utf8)) as! [String: Any]
+    let stage = URL(fileURLWithPath: item["path"] as! String)
+    try "a,b".write(to: stage.appendingPathComponent("test.csv"), atomically:true, encoding:.utf8)
+    let ref = String(data:try JSONSerialization.data(withJSONObject:["artifact":item["artifact"]!]),encoding:.utf8)!
+    _ = await run(artifact.arguments(["action":"commit","json":ref])!)
+    let checkResult = await run(artifact.arguments(["action":"verify","json":ref])!)
+    precondition(checkResult.contains("match"))
+    print("PASS artifact begin, commit and verify")
     let recipe = clip.appendingPathComponent("job.yaml")
     ops.recipe(try String(contentsOf: recipe, encoding: .utf8), from: recipe)
     await ops.experiment(submit: false)
