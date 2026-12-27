@@ -218,6 +218,7 @@ def serve(
     rows=None,
     *,
     workspace=False,
+    loop=False,
     machine=None,
     peer=None,
 ):
@@ -561,6 +562,8 @@ def serve(
         url += "workspace"
     if machine:
         url += "?machine=" + machine
+    if loop:
+        url += ("&" if machine else "?") + "loop=1"
     if peer:
         print(json.dumps(peer.handshake()), flush=True)
     else:

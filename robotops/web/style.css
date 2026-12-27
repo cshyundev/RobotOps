@@ -123,3 +123,9 @@ aside.empty #family,aside.empty #filter,aside.empty #list{display:none}
 #projectionBar input{width:15px;height:15px;margin:0;accent-color:var(--mint)}
 #projectionBar select{padding:4px;font-size:12px}
 #projectStatus{color:#bcd3da;font-size:11px}
+
+.loopToggle{display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:12px;color:#cddbe1;white-space:nowrap}
+.loopToggle input{margin:0;width:15px;height:15px;accent-color:var(--mint);cursor:pointer}
+#time{font-variant-numeric:tabular-nums}
+#cameraStatus{flex:1;min-width:0}
+.cameraPanel .bar #camera{margin-left:auto}

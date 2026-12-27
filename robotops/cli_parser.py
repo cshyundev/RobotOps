@@ -311,6 +311,11 @@ def _viewer_options(p, name):
             action="store_true",
             help="Open the project and dataset workspace",
         )
+        p.add_argument(
+            "--loop",
+            action="store_true",
+            help="Repeat playback at the end of a recording",
+        )
         p.add_argument("--port", type=int, default=0)
         p.add_argument("--no-open", action="store_true")
 

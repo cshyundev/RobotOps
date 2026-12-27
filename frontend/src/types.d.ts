@@ -120,6 +120,7 @@ interface Photo {
   frame?: number;
 }
 interface PhotoJob {
+  playback: boolean;
   index: number;
   cancel: (() => void)[];
   replace?: number;

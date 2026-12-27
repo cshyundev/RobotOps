@@ -240,6 +240,7 @@ def dispatch():
                 a.port,
                 not a.no_open,
                 workspace=a.workspace,
+                loop=a.loop,
                 **({"machine": target} if target else {}),
             )
         # Allow the viewer's finally block and process resource cleanup to run
@@ -250,6 +251,7 @@ def dispatch():
                 a.port,
                 not a.no_open,
                 workspace=a.workspace,
+                loop=a.loop,
                 **({"machine": target} if target else {}),
             )
         except KeyboardInterrupt:

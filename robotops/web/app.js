@@ -291,7 +291,11 @@ function cameraImage(p, job, retry) {
         }
         const timeout = setTimeout(() => finish(false), 15000);
         job.cancel.push(() => finish(false));
-        img.onload = () => finish(true);
+        // A load event alone can precede decoding. Keep the displayed pixels
+        // until every camera in the new row is ready for the compositor.
+        img.onload = () => {
+            img.decode().then(() => finish(true), () => finish(false));
+        };
         img.onerror = () => finish(false);
         img.src =
             uri("frame", p.id) +
@@ -304,23 +308,24 @@ function cameraImage(p, job, retry) {
                 job.index;
     });
 }
-function requestPhotos(index, replace = false) {
+function requestPhotos(index, replace = false, playback = false) {
     const group = photos;
     if (!group.length)
         return;
     group.want = index;
-    $("cameraStatus").textContent = "행 " + index + " 불러오는 중";
     if (group.job && !replace) {
         queueLatest();
         return;
     }
     cancelPhotos();
-    const job = { index, cancel: [] };
+    const job = { index, playback, cancel: [] };
     group.job = job;
     const retry = replace ? "&retry=" + ++photoBatch : "";
     job.slow = setTimeout(() => {
-        if (photos === group && group.job === job)
+        if (photos === group && group.job === job) {
             $("retryFrame").hidden = false;
+            $("cameraStatus").textContent = "행 " + index + " 불러오는 중";
+        }
     }, 1500);
     // Only complete camera groups can replace the currently visible row.
     Promise.all(group.map((p) => cameraImage(p, job, retry))).then((images) => {
@@ -329,7 +334,16 @@ function requestPhotos(index, replace = false) {
         clearTimeout(job.replace);
         clearTimeout(job.slow);
         group.job = null;
-        if (anim || group.want === index) {
+        if (group.want === index) {
+            const missing = images.filter((x) => !x).length;
+            if (missing && job.playback) {
+                // Don't place a stale image under another row's pose or label.
+                stop();
+                $("cameraStatus").textContent = "행 " + index + " 읽기 실패";
+                $("retryFrame").hidden = false;
+                group.want = index;
+                return;
+            }
             group.forEach((p, k) => {
                 const im = images[k] || new Image();
                 p.im.replaceWith(im);
@@ -342,13 +356,14 @@ function requestPhotos(index, replace = false) {
             });
             redrawProjections();
             $("photos").dataset.frame = String(index);
-            const missing = images.filter((x) => !x).length;
             $("cameraStatus").textContent = missing ? missing + "개 읽기 실패" : "";
             $("cameraStatus").title = missing
                 ? "원본이 바뀌었다면 새로고침하세요."
                 : "";
             $("retryFrame").hidden = !missing;
-            if (lenses.length && i === index && scene)
+            if (job.playback)
+                presentFrame(index, false);
+            else if (lenses.length && i === index && scene)
                 render();
         }
         if (group.want !== index)
@@ -358,7 +373,10 @@ function requestPhotos(index, replace = false) {
 $("retryFrame").onclick = () => {
     if (e) {
         stop();
-        requestPhotos(i, true);
+        const retry = photos.want ?? i;
+        if (retry !== i)
+            presentFrame(retry, false);
+        requestPhotos(retry, true);
     }
 };
 function checklist() {
@@ -600,7 +618,12 @@ function drawProjection(photo, lens) {
     if (!cameraView)
         return "이 행 보정 없음";
     const view = cameraView;
-    const w = (canvas.width = im.naturalWidth), h = (canvas.height = im.naturalHeight);
+    const w = im.naturalWidth, h = im.naturalHeight;
+    if (canvas.width !== w)
+        canvas.width = w;
+    if (canvas.height !== h)
+        canvas.height = h;
+    canvas.getContext("2d").clearRect(0, 0, w, h);
     canvas.hidden = false;
     canvas.dataset.frame = String(frame);
     const ctx = canvas.getContext("2d"), scale = Math.max(0.6, Math.min(w, h) / 440);
@@ -1090,7 +1113,14 @@ function rememberFrame() {
 function setFrame(k, scrubbing = false) {
     if (!e || !Number.isFinite(k))
         return;
-    i = Math.max(0, Math.min(n - 1, Math.round(k)));
+    const index = Math.max(0, Math.min(n - 1, Math.round(k)));
+    requestPhotos(index);
+    presentFrame(index, scrubbing);
+}
+function presentFrame(index, scrubbing) {
+    if (!e)
+        return;
+    i = index;
     clearTimeout(timer);
     if (anim || scrubbing)
         timer = setTimeout(rememberFrame, 140);
@@ -1124,7 +1154,6 @@ function setFrame(k, scrubbing = false) {
                 .slice(0, 8)
                 .map(([k]) => k + "\n" + rowText(k, i, 6))
                 .join("\n\n") || "연결된 상태 없음";
-    requestPhotos(i);
     if (location.pathname.endsWith("/workspace"))
         document.dispatchEvent(new Event("workspace-row"));
     render();
@@ -1135,6 +1164,11 @@ function stop() {
         rememberFrame();
     cancelAnimationFrame(anim);
     anim = 0;
+    if (photos.job?.playback) {
+        cancelPhotos();
+        photos.want = i;
+        $("cameraStatus").textContent = "";
+    }
     queueLatest();
     $("play").textContent = "▶";
 }
@@ -1146,24 +1180,43 @@ function play() {
     if (i === n - 1)
         setFrame(0);
     const ep = current();
+    const timeAt = (row) => ep.clock === "index" ? row / 15 : ep.t[row];
+    const tail = timeAt(n - 1) - timeAt(n - 2);
     let start = performance.now(), base = i;
     $("play").textContent = "Ⅱ";
     function step(now) {
-        let elapsed = ((now - start) * Number($("speed").value)) / 1000, k = i;
-        while (k < n - 1 &&
-            (ep.clock === "index"
-                ? (k + 1 - base) / 15
-                : ep.t[k + 1] - ep.t[base]) <= elapsed)
-            k++;
-        if (k !== i)
-            setFrame(k);
-        if (k < n - 1)
-            anim = requestAnimationFrame(step);
-        else
-            stop();
+        if (e !== ep)
+            return stop();
+        // Only advance the playhead once the image group is decoded. The clock
+        // still selects the latest due row, skipping intermediate rows under load.
+        if (!photos.job) {
+            const elapsed = ((now - start) * Number($("speed").value)) / 1000;
+            const due = (row) => timeAt(row) - timeAt(base);
+            let k = i;
+            if (i === n - 1) {
+                if (!$("loop").checked)
+                    return stop();
+                if (elapsed >= due(n - 1) + tail) {
+                    k = base = 0;
+                    start = now;
+                }
+            }
+            else {
+                while (k < n - 1 && due(k + 1) <= elapsed)
+                    k++;
+            }
+            if (k !== i) {
+                if (photos.length)
+                    requestPhotos(k, false, true);
+                else
+                    presentFrame(k, false);
+            }
+        }
+        anim = requestAnimationFrame(step);
     }
     anim = requestAnimationFrame(step);
 }
+$("loop").checked = new URLSearchParams(location.search).get("loop") === "1";
 $("play").onclick = play;
 $("prev").onclick = () => {
     stop();

@@ -46,6 +46,7 @@ interface AppTags {
   "play": "button";
   "next": "button";
   "speed": "select";
+  "loop": "input";
   "time": "span";
   "jump": "button";
   "idx": "input";

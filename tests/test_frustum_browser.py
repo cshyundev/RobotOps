@@ -189,6 +189,40 @@ def test_projection_switch_and_frame_alignment(browser, tmp_path):
         assert page.evaluate("lenses[2].obj.group.matrix.elements[0]") == pytest.approx(
             0.55
         )
+        # Force slow decoding. The live image, playhead and frustum must match
+        # on every animation tick, including the boundary between repeats.
+        page.check("#loop")
+        page.evaluate("""() => {
+            const decode = HTMLImageElement.prototype.decode;
+            HTMLImageElement.prototype.decode = async function () {
+                await decode.call(this);
+                await new Promise(r=>setTimeout(r,75));
+            };
+            window.samples = [];
+            const tick = () => {
+                const p = photos[0];
+                samples.push([i,p.frame,p.im.naturalWidth,lenses[2].obj.image.visible,
+                              p.canvas.dataset.frame,document.querySelector("#cameraStatus").textContent]);
+                if (anim) requestAnimationFrame(tick);
+            };
+            play();
+            requestAnimationFrame(tick);
+        }""")
+        for _ in range(120):
+            if page.evaluate(
+                "samples.filter((a,k)=>a[0]===0 && samples[k-1]?.[0]===4).length>=2"
+            ):
+                break
+            page.wait_for_timeout(50)
+        else:
+            pytest.fail("Did not wrap twice")
+        page.uncheck("#loop")
+        page.wait_for_selector('#photos[data-frame="4"]')
+        page.get_by_role("button", name="▶", exact=True).wait_for()
+        assert page.evaluate("!anim && i===4")
+        assert page.evaluate(
+            "samples.every(([k,row,w,visible,overlay,status])=>k===row && w===128 && visible && String(row)===overlay && !status)"
+        )
         page.select_option("#lensMode", "off")
         assert not page.evaluate("lenses.some(l=>l.obj?.group.visible)")
         page.set_viewport_size(dict(width=390, height=850))
