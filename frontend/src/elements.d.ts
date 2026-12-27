@@ -19,6 +19,7 @@ interface AppTags {
   "recovery": "section";
   "guide": "p";
   "reloadCatalog": "button";
+  "imagePanel": "section";
   "region": "button";
   "cameraStatus": "small";
   "retryFrame": "button";
@@ -55,11 +56,13 @@ interface AppTags {
   "strip": "canvas";
   "range": "input";
   "sub": "div";
+  "signalPanel": "section";
   "channel": "select";
   "dim": "select";
   "value": "div";
   "plot": "canvas";
   "readout": "div";
+  "checksPanel": "section";
   "counts": "div";
   "checks": "div";
   "drawer": "dialog";

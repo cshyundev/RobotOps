@@ -1,9 +1,10 @@
 // Generated from frontend/src/workspace.ts. Run npm run build in frontend.
 "use strict";
-// The original inspector owns decoding, clock alignment and rendering.
+// The shared viewer owns decoding, clock alignment and rendering.
 // Reparent its actual panels so one row drives every workspace surface.
 var Workspace;
 (function (Workspace) {
+    const { names, leaves, split, substitute } = Dock;
     const node = (q) => document.querySelector(q);
     const html = (s) => String(s)
         .replaceAll("&", "&amp;")
@@ -22,20 +23,12 @@ var Workspace;
     const notice = el("div", undefined, "ws-notice");
     let index, release, eid, info, active;
     const panels = {
-        image: node(".cameraPanel"),
+        image: $("imagePanel"),
         scene: $("three"),
-        signal: node(".bottom .panel"),
-        checks: node(".bottom .panel:last-child"),
+        signal: $("signalPanel"),
+        checks: $("checksPanel"),
         notes: el("section", undefined, "panel notes"),
         values: el("section", undefined, "panel values"),
-    };
-    const names = {
-        image: "카메라",
-        scene: "3D 장면",
-        signal: "신호",
-        checks: "검증 결과",
-        notes: "텍스트 주석",
-        values: "관측값",
     };
     const stash = el("div"), deck = node(".deck"), caption = el("div", undefined, "ws-caption");
     let timeout = 0;
@@ -662,30 +655,6 @@ var Workspace;
                 .join("");
     }
     const paneKeys = Object.keys(names);
-    const leaves = (t) => typeof t === "string" ? [t] : [...leaves(t.first), ...leaves(t.second)];
-    const split = (first, second, direction = "x", ratio = 0.5) => ({ first, second, direction, ratio });
-    function substitute(t, p, replace) {
-        if (typeof t === "string")
-            return t === p ? replace : t;
-        let first = substitute(t.first, p, replace), second = substitute(t.second, p, replace);
-        return first && second ? { ...t, first, second } : first || second;
-    }
-    function dock(src, target, zone) {
-        if (src === target)
-            return;
-        function swap(t) {
-            if (typeof t === "string")
-                return t === src ? target : t === target ? src : t;
-            return { ...t, first: swap(t.first), second: swap(t.second) };
-        }
-        if (zone === "center")
-            return commit(swap(active.tree));
-        const rest = substitute(active.tree, src, null);
-        const dir = zone === "top" || zone === "bottom" ? "y" : "x";
-        return commit(substitute(rest, target, zone === "left" || zone === "top"
-            ? split(src, target, dir)
-            : split(target, src, dir)));
-    }
     function defaultLayout() {
         const ep = current();
         const image = ep.cameras.length > 0, scene = !!(ep.cloud ||
@@ -705,7 +674,7 @@ var Workspace;
             created: "",
         };
     }
-    let writing = false, expanded = null;
+    let writing = false;
     const pref = () => "robotops:" +
         (remoteMachine ? remoteMachine + ":" : "") +
         release.release +
@@ -757,17 +726,18 @@ var Workspace;
     }
     function use(l) {
         active = l;
-        expanded = null;
         const recent = index.recent[release.release], name = l.revision ? l.name : null;
         if (recent?.episode !== eid || recent.name !== name) {
             index.recent[release.release] = { episode: eid, name };
             void api("select", { ...selection(), name }).catch(fail);
         }
-        if (current().cameras.length) {
-            $("camera").value = l.camera || $("camera").options[0].value;
+        const camera = l.camera || $("camera").options[0]?.value;
+        if (camera && $("camera").value !== camera) {
+            $("camera").value = camera;
             cameras();
             if (scene && lenses.length)
                 lensOptions();
+            requestPhotos(i);
         }
         if ($("channel").options.length) {
             const signal = l.signal?.startsWith("capture_ts_ns.")
@@ -782,7 +752,8 @@ var Workspace;
         }
         controls();
         paint();
-        setFrame(i);
+        graph();
+        render();
     }
     function controls() {
         const toolbar = node("#workspaceTools");
@@ -818,110 +789,8 @@ var Workspace;
             }, "추가");
         });
     }
-    const resize = new ResizeObserver(() => {
-        if (e) {
-            graph();
-            render();
-        }
-    });
     function paint() {
-        resize.disconnect();
-        const root = node("#board");
-        const pieces = leaves(active.tree);
-        stash.append(...Object.values(panels));
-        function build(t) {
-            if (typeof t === "string") {
-                const card = el("section", undefined, "ws-pane"), bar = el("div", undefined, "ws-handle");
-                card.dataset.panel = t;
-                bar.append(el("strong", "⠿　" + names[t]), el("span", undefined, "space"));
-                const zoom = el("button", expanded ? "복귀" : "⛶");
-                zoom.onclick = () => {
-                    expanded = expanded ? null : t;
-                    paint();
-                };
-                bar.append(zoom);
-                if (pieces.length > 1) {
-                    const close = el("button", "×");
-                    close.title = "패널 닫기";
-                    close.onclick = () => void commit(substitute(active.tree, t, null));
-                    bar.append(close);
-                }
-                bar.onpointerdown = (ev) => {
-                    if (expanded || ev.button || ev.target instanceof HTMLButtonElement)
-                        return;
-                    ev.preventDefault();
-                    bar.setPointerCapture(ev.pointerId);
-                    let over = null, zone = "";
-                    bar.onpointermove = (v) => {
-                        over?.removeAttribute("data-drop");
-                        over =
-                            document
-                                .elementFromPoint(v.clientX, v.clientY)
-                                ?.closest(".ws-pane") ?? null;
-                        if (!over || over === card)
-                            return;
-                        const rect = over.getBoundingClientRect(), x = (v.clientX - rect.left) / rect.width, y = (v.clientY - rect.top) / rect.height, dist = [x, 1 - x, y, 1 - y, 0.26];
-                        zone = ["left", "right", "top", "bottom", "center"][dist.indexOf(Math.min(...dist))];
-                        over.dataset.drop = zone;
-                    };
-                    bar.onpointerup = () => {
-                        const target = over?.dataset.panel;
-                        if (target && target !== t)
-                            void dock(t, target, zone);
-                    };
-                    bar.onlostpointercapture = () => {
-                        over?.removeAttribute("data-drop");
-                        bar.onpointermove = null;
-                        bar.onpointerup = null;
-                    };
-                };
-                card.append(bar, panels[t]);
-                resize.observe(card);
-                return card;
-            }
-            const group = el("div", undefined, "ws-split " + t.direction), a = build(t.first), grip = el("div", undefined, "ws-grip"), b = build(t.second);
-            const set = (n) => {
-                a.style.flex = String(n);
-                b.style.flex = String(1 - n);
-            };
-            set(t.ratio);
-            group.append(a, grip, b);
-            grip.title = "끌어서 크기 조절";
-            grip.onpointerdown = (ev) => {
-                ev.preventDefault();
-                grip.setPointerCapture(ev.pointerId);
-                const box = group.getBoundingClientRect();
-                let r = t.ratio;
-                grip.onpointermove = (v) => {
-                    r = Math.min(0.9, Math.max(0.1, t.direction === "x"
-                        ? (v.clientX - box.left) / box.width
-                        : (v.clientY - box.top) / box.height));
-                    set(r);
-                };
-                grip.onpointerup = () => {
-                    function resized(branch) {
-                        if (typeof branch === "string")
-                            return branch;
-                        if (branch === t)
-                            return { ...branch, ratio: r };
-                        return {
-                            ...branch,
-                            first: resized(branch.first),
-                            second: resized(branch.second),
-                        };
-                    }
-                    if (r !== t.ratio)
-                        void commit(resized(active.tree));
-                };
-                grip.onlostpointercapture = () => {
-                    grip.onpointermove = null;
-                    grip.onpointerup = null;
-                };
-            };
-            return group;
-        }
-        root.replaceChildren(build(expanded ?? active.tree));
-        follow();
+        Dock.mount(node("#board"), active.tree, panels, stash, (tree) => void commit(tree), follow);
     }
     async function viewer() {
         const r = release;

@@ -94,6 +94,7 @@ def test_real_browser(tmp_path):
             page.evaluate("setFrame(5)")
             assert page.evaluate("dots[0][0].visible")
             check_graph_cache(page)
+            check_docking(page, sync)
             held = []
             page.route("**/episode?id=b*", lambda route: held.append(route), times=1)
             page.click("#review")
@@ -364,3 +365,31 @@ def check_history(page, tmp_path, sync):
     sync.expect(box).to_contain_text("검색 결과가 없습니다.")
     page.click("#jobReset")
     sync.expect(box).to_contain_text("1–30 / 34")
+
+
+def check_docking(page, sync):
+    def pane(key):
+        return page.locator(f'[data-panel="{key}"]')
+
+    assert page.title() == "RobotOps · Viewer"
+    assert page.evaluate(
+        "document.querySelector('#board').scrollHeight <= document.querySelector('#board').clientHeight+1"
+    )
+    pane("checks").get_by_title("패널 닫기").click()
+    sync.expect(pane("checks")).to_have_count(0)
+    page.click("#addPanel")
+    page.select_option("#newPanel", "checks")
+    page.select_option("#anchor", "image")
+    page.select_option("#dir", "left")
+    page.click("#confirm")
+    assert pane("checks").bounding_box()["x"] < pane("image").bounding_box()["x"]
+    pane("image").locator(".ws-handle").drag_to(pane("signal"))
+    assert pane("image").bounding_box()["y"] > pane("signal").bounding_box()["y"]
+    pane("image").get_by_title("패널 확대").click()
+    sync.expect(page.locator(".ws-pane")).to_have_count(1)
+    pane("image").get_by_title("배치로 돌아가기").click()
+    page.reload()
+    page.wait_for_selector('#photos[data-frame="5"]')
+    assert pane("image").bounding_box()["y"] > pane("signal").bounding_box()["y"]
+    page.click("#resetLayout")
+    assert pane("image").bounding_box()["y"] < pane("signal").bounding_box()["y"]

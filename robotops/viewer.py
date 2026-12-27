@@ -367,6 +367,8 @@ def serve(
                     "index.html",
                     "style.css",
                     "app.js",
+                    "dock.js",
+                    "dock.css",
                     "frustum.js",
                     "projection.js",
                     "review.js",

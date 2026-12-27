@@ -1363,7 +1363,8 @@ $("clearFilters").onclick = () => {
     $("filter").focus();
 };
 $("save").disabled = $("near").disabled = true;
-if (!location.pathname.endsWith("/workspace"))
+if (!location.pathname.endsWith("/workspace")) {
+    Dock.standalone();
     get("catalog?details=1")
         .then(({ episodes: rows, sources }) => {
         catalog = rows;
@@ -1398,3 +1399,4 @@ if (!location.pathname.endsWith("/workspace"))
         choose(id || rows[0].id, params.has("frame") ? Number(params.get("frame").trim() || NaN) : null, params.get("cam"));
     })
         .catch((err) => recovery("시연 목록을 읽지 못했습니다", "터미널에서 등록 오류를 확인하고 수정한 다음 목록을 다시 읽으세요.", String(err)));
+}

@@ -1,0 +1,264 @@
+#board {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.ws-split {
+  display: flex;
+  flex: 1;
+}
+.ws-split.y {
+  flex-direction: column;
+}
+.ws-pane {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  background: var(--panel, var(--pane));
+  border: 1px solid #35404a;
+  border-radius: 10px;
+  overflow: hidden;
+}
+.ws-pane[data-drop]:after {
+  position: absolute;
+  content: "위치 교환";
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: #65efc333;
+  border: 2px solid var(--mint);
+  z-index: 10;
+  pointer-events: none;
+}
+.ws-pane[data-drop="left"]:after {
+  right: 50%;
+  content: "왼쪽 분할";
+}
+.ws-pane[data-drop="right"]:after {
+  left: 50%;
+  content: "오른쪽 분할";
+}
+.ws-pane[data-drop="top"]:after {
+  bottom: 50%;
+  content: "위 분할";
+}
+.ws-pane[data-drop="bottom"]:after {
+  top: 50%;
+  content: "아래 분할";
+}
+.ws-grip {
+  width: 10px;
+  cursor: col-resize;
+  position: relative;
+  touch-action: none;
+  flex: none;
+}
+.ws-grip:after {
+  position: absolute;
+  content: "";
+  inset: calc(50% - 14px) 4px;
+  background: #47535f;
+  border-radius: 4px;
+}
+.y > .ws-grip {
+  height: 10px;
+  width: auto;
+  cursor: row-resize;
+}
+.y > .ws-grip:after {
+  inset: 4px calc(50% - 14px);
+}
+.ws-grip:hover:after {
+  background: var(--mint);
+}
+.ws-handle {
+  display: flex;
+  align-items: center;
+  font-size: 12.5px;
+  padding: 0 8px 0 13px;
+  height: 36px;
+  flex: none;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+  background: #20272d;
+  border-bottom: 1px solid var(--edge, var(--line));
+  gap: 3px;
+}
+.ws-handle button,
+.ws-entry button {
+  padding: 2px 7px;
+  border: none;
+  color: #b9c8d4;
+  background: none;
+  font-size: 16px;
+}
+.ws-handle button:hover,
+.ws-entry button:hover {
+  color: var(--mint);
+}
+.ws-pane .panel {
+  flex: 1;
+  border-radius: 0;
+  border: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  background: #141a1f;
+}
+.ws-pane .bar {
+  flex: none;
+  height: 35px;
+  padding: 0 10px;
+  font-size: 12px;
+  gap: 6px;
+}
+.ws-pane .bar select {
+  padding: 3px 8px;
+}
+.ws-pane .bar b {
+  font-size: 12px;
+}
+.ws-pane .screen {
+  height: auto;
+  flex: 1;
+  min-height: 92px;
+}
+.ws-pane #plot {
+  min-height: 48px;
+  flex: 1;
+}
+.ws-pane #checks {
+  height: auto;
+}
+
+main #board {
+  height: clamp(465px, calc(100dvh - 300px), 1100px);
+  flex: none;
+}
+main.loading #board,
+main.loading .dock-tools {
+  display: none;
+}
+main .title {
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+main #facts {
+  margin-left: auto;
+}
+main .deck {
+  margin: 10px 0 0;
+}
+.dock-tools {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+}
+.dock-tools > * {
+  padding: 6px 9px;
+  font-size: 12px;
+}
+#addPanel,
+#confirm {
+  color: #0c2d24;
+  background: var(--mint);
+  border-color: var(--mint);
+  font-weight: 650;
+}
+.ws-handle {
+  height: 31px;
+  letter-spacing: 0.01em;
+}
+.ws-handle strong {
+  font-weight: 600;
+  color: #dce8f1;
+}
+.ws-handle:hover {
+  background: #24323a;
+}
+.ws-handle:active {
+  cursor: grabbing;
+}
+.ws-pane .bar b:not(#sceneTitle) {
+  display: none;
+}
+.ws-pane .bar #sceneTitle {
+  color: var(--muted);
+  font-weight: 400;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ws-pane .bar #counts {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ws-pane .panel {
+  margin: 0;
+  scrollbar-width: thin;
+}
+.ws-pane #checks {
+  min-height: 75px;
+  flex: 1;
+}
+.ws-pane .screen {
+  min-height: 105px;
+}
+.ws-pane #photos.multi {
+  min-height: calc(90px * var(--cameraRows));
+}
+.ws-pane .cameraPanel .bar {
+  display: flex;
+  justify-content: flex-end;
+}
+.ws-pane #value {
+  font-size: 17px;
+  padding: 6px 12px 0;
+}
+.ws-pane #readout {
+  flex: none;
+  padding: 3px 12px 7px;
+  font-size: 11px;
+}
+.ws-pane #plot {
+  flex: 1 0 54px;
+  min-height: 54px;
+}
+.dock-dialog {
+  padding: 22px;
+  width: min(410px, 92vw);
+  line-height: 1.6;
+}
+.dock-dialog h2 {
+  margin: 0 0 16px;
+  font-size: 18px;
+}
+.dock-dialog label {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+.dock-dialog label select {
+  min-width: 58%;
+}
+.dock-dialog > button {
+  float: right;
+  margin-left: 8px;
+  padding: 6px 20px;
+}
+@media (max-width: 850px) {
+  main #board {
+    height: 650px;
+  }
+  .ws-pane #photos.multi {
+    min-height: calc(90px * var(--compactRows));
+  }
+  main .dock-tools {
+    flex-wrap: wrap;
+  }
+}

@@ -1511,7 +1511,8 @@ $("clearFilters").onclick = () => {
   $("filter").focus();
 };
 $("save").disabled = $("near").disabled = true;
-if (!location.pathname.endsWith("/workspace"))
+if (!location.pathname.endsWith("/workspace")) {
+  Dock.standalone();
   get<{ episodes: EpisodeInfo[]; sources: Registration[] }>("catalog?details=1")
     .then(({ episodes: rows, sources }) => {
       catalog = rows;
@@ -1561,3 +1562,4 @@ if (!location.pathname.endsWith("/workspace"))
         String(err),
       ),
     );
+}
