@@ -1,11 +1,15 @@
 import argparse
+import hashlib
+import http.server
 import json
+import subprocess
 import sys
+import threading
 from pathlib import Path
 
 import numpy as np
 import pytest
-from safetensors.numpy import save_file
+from safetensors.numpy import save, save_file
 
 from robotops import cli, cli_help, hub, jobs
 from robotops.util import read, write
@@ -90,3 +94,74 @@ def test_install_checks_assets_before_switching(tmp_path, monkeypatch, capsys):
         hub.snapshot("embedding")
     with pytest.raises(ValueError):
         hub.install("../bad", rev, activate=True)
+
+
+def test_model_download_to_empty_cache(tmp_path):
+    """A disposable loopback Hub exercises the actual download and cache paths."""
+    revision = "c" * 40
+    repo = "facebook/dinov2-base"
+    files = {
+        "model.safetensors": save({"test": np.ones(2)}),
+        "config.json": b'{"model_type":"dinov2"}',
+        "preprocessor_config.json": b'{"image_processor_type":"image"}',
+    }
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def respond(self, head=False):
+            if self.path.startswith("/api/models/" + repo + "/revision/"):
+                data = json.dumps(
+                    dict(
+                        id=repo,
+                        sha=revision,
+                        siblings=[dict(rfilename=k) for k in files],
+                    )
+                ).encode()
+            else:
+                data = files.get(self.path.split("/")[-1])
+                if not data:
+                    self.send_error(404)
+                    return
+            self.send_response(200)
+            self.send_header("X-Repo-Commit", revision)
+            self.send_header("ETag", '"' + hashlib.sha256(data).hexdigest() + '"')
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            if not head:
+                self.wfile.write(data)
+
+        def do_GET(self):
+            self.respond()
+
+        def do_HEAD(self):
+            self.respond(True)
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        tmp = str(tmp_path)
+        env = dict(
+            PYTHONPATH=str(Path(__file__).resolve().parents[1]),
+            HOME=tmp,
+            PATH="/usr/bin:/bin",
+            ROBOTOPS_HOME=tmp + "/state",
+            HF_HOME=tmp + "/hf",
+            HF_ENDPOINT="http://127.0.0.1:%d" % srv.server_port,
+            HF_HUB_DISABLE_IMPLICIT_TOKEN="1",
+            HF_HUB_DISABLE_TELEMETRY="1",
+            HF_HUB_DISABLE_XET="1",
+        )
+        cli = [sys.executable, "-B", "-m", "robotops.cli"]
+        subprocess.run(
+            cli + ["download", "embedding", revision, "--activate"],
+            env=env,
+            check=True,
+            timeout=25,
+        )
+        env["HF_HUB_OFFLINE"] = "1"
+        r = json.loads(
+            subprocess.check_output(cli + ["models", "--json"], env=env, timeout=20)
+        )
+        assert r["models"][1]["revision"] == revision
+    finally:
+        srv.shutdown()
+        srv.server_close()
