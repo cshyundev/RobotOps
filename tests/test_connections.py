@@ -52,6 +52,13 @@ def test_mcp(tmp_path, monkeypatch):
         dict(rows=[dict(id=k, frame=1) for k in ("one", "two")]),
     )
     np.save(tmp_path / "Search/embeddings.npy", np.eye(2))
+    from robotops import workspace, util
+
+    monkeypatch.setattr(util, "STATE", tmp_path)
+    item = workspace.execute(
+        "register", dict(dataset="one", title="One", path=str(tmp_path / "one.npz"))
+    )
+    sel = dict(release="one@r1", episode=next(iter(item["episodes"])))
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
 
@@ -72,7 +79,39 @@ def test_mcp(tmp_path, monkeypatch):
                     "enqueue_inference",
                     "find_similar",
                     "list_issues",
+                    "workspace_query",
+                    "workspace_edit",
                 }
+                for action, body in [
+                    ("schema", {}),
+                    ("list", {}),
+                    ("verify", {"release": "one@r1"}),
+                    ("inspect", sel),
+                    ("sample", sel),
+                ]:
+                    result = await sess.call_tool(
+                        "workspace_query", dict(action=action, request=body)
+                    )
+                    assert not result.isError, result
+                for action, fields in [
+                    ("layout", dict(name="Review", tree="image")),
+                    ("draft", dict(notes=[])),
+                ]:
+                    payload = dict(
+                        action=action, request=dict(**sel, previous=0, **fields)
+                    )
+                    assert not (await sess.call_tool("workspace_edit", payload)).isError
+                    assert (await sess.call_tool("workspace_edit", payload)).isError
+                assert (
+                    await sess.call_tool(
+                        "workspace_query", dict(action="resolve", request=sel)
+                    )
+                ).isError
+                assert (
+                    await sess.call_tool(
+                        "workspace_edit", dict(action="report", request={})
+                    )
+                ).isError
                 similar = await sess.call_tool(
                     "find_similar", dict(episode_id="one", frame=1)
                 )
