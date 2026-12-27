@@ -3,6 +3,36 @@
 import json
 import weakref
 
+import numpy as np
+
+try:
+    from ._robotops_native import numeric
+except ModuleNotFoundError as exc:
+    if exc.name != __package__ + "._robotops_native":
+        raise
+    numeric = None
+
+
+def supported(x):
+    return x.ndim in (1, 2) and x.size >= 128 and x.dtype == np.float64
+
+
+def arrays(value):
+    """Only descend into known mapping fields. Other values use strict JSON."""
+    if numeric is None:
+        return encode(value)
+    if isinstance(value, np.ndarray):
+        return numeric(value.tobytes(), value.shape[1] if value.ndim == 2 else None)
+    if isinstance(value, dict) and all(isinstance(k, str) for k in value):
+        return (
+            b"{"
+            + b",".join(
+                encode(key) + b":" + arrays(item) for key, item in value.items()
+            )
+            + b"}"
+        )
+    return encode(value)
+
 
 def encode(value):
     return json.dumps(

@@ -8,3 +8,6 @@ __pycache__/
 *.log
 .env
 dist/
+
+/native/target/
+/robotops/_robotops_native*.so

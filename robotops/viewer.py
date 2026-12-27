@@ -28,12 +28,14 @@ from .util import file_stamp
 WEB = Path(__file__).with_name("web")
 
 
-def clean(a, precision=6):
+def clean(a, precision=6, *, packed=False):
     raw = np.asarray(a).astype(float, copy=False)
     with np.errstate(over="ignore", invalid="ignore"):
         x = raw.round(precision)
     # Keep at least three significant digits for small signals.
     x = np.where((np.abs(raw) < 10 ** (3 - precision)) | ~np.isfinite(x), raw, x)
+    if packed and wire.numeric is not None and wire.supported(x):
+        return x
     if np.isfinite(x).all():
         return x.tolist()
     return np.where(np.isfinite(x), x, None).tolist()
@@ -99,7 +101,7 @@ def robot_edges(e):
     ]
 
 
-def _series(e):
+def _series(e, *, packed=False):
     origin = int(e.t[0]) if wide_integer(e.t) else 0
     data = {}
     exact = {}
@@ -123,17 +125,17 @@ def _series(e):
         x = v.reshape(len(v), -1)
         if k.startswith("capture_ts_ns."):
             x = capture_difference(x, x[0]) * 1e-9
-            data[k + " Δs"] = clean(x, 9)
+            data[k + " Δs"] = clean(x, 9, packed=packed)
             continue
         if wide_integer(x):
             exact[k] = x.astype(str).tolist()
-        data[k] = clean(x)
+        data[k] = clean(x, packed=packed)
     return dict(
         t=timeline,
         exact_integers=exact,
-        paths={k: clean(x) for k, x in e.paths.items()},
+        paths={k: clean(x, packed=packed) for k, x in e.paths.items()},
         signals=data,
-        q=clean(e.robot.get("q", [])),
+        q=clean(e.robot.get("q", []), packed=packed),
     )
 
 
@@ -178,7 +180,7 @@ def _mesh(e, shapes):
         **shapes,
         edges=robot_edges(e),
         matrix={
-            k: clean(m[:, :3, :].reshape(len(e), 12))
+            k: clean(m[:, :3, :].reshape(len(e), 12), packed=True)
             for k, m in e.robot["links"].items()
         },
     )
@@ -524,14 +526,16 @@ def serve(port=8764, launch=True, rows=None, *, demo=False):
                             )
                     # Recheck calibration, hands, validation and job status on
                     # every request. Only immutable in-memory arrays are shared.
-                    series = series_cache.get(e, lambda: wire.encode(_series(e)))
+                    series = series_cache.get(
+                        e, lambda: wire.arrays(_series(e, packed=True))
+                    )
                     return self.send(wire.combine(wire.encode(obj), series))
                 if page == "mesh":
                     # visuals checks the XML and file identities on every call.
                     shapes = visuals(e.robot["path"])
                     return self.send(
                         mesh_cache.get(
-                            e, lambda: wire.encode(_mesh(e, shapes)), visuals=shapes
+                            e, lambda: wire.arrays(_mesh(e, shapes)), visuals=shapes
                         )
                     )
                 return self.send(
