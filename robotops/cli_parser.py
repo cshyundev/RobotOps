@@ -1,0 +1,431 @@
+"""Build CLI and desktop input definitions without dispatching commands."""
+
+import argparse
+
+from . import jobs
+
+POSITIONALS = {
+    "commands": [],
+    "artifact": [],
+    "workspace": [],
+    "machine": [],
+    "catalog": [],
+    "similar": ["id"],
+    "issues": [],
+    "sources": [],
+    "remove": ["name"],
+    "relocate": ["name", "path"],
+    "doctor": [],
+    "selftest": [],
+    "add": ["name", "path"],
+    "check": ["id"],
+    "view": [],
+    "demo": [],
+    "audit": ["out"],
+    "diff": ["before", "after"],
+    "report": ["audit", "out"],
+    "watch": ["out"],
+    "gpu": [],
+    "index": ["out"],
+    "models": [],
+    "download": ["task", "revision"],
+    "fetch": ["url", "sha256", "out"],
+    "submit": ["file"],
+    "plan": ["file"],
+    "status": [],
+    "wait": ["id"],
+    "logs": ["id"],
+    "results": ["id"],
+    "verify": [],
+    "export-job": ["id", "out"],
+    "preview": ["id", "out"],
+    "retry": ["id"],
+    "resume": ["id"],
+    "worker": [],
+    "cancel": ["id"],
+    "_step": ["id", "index"],
+    "mcp": [],
+    "inspect": ["path", "out"],
+    "lookup": ["index", "query"],
+    "export": ["id", "out"],
+    "lineage": ["id"],
+    "remote": ["host", "file"],
+}
+
+
+def command_parser():
+    from .cli_help import DESCRIPTIONS, NOTES, guide, release
+
+    parser = argparse.ArgumentParser(
+        prog="robotctl",
+        description="RobotOps · 로봇 시연 검사와 실험 관리",
+        epilog=guide(),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument(
+        "-V",
+        "--version",
+        action="version",
+        version=f"RobotOps {release()}",
+        help="RobotOps 버전 표시",
+    )
+    sub = parser.add_subparsers(dest="cmd", required=True, metavar="COMMAND")
+    for name, args in POSITIONALS.items():
+        p = sub.add_parser(
+            name,
+            description=DESCRIPTIONS.get(name),
+            epilog=NOTES.get(name),
+            formatter_class=argparse.RawDescriptionHelpFormatter,
+        )
+        for key in args:
+            p.add_argument(key)
+        _scope_options(p, name)
+        _review_options(p, name)
+        _environment_options(p, name)
+        _search_options(p, name)
+        _viewer_options(p, name)
+        _verify_options(p, name)
+        _jobs_options(p, name)
+        _changes_options(p, name)
+    return parser, sub.choices
+
+
+def _scope_options(p, name):
+    if name in (
+        "workspace",
+        "artifact",
+        "catalog",
+        "submit",
+        "logs",
+        "status",
+        "view",
+    ):
+        hosts = p.add_mutually_exclusive_group()
+        hosts.add_argument("--machine", help="Registered SSH machine ID")
+        if name in ("workspace", "artifact"):
+            hosts.add_argument(
+                "--all-machines",
+                action="store_true",
+                help="Local and cached remote descriptors for list/search",
+            )
+    if name == "logs":
+        p.add_argument(
+            "--follow",
+            action="store_true",
+            help="Poll the log tail until the job leaves the queue",
+        )
+    if name in ("workspace", "artifact", "machine"):
+        if name == "machine":
+            from .machine_schema import ACTIONS
+        elif name == "workspace":
+            from .workspace_schema import ACTIONS
+        else:
+            from .artifact_schema import ACTIONS
+
+            p.add_argument(
+                "--dry-run",
+                action="store_true",
+                help="Only for gc. Cleanup is always a proposal.",
+            )
+
+        p.add_argument("action", choices=["schema", *ACTIONS])
+        src = p.add_mutually_exclusive_group()
+        src.add_argument("--json", help="Request object as JSON")
+        src.add_argument("--file", help="Read a JSON object from a file or - for stdin")
+
+
+def _review_options(p, name):
+    if name in ("check", "audit", "issues"):
+        p.add_argument(
+            "--deep",
+            action="store_true",
+            help="저장된 전체 디코딩 결과 읽기"
+            if name == "issues"
+            else "영상 전체 디코딩 포함",
+        )
+    if name == "export":
+        p.add_argument(
+            "--portable",
+            action="store_true",
+            help="Omit local source paths and keep only duration and camera intrinsics from extra metadata",
+        )
+        p.add_argument(
+            "--omit-labels",
+            action="store_true",
+            help="Exclude annotation segments from the exported metadata",
+        )
+    if name == "report":
+        p.add_argument(
+            "--omit-notes",
+            action="store_true",
+            help="Remove all free-text check notes from the exported file",
+        )
+        p.add_argument(
+            "--issues-only",
+            action="store_true",
+            help="Include only WARN and FAIL in JSON output",
+        )
+    if name == "watch":
+        p.add_argument("--no-open", action="store_true")
+        p.add_argument(
+            "--once",
+            action="store_true",
+            help="Print one basic or deep audit checkpoint as JSON without launching or resuming. Exit 3 while unfinished.",
+        )
+    if name == "diff":
+        p.add_argument("--html")
+        p.add_argument("--gate", action="store_true")
+        p.add_argument(
+            "--strict",
+            action="store_true",
+            help="Gate and require matching recorded row and validation rule fingerprints",
+        )
+        p.add_argument("--summary", action="store_true")
+    if name == "similar":
+        p.add_argument("--frame", type=int, required=True)
+        p.add_argument("--limit", type=int, default=8)
+    if name == "issues":
+        p.add_argument(
+            "--sources",
+            action="store_true",
+            help="Compare the selected saved episodes with current inputs and rules, exit 2 for differences",
+        )
+        p.add_argument("--id")
+        p.add_argument("--key", help="Filter by an exact check key")
+        p.add_argument(
+            "--frame-limit",
+            type=int,
+            default=12,
+            help="Return up to 1..100 frame numbers per finding",
+        )
+        p.add_argument(
+            "--frame-offset",
+            type=int,
+            default=0,
+            help="Skip this many frame numbers in each finding",
+        )
+        p.add_argument("--limit", type=int, default=40)
+        p.add_argument("--offset", type=int, default=0)
+    if name == "audit":
+        p.add_argument("--ids", nargs="+", help="선택할 시연 ID 목록")
+        p.add_argument(
+            "--resume", action="store_true", help="변경되지 않은 검사 기록 재사용"
+        )
+        p.add_argument(
+            "--json",
+            action="store_true",
+            help="Write the final summary alone to stdout and send progress to stderr",
+        )
+        p.add_argument(
+            "--selection-sha256",
+            help="With --resume, require the saved selection digest before scanning",
+        )
+
+
+def _environment_options(p, name):
+    if name == "selftest":
+        p.add_argument("--models", action="store_true")
+    if name == "models":
+        p.add_argument(
+            "--json",
+            action="store_true",
+            help="Show cache, runtime and tested revisions",
+        )
+    if name == "download":
+        p.add_argument(
+            "--offline", action="store_true", help="Only use the local cache"
+        )
+        p.add_argument(
+            "--activate",
+            action="store_true",
+            help="Use this checked revision by default in this workspace",
+        )
+    if name == "mcp":
+        p.add_argument(
+            "--probe",
+            action="store_true",
+            help="Start the local stdio server, list tools and exit",
+        )
+    if name == "doctor":
+        from .hub import MODELS
+
+        p.add_argument("--gpu", action="store_true")
+        p.add_argument(
+            "--weights",
+            nargs="*",
+            metavar="MODEL",
+            choices=tuple(MODELS),
+            help="Hash local weights and check cache names (depth, embedding, siglip; default all)",
+        )
+
+
+def _search_options(p, name):
+    if name == "index":
+        p.add_argument(
+            "--samples",
+            type=int,
+            default=3,
+            help="시연별 대표 영상 수 (1~12, 기본 3)",
+        )
+        p.add_argument(
+            "--device",
+            choices=("auto", "cpu", "mps", "cuda"),
+            default="auto",
+            help="특징 추출 장치 선택 (기본 auto)",
+        )
+        p.add_argument("--ids", nargs="+", help="선택할 시연 ID 목록")
+        p.add_argument(
+            "--allow-partial",
+            action="store_true",
+            help="일부 시연에 실패해도 색인 저장",
+        )
+        p.add_argument(
+            "--force",
+            action="store_true",
+            help="시연별 색인 캐시를 쓰지 않고 대표 프레임 다시 읽기",
+        )
+    if name == "lookup":
+        p.add_argument("--kind")
+        p.add_argument("--offset", type=int, default=0)
+        p.add_argument("--limit", type=int, default=40)
+    if name == "inspect":
+        p.add_argument("--html")
+
+
+def _viewer_options(p, name):
+    if name == "catalog":
+        p.add_argument("--family")
+    if name == "demo":
+        demo_export = p.add_mutually_exclusive_group()
+        demo_export.add_argument(
+            "--export-project",
+            metavar="DIR",
+            help="Write a synthetic RGB recording, CPU job, signal export and instructions in a new directory",
+        )
+        demo_export.add_argument(
+            "--export-signals",
+            metavar="DIR",
+            help="Export and verify the synthetic numerical recording without starting a viewer",
+        )
+    if name == "view":
+        p.add_argument(
+            "--workspace",
+            action="store_true",
+            help="Open the project and dataset workspace",
+        )
+    if name in ("view", "demo"):
+        p.add_argument("--port", type=int, default=0)
+        p.add_argument("--no-open", action="store_true")
+
+
+def _verify_options(p, name):
+    if name == "verify":
+        target = p.add_mutually_exclusive_group(required=True)
+        target.add_argument("id", nargs="?")
+        target.add_argument(
+            "--signals",
+            metavar="PATH",
+            help="Verify a signals export directory or NPZ without registering it",
+        )
+        target.add_argument(
+            "--search",
+            metavar="DIR",
+            help="Check saved visual search records and embeddings",
+        )
+        target.add_argument(
+            "--index",
+            metavar="JSON",
+            help="Check the source files of a saved inspect index",
+        )
+        p.add_argument(
+            "--root",
+            metavar="PATH",
+            help="Current source directory or file for --index",
+        )
+        target.add_argument(
+            "--audit",
+            metavar="DIR",
+            help="Check a complete saved audit without opening the sources",
+        )
+        target.add_argument(
+            "--folder",
+            metavar="DIR",
+            help="Read a completed job directory without changing local state",
+        )
+        p.add_argument(
+            "--sources",
+            action="store_true",
+            help="Compare saved search, audit or job audit fingerprints with current sources",
+        )
+        p.add_argument(
+            "--inputs",
+            action="store_true",
+            help="Check current inference frames and timestamps against the submitted plan",
+        )
+        p.add_argument(
+            "--models",
+            action="store_true",
+            help="Compare job or search model files with local snapshots, without downloading",
+        )
+
+
+def _jobs_options(p, name):
+    if name in ("plan", "submit"):
+        p.add_argument(
+            "--base-dir", help="Resolve relative inspect paths from this directory"
+        )
+    if name == "wait":
+        p.add_argument(
+            "--timeout",
+            type=float,
+            default=300,
+            help="Maximum seconds to observe, default 300. Use 0 for a single snapshot.",
+        )
+        p.add_argument(
+            "--progress",
+            action="store_true",
+            help="Print job state and step changes to stderr",
+        )
+    if name == "status":
+        p.add_argument("id", nargs="?", help="Read this job only")
+        p.add_argument(
+            "--summary",
+            action="store_true",
+            help="Count states and identify jobs waiting for model packages in this environment",
+        )
+        p.add_argument("--state", choices=(*jobs.JOB_STATES, "unreadable"))
+        p.add_argument("--offset", type=int)
+        p.add_argument("--limit", type=int)
+    if name == "logs":
+        p.add_argument(
+            "--lines",
+            type=int,
+            help="Last 1..10000 lines within the final 1 MiB. Default is the last 16000 characters.",
+        )
+    if name == "preview":
+        p.add_argument("--step", type=int, default=0)
+    if name in ("submit", "resume", "retry"):
+        p.add_argument(
+            "--queue-only",
+            action="store_true",
+            help="Queue without starting a worker",
+        )
+    if name == "worker":
+        p.add_argument(
+            "--id",
+            action="append",
+            metavar="ID",
+            help="Run only this queued job if the queue lock is free",
+        )
+    if name == "lineage":
+        p.add_argument(
+            "registry",
+            nargs="?",
+            help="Optional v1 registry URL. Omit for a local receipt.",
+        )
+        p.add_argument("--publish", action="store_true")
+
+
+def _changes_options(p, name):
+    if name in ("remote", "add", "remove", "relocate"):
+        p.add_argument("--dry-run", action="store_true")
