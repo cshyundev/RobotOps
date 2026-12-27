@@ -43,7 +43,16 @@ function labelFrame(ms) {
     return lo < n ? lo : -1;
 }
 const palette = ["#6be2bd", "#ffb060", "#84aaff", "#ff7799"];
-const uri = (route, id) => route + "?id=" + encodeURIComponent(id);
+const remoteMachine = location.pathname === "/workspace"
+    ? new URLSearchParams(location.search).get("machine") || ""
+    : "";
+const ownerPath = (path) => remoteMachine
+    ? path +
+        (path.includes("?") ? "&" : "?") +
+        "machine=" +
+        encodeURIComponent(remoteMachine)
+    : path;
+const uri = (route, id) => ownerPath(route + "?id=" + encodeURIComponent(id));
 function list() {
     const q = $("filter").value.toLowerCase(), fam = $("family").value;
     const rows = catalog.filter((x) => (!fam || x.family == fam) &&

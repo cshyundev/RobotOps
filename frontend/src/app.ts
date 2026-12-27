@@ -71,8 +71,19 @@ function labelFrame(ms: number) {
   return lo < n ? lo : -1;
 }
 const palette = ["#6be2bd", "#ffb060", "#84aaff", "#ff7799"];
+const remoteMachine =
+  location.pathname === "/workspace"
+    ? new URLSearchParams(location.search).get("machine") || ""
+    : "";
+const ownerPath = (path: string) =>
+  remoteMachine
+    ? path +
+      (path.includes("?") ? "&" : "?") +
+      "machine=" +
+      encodeURIComponent(remoteMachine)
+    : path;
 const uri = (route: string, id: string) =>
-  route + "?id=" + encodeURIComponent(id);
+  ownerPath(route + "?id=" + encodeURIComponent(id));
 function list() {
   const q = $("filter").value.toLowerCase(),
     fam = $("family").value;

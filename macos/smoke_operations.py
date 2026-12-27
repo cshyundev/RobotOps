@@ -52,7 +52,7 @@ def main():
             TRANSFORMERS_OFFLINE="1",
             PATH="/usr/bin:/bin",
         )
-        for key in ("HOME", "REPORTS", "WORKSPACE", "BENCH"):
+        for key in ("HOME", "REPORTS", "WORKSPACE", "BENCH", "ARTIFACTS"):
             env["ROBOTOPS_" + key] = str(root / key)
         subprocess.run(
             [test, *(["--models"] if args.models else [])],

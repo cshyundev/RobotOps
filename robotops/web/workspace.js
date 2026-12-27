@@ -57,6 +57,9 @@ var Workspace;
             headers: {
                 "Content-Type": "application/json",
                 "X-RobotOps-Workspace": "1",
+                ...(remoteMachine && !action.startsWith("machine/")
+                    ? { "X-RobotOps-Machine": remoteMachine }
+                    : {}),
             },
             body: JSON.stringify(body),
         });
@@ -96,16 +99,18 @@ var Workspace;
             location.hash = path;
     }
     function shell(title, content, tabs = "", wide = false) {
-        const section = location.hash.startsWith("#project")
-            ? "projects"
-            : location.hash.startsWith("#artifact")
-                ? "artifacts"
-                : "datasets";
+        const section = location.hash === "#machines"
+            ? "machines"
+            : location.hash.startsWith("#project")
+                ? "projects"
+                : location.hash.startsWith("#artifact")
+                    ? "artifacts"
+                    : "datasets";
         app.innerHTML = `<div class="ws-side"><a class="ws-brand" href="#datasets"><span>◈</span> RobotOps</a>
- <small>WORKSPACE</small>${link("projects", "▤　Projects", section === "projects" ? "chosen" : "")}${link("datasets", "▱　Datasets", section === "datasets" ? "chosen" : "")}
- ${link("artifacts", "◫　Artifacts", section === "artifacts" ? "chosen" : "")} <small>공용 데이터셋</small><div class="ws-shortcuts">${index.dataset.map((d) => link("data/" + d.release, d.title, d.release === release?.release ? "chosen" : "")).join("")}</div>
- <div class="ws-foot">${link("settings", "⚙　Settings")}<a href="/">↗　Episode Inspector</a><small>●　LOCAL WORKSPACE</small></div></div>
- <div class="ws-body"><div class="ws-top"><strong>${html(title)}</strong>${tabs}</div><div class="${wide ? "ws-wide" : "ws-content"}">${content}</div></div>`;
+ <small>${remoteMachine ? "REMOTE · " + html(remoteMachine) : "WORKSPACE"}</small>${link("projects", "▤　Projects", section === "projects" ? "chosen" : "")}${link("datasets", "▱　Datasets", section === "datasets" ? "chosen" : "")}
+ ${link("artifacts", "◫　Artifacts", section === "artifacts" ? "chosen" : "")} <a href="/workspace#machines" class="${section === "machines" ? "chosen" : ""}">▣　Machines</a> <small>공용 데이터셋</small><div class="ws-shortcuts">${index.dataset.map((d) => link("data/" + d.release, d.title, d.release === release?.release ? "chosen" : "")).join("")}</div>
+ <div class="ws-foot">${link("settings", "⚙　Settings")}${remoteMachine ? '<a href="/workspace">←　Local workspace</a>' : '<a href="/">↗　Episode Inspector</a>'}<small>●　${remoteMachine ? "SSH · " + html(remoteMachine) : "LOCAL WORKSPACE"}</small></div></div>
+ <div class="ws-body"><div class="ws-top"><strong>${remoteMachine ? chip("SSH · " + remoteMachine) + "　" : ""}${html(title)}</strong>${tabs}</div><div class="${wide ? "ws-wide" : "ws-content"}">${content}</div></div>`;
     }
     function datasetRow(r) {
         return `<a class="ws-item" href="#data/${r.release}"><div><b>${html(r.title)}</b><small>${html([...new Set(Object.values(r.episodes).map((v) => v.family))].join(" · "))}　·　시연 ${Object.keys(r.episodes).length}개</small></div>${chip(r.release)}<span>뷰어 열기　›</span></a>`;
@@ -120,10 +125,10 @@ var Workspace;
         shell("Datasets", `<div class="ws-row"><h1>공용 데이터셋</h1>${btn("catalogAdd", "카탈로그에서 등록")}${btn("compose", "＋ 릴리스 만들기", "go")}</div>
  ${index.dataset.length ? index.dataset.map((d) => datasetRow(rel(d.release))).join("") : '<div class="ws-box"><h2>첫 데이터셋을 등록하세요.</h2><p>기존 카탈로그의 시연을 선택하거나 CLI에서 로컬 경로를 지정합니다. 원본은 변경하지 않습니다.</p><code>robotctl workspace register --file dataset.json</code></div>'}`);
         click("catalogAdd", async () => {
-            const { episodes } = await get("catalog?details=1");
+            const { episodes } = await get(ownerPath("catalog?details=1"));
             modal("카탈로그에서 첫 릴리스 발행", input("ds", "데이터셋 ID (영문, 숫자, _ 또는 -)") +
                 input("name", "이름") +
-                `<label>시연 선택 · 복수 선택 가능<select multiple id="sources">${episodes.map((d) => opt(d.id, d.title + " / " + d.id)).join("")}</select></label><p>선택한 자료와 보정 파일의 전체 해시를 계산합니다. 새 파일은 Mac의 Operations에서 add로 등록할 수 있습니다.</p>`, async () => {
+                `<label>시연 선택 · 복수 선택 가능<select multiple id="sources">${episodes.map((d) => opt(d.id, d.title + " / " + d.id)).join("")}</select></label><p>선택한 자료와 보정 파일의 전체 해시를 계산합니다. 새 파일은 해당 머신에서 add로 등록할 수 있습니다.</p>`, async () => {
                 const r = await api("register", {
                     dataset: value("ds"),
                     title: value("name"),
@@ -389,7 +394,7 @@ var Workspace;
         const inputs = links.map((x) => datasetRow(rel(x.release))).join("");
         const reportCards = reports
             .map((x) => `<details class="ws-box"><summary>${html(x.title)}</summary><p>${html(x.method)}　·　${x.runs.map((r) => link("project/" + project + "/runs/" + r, r)).join(", ")}</p><p>연결 실행의 입출력　${badgeList([...new Set([...results.filter((a) => a.project === project && a.run && x.runs.includes(a.run)).map((a) => a.artifact), ...runs.filter((r) => x.runs.includes(r.run)).flatMap((r) => Object.keys(r.artifact_pins || {}))])], results, project)}</p><code>SHA-256　${html(x.digest)}</code>
- <p>${[...new Set(runs.filter((r) => x.runs.includes(r.run)).flatMap((r) => r.inputs))].map((ref) => link("data/" + ref, ref) + "　" + link("lineage/" + ref, "리니지") + ` <span data-evidence="${ref}">검증 전</span>`).join("　")}</p><iframe loading="lazy" sandbox="allow-scripts" title="Report" src="/workspace-report?project=${project}&amp;report=${x.report}"></iframe></details>`)
+ <p>${[...new Set(runs.filter((r) => x.runs.includes(r.run)).flatMap((r) => r.inputs))].map((ref) => link("data/" + ref, ref) + "　" + link("lineage/" + ref, "리니지") + ` <span data-evidence="${ref}">검증 전</span>`).join("　")}</p><iframe loading="lazy" sandbox="allow-scripts" title="Report" src="${html(ownerPath("/workspace-report?project=" + project + "&report=" + x.report))}"></iframe></details>`)
             .join("");
         shell(p.title, `<p>${html(p.goal)}</p>${repos.map(chip).join("")}${p.repositories?.map((r) => `<code>${html(r)}</code>`).join(" ") || ""}${tab === "home" || tab === "inputs" ? '<div class="ws-row"><h2>연결된 릴리스</h2>' + btn("link", "연결 관리") + "</div>" + inputs : ""}
  ${tab === "home" || tab === "runs" ? '<div class="ws-row"><h2>실험 기록</h2>' + btn("addRun", "기존 실행 등록") + "</div>" + (records || "<p>외부 실행을 입력 릴리스에 연결하세요.</p>") : ""}
@@ -689,7 +694,11 @@ var Workspace;
         };
     }
     let writing = false, expanded = null;
-    const pref = () => "robotops:" + release.release + "/" + eid;
+    const pref = () => "robotops:" +
+        (remoteMachine ? remoteMachine + ":" : "") +
+        release.release +
+        "/" +
+        eid;
     async function commit(tree, name = active.name, settings = active) {
         if (writing) {
             toast("저장 중입니다. 완료 후 다시 시도하세요.");
@@ -967,6 +976,133 @@ var Workspace;
             attributeFilter: ["data-frame"],
         });
     }
+    function resources({ metrics: m }) {
+        const gpu = m.gpu.items
+            .map((g) => `${html(g.name)} · ${g.percent ?? "—"}% · VRAM ${g.used_mib} / ${g.total_mib} MiB`)
+            .join("<br>");
+        return `<div class="machine-stats"><div>CPU<b>${m.cpu_percent}% · ${m.cores} cores</b></div><div>RAM 여유<b>${bytes(m.ram.available)} / ${bytes(m.ram.total)}</b></div><div>아티팩트 공간 여유<b>${bytes(m.disk.artifacts.free)}</b></div><div>GPU<b>${gpu || "정보 없음"}</b></div></div>`;
+    }
+    async function machineJobs(machine, focus = "") {
+        const read = () => api("machine/jobs", { machine, request: { limit: 50 } });
+        const jobs = await read();
+        modal(machine + " · 작업 큐", `<div class="ws-row"><select id="remoteJob">${jobs.map((j) => opt(j.id, [j.status, j.title === j.id ? "" : j.title, j.id].filter(Boolean).join(" · "), j.id === focus)).join("") || opt("", "작업 없음")}</select>${btn("remoteSubmit", "＋ 작업 제출", "go")}</div><p id="jobState"></p><pre id="jobTail"></pre>`);
+        const select = node("#remoteJob"), output = node("#jobTail"), state = node("#jobState");
+        let rev = 0;
+        async function refresh(seq) {
+            if (seq !== rev || !dialog.open || !select.isConnected || !select.value)
+                return;
+            try {
+                const log = await api("machine/logs", { machine, request: { id: select.value, lines: 80 } });
+                if (seq !== rev)
+                    return;
+                state.textContent = log.status + " · 최근 80줄";
+                output.textContent = log.text;
+                if (["queued", "running"].includes(log.status))
+                    window.setTimeout(() => void refresh(seq), 1800);
+            }
+            catch (e) {
+                state.textContent = String(e);
+            }
+        }
+        select.onchange = () => void refresh(++rev);
+        void refresh(++rev);
+        click("remoteSubmit", async () => {
+            const items = await api("machine/catalog", { machine });
+            if (!items.length)
+                throw Error("해당 머신에 등록된 시연이 없습니다.");
+            modal(machine + " · 원격 작업 제출", `<label>시연<select id="jobSource">${items.map((x) => opt(x.id, x.title + " / " + x.id)).join("")}</select></label><label>작업<select id="jobKind">${opt("audit", "데이터 검사")}${opt("flow", "광류 추론 · 프레임 0, 1")}</select></label><label>실행<select id="jobMode">${opt("queue", "큐에만 추가")}${opt("launch", "추가하고 즉시 실행 시도")}</select></label><p>${html(machine)}에 작업 한 건을 생성합니다. 연결을 닫아도 작업은 취소되지 않습니다.</p>`, async () => {
+                const id = value("jobSource"), step = value("jobKind") === "audit"
+                    ? { task: "audit", ids: [id] }
+                    : { task: "infer", id, models: ["flow"], frames: [0, 1] };
+                const result = await api("machine/submit", {
+                    machine,
+                    spec: { steps: [step] },
+                    queue_only: value("jobMode") === "queue",
+                });
+                dialog.close();
+                toast(result.warning || "제출됨 · " + result.id);
+                await machineJobs(machine, result.id);
+            }, "제출");
+        });
+    }
+    async function machines() {
+        const [{ items: profiles }, { items: scopes }] = await Promise.all([
+            api("machine/list"),
+            api("machine/inventory"),
+        ]);
+        const base = (name) => name === "local"
+            ? "/workspace"
+            : "/workspace?machine=" + encodeURIComponent(name);
+        const local = {
+            machine: "local",
+            host: "이 컴퓨터",
+            enabled: true,
+            connected: true,
+        };
+        const all = [local, ...profiles];
+        shell("Machines", `<div class="ws-row"><h1>머신</h1>${btn("machineAdd", "＋ SSH 머신 등록", "go")}</div>
+    <div class="machine-grid">${all
+            .map(({ machine: name, host, connected, enabled }, i) => {
+            const d = scopes.find((s) => s.machine === name);
+            return `<div class="ws-box"><div class="ws-row"><h2>${html(name)}</h2>${chip(!i ? "LOCAL" : connected ? "SSH 연결됨" : enabled ? "요청 시 연결" : "연결 해제")}</div>
+      <small>${html(host)}${d ? "　·　" + html(d.metrics.system) + "　·　v" + html(d.metrics.version) : ""}</small>
+      ${d ? resources(d) : "<p>연결하면 메타데이터를 가져옵니다.</p>"}
+      <small>${d ? (i ? "캐시 · " : "조회 · ") + html(new Date(d.synced).toLocaleString()) : "동기화 전"}</small>
+      <div class="ws-row">${enabled ? `<a href="${base(name)}">워크스페이스 열기 ↗</a>` : "<span></span>"}${i && enabled ? btn("jobs" + i, "작업 큐") + btn("off" + i, "연결 해제") : ""}${btn("sync" + i, enabled ? "새로 고침" : "연결", enabled ? "" : "go")}</div></div>`;
+        })
+            .join("")}</div>
+    <div class="ws-row"><h2>통합 검색</h2><select id="machineFilter">${opt("", "모든 유형")}${["Project", "Release", "Run", "Artifact"].map((t) => opt(t, t)).join("")}</select><input type="search" id="machineSearch" placeholder="머신, ID, 이름, 태그" aria-label="통합 검색"></div>
+    <p>원격 목록은 마지막 동기화 기준입니다. 원본 확인과 편집은 해당 머신에서 진행됩니다.</p><div id="machineRows"></div>`);
+        click("machineAdd", () => modal("SSH 머신 등록", input("machineName", "머신 ID") +
+            input("machineHost", "기존 SSH 별칭") +
+            `<p>신뢰할 수 있는 호스트 키와 비대화형 SSH 로그인이 필요합니다. 원격 PATH에 같은 버전의 robotctl을 설치하세요. 사용자 지정 경로는 Operations의 machine add에서 설정하세요.</p>`, async () => {
+            await api("machine/add", {
+                machine: value("machineName"),
+                host: value("machineHost"),
+            });
+            location.reload();
+        }, "등록"));
+        all.forEach(({ machine, enabled }, i) => {
+            const act = async (action) => {
+                if (i) {
+                    toast(machine + " · 요청 중…");
+                    await api("machine/" + action, { machine });
+                }
+                location.reload();
+            };
+            click("sync" + i, () => act(enabled ? "sync" : "connect"));
+            if (i && enabled) {
+                click("off" + i, () => act("disconnect"));
+                click("jobs" + i, () => machineJobs(machine));
+            }
+        });
+        function draw() {
+            const rows = [], filter = value("machineFilter"), query = value("machineSearch").toLowerCase();
+            for (const s of scopes) {
+                const live = all.some((m) => m.machine === s.machine && m.enabled);
+                const add = (kind, title, desc, path) => {
+                    if ((filter && filter !== kind) ||
+                        ![s.machine, title, desc].join(" ").toLowerCase().includes(query))
+                        return;
+                    const body = `${chip(s.machine)}<div><b>${html(title)}</b><small>${kind}　·　${html(desc)}</small></div>`;
+                    rows.push(live
+                        ? `<a class="ws-item" href="${html(base(s.machine) + "#" + path)}">${body}<span>열기　›</span></a>`
+                        : `<div class="ws-box ws-item">${body}<span>캐시</span></div>`);
+                };
+                s.project.forEach((p) => add("Project", p.title, p.project, "project/" + p.project));
+                s.release.forEach((r) => add("Release", r.title, r.release, "data/" + r.release));
+                s.run.forEach((r) => add("Run", r.run, r.project + " / " + r.experiment, "project/" + r.project + "/runs"));
+                s.artifact.forEach((a) => add("Artifact", a.name + " · v" + a.version, [a.project, a.run, bytes(a.bytes), a.artifact, ...a.tags]
+                    .filter(Boolean)
+                    .join(" / "), "project/" + a.project + "/artifacts/" + a.artifact));
+            }
+            node("#machineRows").innerHTML =
+                rows.join("") || "<p>표시할 항목이 없습니다.</p>";
+        }
+        node("#machineSearch").oninput = draw;
+        node("#machineFilter").onchange = draw;
+        draw();
+    }
     async function start() {
         const home = node(".frame");
         document.title = "RobotOps Workspace";
@@ -977,10 +1113,16 @@ var Workspace;
         document.body.append(app, stash, dialog, notice);
         stash.append(...Object.values(panels));
         const [route, id, ep] = location.hash.slice(1).split("?")[0].split("/");
+        if (route === "machines" && remoteMachine) {
+            location.replace("/workspace#machines");
+            return;
+        }
         index = await api("list");
+        if (route === "machines")
+            return machines();
         if (route === "settings") {
             const paths = await api("settings");
-            shell("Settings", `<h1>로컬 작업 공간</h1><div class="ws-box"><h2>저장 위치</h2>${pre(paths)}<p>원본은 외부 경로에서 읽습니다. 프로젝트, 릴리스, 초안과 화면 구성은 로컬 SQLite에 저장합니다.</p></div>
+            shell("Settings", `<h1>${remoteMachine ? html(remoteMachine) : "로컬"} 작업 공간</h1><div class="ws-box"><h2>저장 위치</h2>${pre(paths)}<p>원본은 외부 경로에서 읽습니다. 프로젝트, 릴리스, 초안과 화면 구성은 해당 머신의 SQLite에 저장합니다.</p></div>
         <div class="ws-box"><h2>CLI 및 AI 연결</h2><p>동일한 ROBOTOPS_HOME을 사용하세요. 경로를 바꾸려면 실행 환경을 설정한 뒤 다시 시작하세요.</p><pre>robotctl workspace settings
 robotctl workspace schema
 robotctl mcp --probe</pre><a href="/">Episode Inspector 열기 ↗</a></div>`);
@@ -1009,6 +1151,6 @@ robotctl mcp --probe</pre><a href="/">Episode Inspector 열기 ↗</a></div>`);
     }
     window.addEventListener("hashchange", () => location.reload());
     start().catch((err) => {
-        app.innerHTML = `<div class="ws-content">${link("datasets", "Datasets")}<p>${html(err)}</p></div>`;
+        app.innerHTML = `<div class="ws-content"><a href="/workspace#machines">← Machines</a>　${link("datasets", "Datasets")}<p>${html(err)}</p></div>`;
     });
 })(Workspace || (Workspace = {}));

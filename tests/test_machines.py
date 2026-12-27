@@ -1,0 +1,476 @@
+"""Machine safety boundaries and an opt-in, real OpenSSH loopback test."""
+
+import asyncio
+import http.client
+import json
+import os
+import shlex
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from robotops import machine_api as api
+from robotops import machines, util, workspace
+from robotops.machines import execute
+
+TARGET = {"machine": "desk"}
+
+
+@pytest.fixture
+def isolated(tmp_path, monkeypatch):
+    monkeypatch.setattr(util, "STATE", tmp_path / "client")
+    for key, folder in dict(
+        HOME="client",
+        WORKSPACE="empty",
+        BENCH="empty",
+        ARTIFACTS="objects",
+        REPORTS="reports",
+    ).items():
+        monkeypatch.setenv("ROBOTOPS_" + key, str(tmp_path / folder))
+    yield tmp_path
+    machines.close()
+
+
+def test_registration_and_reads(isolated):
+    assert execute("list", {}) == {"items": []}
+    assert "serve" not in execute("schema", {})
+    for args in (
+        dict(machine="local", host="box"),
+        dict(machine="bad/name", host="a"),
+        dict(**TARGET, host="-v"),
+        dict(**TARGET, host="a b"),
+        dict(**TARGET, host="a", executable="a; echo"),
+        dict(**TARGET, host="a", home="../x"),
+    ):
+        with pytest.raises(ValueError):
+            execute("add", args)
+    with pytest.raises(ValueError):
+        execute("add", dict(**TARGET, host="box", executable="/bin/x"), web=True)
+    assert not execute("add", dict(**TARGET, host="box"), web=True)["enabled"]
+    with pytest.raises(ValueError, match="Duplicate"):
+        execute("add", dict(**TARGET, host="box"))
+    for action in ("serve", "query"):
+        with pytest.raises(ValueError):
+            execute(action, {}, web=True)
+    with pytest.raises(ValueError, match="Read operations"):
+        execute("query", dict(**TARGET, group="workspace", action="draft"))
+    with pytest.raises(ValueError, match="disconnected"):
+        execute("status", TARGET)
+    with pytest.raises(ValueError, match="No cached"):
+        execute("cache", TARGET)
+    assert api.node_id() == api.node_id()
+    assert execute("status", dict(machine="local"))["disk"]["state"]["total"] > 0
+
+
+@pytest.mark.parametrize(
+    "step",
+    [
+        {"task": "command", "argv": ["date"]},
+        {"task": "inspect", "path": "/"},
+        {"task": "audit"},
+        {"task": "infer", "id": "x", "models": ["unknown"]},
+    ],
+)
+def test_reject_unsafe_jobs(step):
+    with pytest.raises(ValueError):
+        api.dispatch("submit", dict(spec={"steps": [step]}))
+
+
+def test_peer_limits():
+    for operation in (
+        "artifact/import",
+        "workspace/read-report",
+        "machine/serve",
+        "workspace/resolve",
+        "worker",
+        "jobs/command",
+    ):
+        with pytest.raises(ValueError):
+            api.dispatch(operation, {})
+    with pytest.raises(ValueError):
+        api.dispatch(
+            "workspace/register", dict(dataset="test", title="test", path="/tmp")
+        )
+    with pytest.raises(ValueError):
+        api.dispatch("logs", dict(id="../unsafe"))
+    with pytest.raises(ValueError):
+        api.dispatch("jobs", dict(id="bad", summary=True))
+
+
+def test_metrics(monkeypatch):
+    monkeypatch.setattr(api.shutil, "which", lambda _: None)
+    assert api.devices()["status"] == "unavailable"
+    monkeypatch.setattr(api.shutil, "which", lambda _: "nvidia-smi")
+    monkeypatch.setattr(
+        api.subprocess,
+        "run",
+        lambda *a, **k: SimpleNamespace(
+            stdout="0, RTX A6000, 94, 4096, 49140\n1, Test, N/A, 0, 8000"
+        ),
+    )
+    a, b = api.devices()["items"]
+    assert a["percent"] == 94 and a["total_mib"] == 49140 and b["percent"] is None
+    monkeypatch.setattr(
+        api.subprocess, "run", lambda *a, **k: SimpleNamespace(stdout="bad data")
+    )
+    assert api.devices()["status"] == "unavailable"
+
+
+def test_retry_only_reads(monkeypatch):
+    attempts = []
+
+    def fail(*args):
+        attempts.append(args)
+        raise ConnectionResetError
+
+    monkeypatch.setattr(machines, "session", lambda _: SimpleNamespace(request=fail))
+    for op, expected in [
+        ("workspace/list", 2),
+        ("artifact/search", 2),
+        ("submit", 1),
+        ("workspace/draft", 1),
+        ("artifact/share", 1),
+    ]:
+        attempts.clear()
+        with pytest.raises(ValueError, match="SSH transport"):
+            machines.request("desk", op)
+        assert len(attempts) == expected
+
+
+def test_fail_closed(isolated, monkeypatch):
+    execute("add", dict(**TARGET, host="box"))
+
+    def broken(p):
+        raise ValueError("bad host")
+
+    monkeypatch.setattr(machines, "Tunnel", broken)
+    with pytest.raises(ValueError, match="bad host"):
+        execute("connect", TARGET)
+    assert not machines.profile("desk")["enabled"]
+
+
+def test_protocol_mismatch(isolated, monkeypatch):
+    real = subprocess.Popen
+
+    def popen(args, **kwargs):
+        assert "-oStrictHostKeyChecking=yes" in args
+        return real(
+            [sys.executable, "-c", 'print(\'{"version":"other","protocol":1}\')'],
+            **kwargs,
+        )
+
+    monkeypatch.setattr(machines.subprocess, "Popen", popen)
+    with pytest.raises(ValueError, match="Version mismatch"):
+        machines.Tunnel(api.Profile(**TARGET, host="test").model_dump())
+
+
+def test_headless_auth_and_eof(isolated):
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    proc = subprocess.Popen(
+        [
+            sys.executable,
+            "-m",
+            "robotops.cli",
+            "machine",
+            "serve",
+            "--json",
+            json.dumps(dict(port=port)),
+        ],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+    )
+    try:
+        hello = json.loads(proc.stdout.readline())
+
+        def call(path, expected, headers=None):
+            c = http.client.HTTPConnection("127.0.0.1", port, timeout=4)
+            try:
+                c.request(
+                    "POST" if path == "/rpc" else "GET",
+                    path,
+                    json.dumps(dict(op="status", request={})),
+                    headers or {},
+                )
+                response = c.getresponse()
+                assert response.status == expected
+                return json.loads(response.read())
+            finally:
+                c.close()
+
+        call("/rpc", 403)
+        call("/catalog", 403, {"Authorization": "Bearer wrong"})
+        headers = {"Authorization": "Bearer " + hello["token"]}
+        call("/workspace", 403, headers)
+        assert call("/rpc", 200, headers)["version"] == hello["version"]
+    finally:
+        proc.stdin.close()
+        proc.wait(timeout=6)
+
+
+@pytest.mark.skipif(
+    not os.getenv("ROBOTOPS_TEST_SSH_PYTHON"),
+    reason="See docs/machines.md for the isolated SSH test environment",
+)
+def test_loopback_ssh(isolated):
+    root = isolated.resolve()
+    peer = root / "peer"
+    lab = root / "ssh"
+    launcher = root / "test robotctl"
+    launcher.write_text(
+        "#!/bin/sh\nexec " + shlex.quote(sys.executable) + ' -m robotops.cli "$@"\n'
+    )
+    launcher.chmod(0o700)
+    env = dict(
+        os.environ, ROBOTOPS_HOME=str(peer), ROBOTOPS_ARTIFACTS=str(peer / "artifacts")
+    )
+
+    def remote(*args):
+        return subprocess.check_output(
+            [str(launcher), *args], env=env, text=True, timeout=30
+        )
+
+    source = root / "clip.npz"
+    np.savez(
+        source,
+        t=np.arange(6),
+        reward=np.arange(6.0),
+        left=np.zeros((6, 24, 32, 3), dtype=np.uint8),
+    )
+    remote("add", "clip", str(source))
+    rel = json.loads(
+        remote(
+            "workspace",
+            "register",
+            "--json",
+            json.dumps(dict(title="Remote", dataset="demo", catalog_ids=["clip"])),
+        )
+    )
+    sel = dict(release=rel["release"], episode=next(iter(rel["episodes"])))
+    workspace.execute("project", dict(project="p", title="Local"))
+    server = subprocess.Popen(
+        [
+            os.environ["ROBOTOPS_TEST_SSH_PYTHON"],
+            str(Path(__file__).with_name("ssh_lab.py")),
+            str(lab),
+            str(launcher),
+        ],
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        assert server.stdout.readline().strip() == "ready"
+        config = dict(
+            host="gpu-test",
+            home=str(peer),
+            ssh_config=str(lab / "ssh_config"),
+            executable=str(launcher),
+        )
+        execute("add", dict(**TARGET, **config))
+        known = lab / "known_hosts"
+        key = known.read_text()
+        known.write_text("")
+        with pytest.raises(ValueError, match="SSH startup"):
+            execute("connect", TARGET)
+        known.write_text(key)
+        live = execute("connect", TARGET)
+        assert live["release"][0]["episodes"] == 1
+        assert execute("list", {})["items"][0]["connected"]
+        assert execute("catalog", TARGET)[0]["id"] == "clip"
+        assert (
+            machines.request("desk", "workspace/verify", dict(release=sel["release"]))[
+                "status"
+            ]
+            == "match"
+        )
+        assert machines.request("desk", "workspace/sample", sel) == json.loads(
+            remote("workspace", "sample", "--json", json.dumps(sel))
+        )
+        machines.request("desk", "workspace/project", dict(project="p", title="Remote"))
+        machines.request(
+            "desk",
+            "workspace/draft",
+            dict(
+                **sel,
+                previous=0,
+                notes=[dict(type="caption", start=0, end=1, text="private caption")],
+            ),
+        )
+        assert workspace.execute("list", {})["dataset"] == []
+        old = machines.session("desk")
+        (lab / "drop").touch()
+        old.process.wait(timeout=10)
+        assert execute("status", TARGET)["cores"]
+        assert machines.session("desk") is not old
+        assert "private caption" not in json.dumps(execute("sync", TARGET))
+        for name, scope in zip(
+            ("Local", "Remote"),
+            machines.aggregate("workspace", "list", {})["items"],
+            strict=True,
+        ):
+            assert scope["project"][0]["title"] == name
+        spec = dict(steps=[dict(task="audit", ids=["clip"])])
+        asyncio.run(check_stdio(launcher, spec))
+        check_browser(launcher)
+        assert (
+            "Remote review"
+            in machines.request("desk", "workspace/inspect", sel)["layouts"]
+        )
+        job = execute("submit", dict(**TARGET, spec=spec, queue_only=False))
+        execute("disconnect", TARGET)
+        assert execute("cache", TARGET)["owner"] == live["owner"]
+        with pytest.raises(ValueError, match="disconnected"):
+            execute("jobs", TARGET)
+        execute("connect", TARGET)
+        req = dict(**TARGET, request=dict(id=job["id"]))
+        for _ in range(60):
+            status = execute("jobs", req)["status"]
+            if status not in ("queued", "running"):
+                break
+            time.sleep(0.2)
+        assert status == "completed"
+        assert "audit" in execute("logs", req)["text"]
+        assert not (root / "client" / "jobs" / job["id"]).exists()
+        t = machines.session("desk")
+        subprocess.check_call(
+            [str(launcher), "machine", "disconnect", "--json", json.dumps(TARGET)]
+        )
+        t.process.wait(timeout=8)
+        (peer / "workspace").rename(peer / "original")
+        with pytest.raises(ValueError, match="Different workspace identity"):
+            execute("connect", TARGET)
+        assert execute("cache", TARGET)["owner"] == live["owner"]
+    finally:
+        machines.close()
+        (lab / "stop").touch()
+        server.wait(timeout=10)
+
+
+async def check_stdio(launcher, spec):
+    from mcp import ClientSession, StdioServerParameters
+    from mcp.client.stdio import stdio_client
+
+    params = StdioServerParameters(
+        command=str(launcher),
+        args=["mcp"],
+        env={k: v for k, v in os.environ.items() if k.startswith("ROBOTOPS_")},
+    )
+    async with stdio_client(params) as (reader, writer):
+        async with ClientSession(reader, writer) as session:
+            await session.initialize()
+            payload = dict(
+                **TARGET,
+                action="query",
+                group="workspace",
+                operation="verify",
+                request=dict(release="demo@r1"),
+            )
+            check = await session.call_tool("machine_query", payload)
+            assert (
+                not check.isError
+                and json.loads(check.content[0].text)["status"] == "match"
+            )
+            result = await session.call_tool(
+                "machine_submit", dict(**TARGET, spec=spec)
+            )
+            assert not result.isError
+            job = json.loads(result.content[0].text)
+            assert job["queue_only"]
+            read = await session.call_tool(
+                "machine_query",
+                dict(**TARGET, action="jobs", request=dict(id=job["id"])),
+            )
+            assert json.loads(read.content[0].text)["status"] == "queued"
+
+
+def check_browser(launcher):
+    from playwright.sync_api import expect, sync_playwright
+
+    proc = subprocess.Popen(
+        [str(launcher), "view", "--machine", "desk", "--no-open"],
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        url = proc.stdout.readline().strip()
+        assert url.endswith("/workspace?machine=desk")
+        home = url.split("?")[0]
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(args=["--enable-unsafe-swiftshader"])
+            page = browser.new_page()
+            page.set_default_timeout(10000)
+            errors = []
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            assert page.request.post(home + "/machine/submit", data={}).status == 403
+            page.goto(url)
+            with page.expect_response(
+                lambda r: "/frame?" in r.url and "machine=desk" in r.url
+            ) as res:
+                page.click('a[href="#data/demo@r1"]')
+            assert res.value.status == 200 and res.value.body().startswith(b"\xff\xd8")
+            page.click("#clone")
+            page.fill("#viewName", "Remote review")
+            page.click("#confirm")
+            expect(page.locator("#past")).to_have_text("이력 v1")
+            page.click('a[href="/workspace#machines"]')
+            page.fill("#machineSearch", "remote")
+            expect(page.locator("#machineRows .ws-item")).to_have_count(2)
+            page.click("#jobs1")
+            page.click("#remoteSubmit")
+            page.click("#confirm")
+            expect(page.locator("#jobState")).to_contain_text("queued")
+            page.click("#dismiss")
+            page.click("#off1")
+            expect(page.locator("#sync1")).to_have_text("연결")
+            expect(page.locator('#machineRows a[href*="machine=desk"]')).to_have_count(
+                0
+            )
+            page.click("#sync1")
+            page.wait_for_selector("#jobs1")
+            assert not errors
+            browser.close()
+    finally:
+        proc.terminate()
+        proc.wait(timeout=8)
+
+
+def test_cached_artifacts_keep_producer_scope(monkeypatch):
+    row = dict(
+        project="p",
+        projects=["p", "shared"],
+        run="r",
+        type="metrics",
+        name="Scores",
+        tags=["eval"],
+    )
+    monkeypatch.setattr(
+        machines,
+        "inventory_all",
+        lambda: dict(
+            items=[
+                dict(
+                    machine="desk",
+                    owner="source",
+                    cached=True,
+                    synced="then",
+                    artifact=[row],
+                )
+            ]
+        ),
+    )
+
+    def search(**kwargs):
+        return machines.aggregate("artifact", "search", kwargs)["items"]
+
+    assert search(project="shared", query="scores")[0]["cached"]
+    assert not search(project="shared", run="r")
+    assert search(project="p", run="r", tag="eval")[0]["machine"] == "desk"
+    with pytest.raises(ValueError, match="live"):
+        search(repository="repo")

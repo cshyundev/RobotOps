@@ -688,3 +688,55 @@ body {
   font-size: 11px;
   overflow-wrap: anywhere;
 }
+.machine-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 390px), 1fr));
+  gap: 16px;
+}
+.machine-grid .ws-box {
+  margin: 4px 0;
+  display: flex;
+  flex-direction: column;
+}
+.machine-grid .ws-row {
+  margin: 0;
+}
+.machine-grid small,
+.machine-stats {
+  color: var(--muted);
+  font-size: 13px;
+}
+.machine-grid small:last-of-type {
+  margin: auto 0 14px;
+}
+.machine-stats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 15px;
+  padding: 18px 0;
+  margin: 17px 0;
+  border-block: 1px solid var(--edge);
+}
+.machine-stats b {
+  display: block;
+  color: #edf6fb;
+  font-weight: 550;
+  font-size: 15px;
+  margin-top: 3px;
+  font-variant-numeric: tabular-nums;
+}
+#jobTail {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 46vh;
+  overflow: auto;
+}
+#remoteJob {
+  max-width: 100%;
+}
+#machineRows .ws-item {
+  flex-wrap: wrap;
+}
+#machineRows .ws-item div {
+  min-width: min(200px, 100%);
+}

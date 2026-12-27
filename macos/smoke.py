@@ -22,7 +22,7 @@ def check(app):
     with tempfile.TemporaryDirectory(prefix="RobotOps test ") as scratch:
         root = Path(scratch)
         env = dict(os.environ, PATH="/usr/bin:/bin")
-        for key in ("HOME", "REPORTS", "WORKSPACE", "BENCH"):
+        for key in ("HOME", "REPORTS", "WORKSPACE", "BENCH", "ARTIFACTS"):
             env["ROBOTOPS_" + key] = str(root / key)
         cli = [bundled, "-I", "-B", "-m", "robotops.cli"]
         options = dict(env=env, cwd=root, text=True, timeout=90)
