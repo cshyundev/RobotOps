@@ -1,114 +1,75 @@
-"""Recompute the receipt before every replay. Registry writes require --publish."""
+"""Own local job lineage. Only the explicit CLI publication path uses HTTP."""
 
 import fcntl
-import sys
+import os
 import tempfile
-import uuid
-from datetime import datetime
 from pathlib import Path
 
-from . import evidence
+import rfc8785
+
+from . import jobs, receipt_http, receipts
 from .util import read, write
 
 
-def _build(sdk_api, folder, state):
-    spec, files = evidence.check(folder, state)
-    if not files:
-        raise ValueError("No result files")
-    code = sdk_api.Artifact.from_files(
-        kind="code",
-        files={p.name: p for p in (folder / "source").glob("*.py")},
-        format="python",
-    )
-    cfg = sdk_api.Artifact.from_files(
-        kind="config", files={"job.json": folder / "job.json"}, format="json"
-    )
-    result = sdk_api.Artifact.from_files(
-        kind="file", files={k: folder / k for k in files}, format="bundle"
-    )
-    for key, digest in files.items():
-        if result.specification["files"][key]["sha256"] != "sha256:" + digest:
-            raise ValueError(f"Result changed during receipt generation: {key}")
-    artifacts = [code, cfg]
-    inputs = {"settings": sdk_api.Input(role="config", ref=cfg.ref)}
-    for index, step in enumerate(spec["steps"]):
-        if step["task"] != "infer":
-            continue
-        rows = read(folder / f"step-{index:02}" / "predictions.json")
-        if [row["task"] for row in rows] != step["models"]:
-            raise ValueError("Model list differs from inference plan")
-        for row in rows:
-            if not row["provider"]:
-                continue
-            model = sdk_api.Artifact.model(
-                provider=row["provider"], revision=row["revision"]
-            )
-            artifacts.append(model)
-            inputs["model_" + str(len(inputs))] = sdk_api.Input(
-                role="model", ref=model.ref
-            )
-    job = sdk_api.JobReceipt.create(
-        title=state["title"],
-        kind="robotops",
-        job_id=state["id"],
-        run_id=uuid.uuid5(
-            uuid.NAMESPACE_URL, "robotops:" + state["id"] + ":" + state["started"]
-        ).hex,
-        started_at=datetime.fromisoformat(state["started"]),
-        ended_at=datetime.fromisoformat(state["ended"]),
-        status="completed",
-        code=sdk_api.CodeRef(source=code.ref),
-        config=cfg.ref,
-        inputs=inputs,
-        outputs={
-            "results": sdk_api.Output(role="file", artifact=result, uses=tuple(inputs))
-        },
-    )
-    return job, artifacts
-
-
-def bridge(folder, registry, publish=False):
-    try:
-        from robot_release import lineage as sdk_api
-    except ImportError:
-        sdk = Path.home() / "workspace/robot-release/src"
-        if not sdk.exists():
-            raise RuntimeError("Install robot-release SDK")
-        sys.path.insert(0, str(sdk))
-        from robot_release import lineage as sdk_api
+def _verified(folder):
+    if folder.is_symlink():
+        raise ValueError("Linked job directory")
+    state = jobs._read_state(folder, folder.name)
+    receipt = receipts.build(folder, state)
     dest = folder / "lineage"
-    with (folder / ".lineage.lock").open("a") as lock:
+    if dest.is_symlink():
+        raise ValueError("Linked receipt directory")
+    if dest.exists():
+        for name in ("target.json", "receipt.json", "refs.json"):
+            if (dest / name).is_symlink() or not (dest / name).is_file():
+                raise ValueError("Incomplete or linked receipt")
+        if rfc8785.dumps(read(dest / "receipt.json")) != rfc8785.dumps(
+            receipt.job
+        ) or rfc8785.dumps(read(dest / "refs.json")) != rfc8785.dumps(receipt.refs):
+            raise ValueError("Stored receipt or references differ from this job")
+    return receipt
+
+
+def describe(job_id):
+    """No writes, credential lookup, network calls or raw file paths."""
+    return _verified(jobs.job(job_id)).summary()
+
+
+def bridge(folder, registry=None, publish=False):
+    if publish and not registry:
+        raise ValueError("An explicit registry URL is required to publish")
+    if registry is not None:
+        receipt_http.endpoint(registry)
+    if folder.is_symlink():
+        raise ValueError("Linked job directory")
+    dest = folder / "lineage"
+    with os.fdopen(
+        os.open(
+            folder / ".lineage.lock", os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600
+        ),
+        "w",
+    ) as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        state = read(folder / "state.json")
-        if state["status"] != "completed":
-            raise ValueError("Use completed job")
-        job, artifacts = _build(sdk_api, folder, state)
-        refs = [a.model_dump(mode="json") for a in artifacts]
+        receipt = _verified(folder)
         target = dict(registry=registry)
-        receipt = dest / "receipt.json"
-        if dest.is_symlink():
-            raise ValueError("Linked receipt directory")
         if dest.exists():
-            if read(dest / "target.json") != target:
-                raise ValueError("Registry mismatch")
-            if (
-                read(dest / "refs.json") != refs
-                or sdk_api.JobReceipt.read(receipt) != job
-            ):
-                raise ValueError("Stored receipt or references differ from this job")
+            existing = read(dest / "target.json")
+            if registry is not None and existing != target:
+                if existing != dict(registry=None):
+                    raise ValueError("Registry mismatch")
+                write(dest / "target.json", target)
         else:
             with tempfile.TemporaryDirectory(dir=folder) as stage:
                 tmp = Path(stage)
-                write(tmp / "refs.json", refs)
+                write(tmp / "refs.json", receipt.refs)
                 write(tmp / "target.json", target)
-                job.write(tmp / "receipt.json")
+                (tmp / "receipt.json").write_bytes(rfc8785.dumps(receipt.job))
                 tmp.rename(dest)
-        out = dict(receipt=str(receipt), published=False)
+        out = dict(
+            receipt=str(dest / "receipt.json"), published=False, **receipt.summary()
+        )
         if publish:
-            client = sdk_api.Lineage(registry=registry)
-            for artifact in artifacts:
-                client.register_artifact(artifact)
-            response = client.publish_job(job)
-            out.update(published=True, response=response.model_dump(mode="json"))
+            response = receipt_http.publish(registry, receipt)
+            out.update(published=True, response=response)
             write(dest / "publication.json", out)
         return out

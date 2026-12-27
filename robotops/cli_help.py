@@ -78,7 +78,7 @@ GROUPS = {
         "fetch": "HTTPS 파일을 받고 SHA-256 대조",
         "machine": "SSH 머신 연결·동기화·상태와 원격 작업 관리",
         "remote": "SSH로 원격 작업 전달. 미리보기는 --dry-run",
-        "lineage": "작업 이력 준비. 게시할 때만 --publish",
+        "lineage": "완료 작업의 로컬 영수증 검증·생성. 게시할 때만 URL과 --publish",
     },
 }
 DESCRIPTIONS = {name: text for group in GROUPS.values() for name, text in group.items()}

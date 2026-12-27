@@ -10,7 +10,7 @@ import pytest
 
 
 def test_workspace_browser(tmp_path, monkeypatch):
-    from robotops import artifacts, util
+    from robotops import artifacts, jobs, util
     from robotops.workspace import execute
 
     playwright = pytest.importorskip("playwright.sync_api")
@@ -25,6 +25,19 @@ def test_workspace_browser(tmp_path, monkeypatch):
         reward=np.arange(5.0),
         left=np.zeros((5, 24, 32, 3), dtype=np.uint8),
     )
+    monkeypatch.setattr(jobs, "ROOT", util.STATE / "jobs")
+    key = jobs.submit(
+        dict(
+            steps=[
+                dict(
+                    task="command",
+                    argv=[sys.executable, "-c", "open('score','w').write('0.985')"],
+                )
+            ]
+        ),
+        launch=False,
+    )
+    assert jobs.run_one(key)["status"] == "completed"
     item = execute("register", dict(dataset="trial", title="Test", path=str(src)))
     sel = dict(release="trial@r1", episode=next(iter(item["episodes"])))
     proc = subprocess.Popen(
@@ -121,6 +134,7 @@ def test_workspace_browser(tmp_path, monkeypatch):
             page.wait_for_selector(".ws-item")
             page.click("#addRun")
             page.fill("#study", "signals")
+            page.fill("#runJob", key)
             page.fill("#run", "first")
             page.fill("#summary", "Reviewed")
             page.click("#confirm")
@@ -141,6 +155,9 @@ def test_workspace_browser(tmp_path, monkeypatch):
             )
             page.reload()
             page.click(".run-evidence summary")
+            page.click("#receipt-first")
+            page.get_by_text("등록 시점의 영수증과 일치", exact=False).wait_for()
+            page.click("#dismiss")
             page.click(".run-evidence .asset-row")
             playwright.expect(page.locator("#assetPreview")).to_contain_text("0.985")
             page.click("#checkAsset")

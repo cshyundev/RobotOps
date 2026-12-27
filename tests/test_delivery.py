@@ -1,7 +1,6 @@
 import hashlib
-import shutil
-from pathlib import Path
 
+import av
 import httpx
 import numpy as np
 import pytest
@@ -59,10 +58,15 @@ def test_resume_fingerprint(tmp_path, monkeypatch):
 
 
 def test_video_json(tmp_path):
-    f = Path.home() / "workspace/robot-release/examples/fixtures/episode.mp4"
-    if not f.exists():
-        pytest.skip("No video fixture")
-    shutil.copy(f, tmp_path / "scene.mp4")
+    with av.open(str(tmp_path / "scene.mp4"), mode="w") as container:
+        stream = container.add_stream("libx264", rate=24)
+        stream.cctx.width, stream.cctx.height = 64, 48
+        for i in range(24):
+            frame = av.VideoFrame.from_ndarray(
+                np.full((48, 64, 3), i, np.uint8), format="rgb24"
+            )
+            container.mux(stream.encode(frame))
+        container.mux(stream.encode(None))
     write(
         tmp_path / "scene.json",
         {"segments": [dict(start_ms=0, end_ms=500, label="hello")]},

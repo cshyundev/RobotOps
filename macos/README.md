@@ -66,7 +66,7 @@ The bottom panel shows the command preview, exit code and recent output. Select 
 
 - `mcp` uses standard input and output. Copy or save the client configuration, then import it in your MCP client so it can launch RobotOps. Check `--probe` to test a real local handshake and list tools. Recreate the configuration if you move the app.
 - `remote` needs an SSH alias, keys, known host and compatible remote environment. Use `--dry-run` to inspect the transfer before connecting.
-- `lineage` needs the Robot Release SDK and registry configuration. Use `--publish` only when you intend to send the receipt.
+- `lineage ID` verifies local evidence and records a receipt. Optional [publication](../docs/lineage.md) requires a URL and `--publish`.
 - `view`, `demo` and `watch` in All tools follow the CLI's browser behavior. Use **중단** to stop a command that supports interruption. The separate viewer window remains available.
 
 ## Where the data lives

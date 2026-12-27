@@ -20,7 +20,7 @@ Collect the intended role, approved repository URL or existing checkout, trusted
 
 ## 2. Install RobotOps on Linux
 
-Use Bash. Start in the existing checkout if present. Confirm `pyproject.toml` declares `robotops-local` and the checkout contains `robotops/cli.py`. The separate [Robot Lineage](https://github.com/cshyundev/robot-lineage) repository provides the optional `robot-release` SDK. It is not the RobotOps application.
+Use Bash. Start in the existing checkout if present. Confirm `pyproject.toml` declares `robotops-local` and the checkout contains `robotops/cli.py`. Job lineage is built into RobotOps. No additional repository or SDK is required.
 
 For a new checkout, use the public upstream below when permitted. If an internal mirror is required, set `ROBOTOPS_REPO_URL` to its approved URL without embedded credentials before running this block.
 

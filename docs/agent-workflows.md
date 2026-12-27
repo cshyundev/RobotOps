@@ -6,6 +6,10 @@ Use the same local CLI from Codex, Claude Code, GitHub Copilot or Cursor. Use th
 
 For experiment outputs, follow [the central artifact workflow](artifacts.md). Run `python3 examples/agent_context.py --project PROJECT_ID` to print a local handoff for a second repository. `artifact_query` offers read-only search, integrity and lineage operations. `artifact_stage` reserves and publishes new output directories. Keep inventory-only tasks restricted to `robotctl artifact scan`.
 
+## Verify a completed job
+
+Use `workspace_query` with `action="job-lineage"` and `request={"job":"JOB_ID"}`. For a remote job use `machine_query` with `action="query"`, `group="workspace"` and `operation="job-lineage"`. Inspect the receipt ID, producing run and recorded pins. A run with `pinned=false` has no registration-time receipt. Never infer that a job consumed a dataset solely from its project link. See [local job receipts](lineage.md). Publication requires separate user intent.
+
 ## Remote research
 
 Follow the [machine guide](machines.md). Keep the MCP process on the client with the same `ROBOTOPS_HOME` as the viewer. Use only a trusted, user-selected machine. The client connects through SSH. Keep credentials and handshake output out of prompts, reports and repositories.

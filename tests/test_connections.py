@@ -3,10 +3,6 @@ import os
 import sys
 from pathlib import Path
 
-import pytest
-
-from robotops import jobs
-from robotops.lineage import bridge
 from robotops.research import inspect
 
 
@@ -218,6 +214,12 @@ def test_mcp(tmp_path, monkeypatch):
                             break
                         await asyncio.sleep(0.1)
                 assert item["status"] == "completed"
+                lineage = await sess.call_tool(
+                    "workspace_query",
+                    dict(action="job-lineage", request=dict(job=job_id)),
+                )
+                assert not lineage.isError
+                assert json.loads(lineage.content[0].text)["job"] == job_id
                 assert (
                     len(
                         (
@@ -241,78 +243,3 @@ def test_research(tmp_path):
     r = inspect(tmp_path)
     assert r["files"][0]["definitions"][0]["name"] == "hello"
     assert r["files"][1]["terms"]["dataset"] == [1]
-
-
-def test_lineage(tmp_path, monkeypatch):
-    sdk = Path.home() / "workspace/robot-release"
-    if not sdk.is_dir():
-        pytest.skip("No local SDK")
-    monkeypatch.syspath_prepend(str(sdk))
-    monkeypatch.syspath_prepend(str(sdk / "src"))
-    from examples.demo import demo_registry
-    from robot_release.lineage import Lineage
-
-    monkeypatch.setattr(jobs, "ROOT", tmp_path / "jobs")
-    id = jobs.submit(
-        dict(
-            steps=[
-                dict(
-                    task="command",
-                    argv=[sys.executable, "-c", "open('test.txt','w').write('hello')"],
-                )
-            ]
-        ),
-        False,
-    )
-    jobs.worker()
-    with demo_registry(tmp_path) as (url, *_):
-        x = bridge(jobs.job(id), url, True)
-        y = bridge(jobs.job(id), url, True)
-        assert x["published"] and y["response"]["replayed"]
-        assert Lineage(registry=url).get_job(job_id=id)
-
-
-def test_receipt_rejects_changed_outputs_before_contact(tmp_path, monkeypatch):
-    sdk = Path.home() / "workspace/robot-release"
-    if not sdk.is_dir():
-        pytest.skip("No local SDK")
-    monkeypatch.syspath_prepend(str(sdk / "src"))
-    from robot_release import lineage
-
-    monkeypatch.setattr(
-        lineage, "Lineage", lambda **kw: pytest.fail("must reject locally")
-    )
-    monkeypatch.setattr(jobs, "ROOT", tmp_path / "jobs")
-    id = jobs.submit(
-        dict(
-            steps=[
-                dict(
-                    task="command",
-                    argv=[sys.executable, "-c", "open('out','w').write('valid')"],
-                )
-            ]
-        ),
-        False,
-    )
-    jobs.worker()
-    folder = jobs.job(id)
-    url = "http://127.0.0.1:1"
-    from concurrent.futures import ThreadPoolExecutor
-
-    from robotops.util import read, write
-
-    with ThreadPoolExecutor(4) as pool:
-        records = list(pool.map(lambda _: bridge(folder, url), range(8)))
-    assert all(item == records[0] for item in records)
-    with pytest.raises(ValueError, match="Registry mismatch"):
-        bridge(folder, url + "/other", True)
-    for name in ("receipt", "refs"):
-        f = folder / "lineage" / (name + ".json")
-        original = read(f)
-        write(f, dict(original, title="modified") if name == "receipt" else [])
-        with pytest.raises(ValueError, match="differ"):
-            bridge(folder, url, True)
-        write(f, original)
-    (folder / "step-00/out").write_text("stale")
-    with pytest.raises(ValueError, match="step-00/out"):
-        bridge(folder, url, True)

@@ -6,7 +6,6 @@ import sys
 import tempfile
 from collections import Counter
 from importlib.metadata import PackageNotFoundError, version
-from pathlib import Path
 
 from .cli_help import release
 from .data import BENCH, W, catalog
@@ -42,15 +41,11 @@ def doctor(gpu=False, weights=None):
         "torch",
         "transformers",
         "mcp",
-        "robot-release",
     ]:
         try:
             result["packages"][pkg] = version(pkg)
         except PackageNotFoundError:
             result["packages"][pkg] = None
-    result["lineage_local_source"] = (
-        Path.home() / "workspace/robot-release/src/robot_release/lineage.py"
-    ).is_file()
     detail = []
     try:
         c = catalog(diagnostics=detail)

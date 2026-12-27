@@ -629,7 +629,7 @@ namespace Workspace {
           `<details class="ws-box run-evidence" id="run-${x.run}" ${x.run === focus ? "open" : ""}><summary>${html(x.experiment)}　${chip(x.run)} <span class="run-count">결과물 ${results.filter((a) => a.project === project && a.run === x.run).length}개</span></summary><p>${html(x.summary)}</p>${x.inputs.map((ref) => link("data/" + ref, ref) + "　" + link("lineage/" + ref, "리니지")).join("　")}<p>등록 시 확인 · ${html(x.registered)}</p><p>입력 결과물　${badgeList(Object.keys(x.artifact_pins || {}), results, project)}</p>${assetRows(
             results.filter((a) => a.project === project && a.run === x.run),
             project,
-          )}<details><summary>코드와 설정</summary>${pre({ code: x.code, revisions: x.revisions, settings: x.settings, job: x.job, manifests: x.manifests })}</details></details>`,
+          )}${x.job ? btn("receipt-" + x.run, "작업 이력 검증 · " + x.job) : ""}<details><summary>코드와 설정</summary>${pre({ code: x.code, revisions: x.revisions, settings: x.settings, job: x.job, manifests: x.manifests })}</details></details>`,
       )
       .join("");
     const inputs = links.map((x) => datasetRow(rel(x.release))).join("");
@@ -652,6 +652,25 @@ namespace Workspace {
       document
         .getElementById("run-" + focus)
         ?.scrollIntoView({ block: "nearest" });
+    if (tab === "home" || tab === "runs")
+      for (const run of runs) {
+        if (!run.job) continue;
+        click("receipt-" + run.run, async () => {
+          const proof = await api<{
+            receipt_id: string;
+            files: number;
+            bytes: number;
+            runs: { project: string; run: string; pinned: boolean }[];
+          }>("job-lineage", { job: run.job });
+          const pin = proof.runs.find(
+            (r) => r.project === project && r.run === run.run,
+          );
+          modal(
+            "작업 이력 · " + run.job,
+            `<p>${pin?.pinned ? "등록 시점의 영수증과 일치" : "현재 작업 검증 완료 · 등록 시점의 영수증 없음"} · ${proof.files}개 파일 · ${bytes(proof.bytes)}</p>${pre(proof)}`,
+          );
+        });
+      }
     const evidence = new Map<string, Promise<CheckResult>>();
     for (const item of app.querySelectorAll<HTMLElement>("[data-evidence]")) {
       const ref = item.dataset.evidence!;
@@ -697,6 +716,7 @@ namespace Workspace {
           "실행 기록 등록",
           input("study", "실험") +
             input("run", "실행 ID") +
+            input("runJob", "연결할 작업 ID (선택)") +
             input("code", "코드 버전") +
             input("summary", "결과 요약") +
             input("params", "설정 JSON", "{}") +
@@ -705,6 +725,7 @@ namespace Workspace {
             await api("run", {
               project,
               experiment: value("study"),
+              job: value("runJob") || null,
               run: value("run"),
               summary: value("summary"),
               settings: JSON.parse(value("params")),

@@ -40,6 +40,10 @@ Keep large recordings, models and jobs on the server. Open **Workspace → Machi
 
 Install matching versions on both sides. The [remote workflow](docs/machines.md) covers SSH prerequisites, custom executable paths, cache scope, job submission, reconnects and local integration tests.
 
+## Job lineage
+
+RobotOps checks the job snapshot and completed outputs locally. In a project, link a job ID when recording a run and select **작업 이력 검증** to check it again. Use `robotctl lineage JOB_ID` to save a receipt or `robotctl workspace job-lineage --json '{"job":"JOB_ID"}'` for a read-only check. See [verified job lineage](docs/lineage.md).
+
 ## Project results and central storage
 
 Find each result under **Projects → 실험 · 실행 → 결과물**. Review the inputs, source revisions and downstream uses before reusing it. Multiple repositories can contribute to a project, and the same repository can serve multiple projects. A shared result keeps its producing run. The global **Artifacts** index searches across projects.

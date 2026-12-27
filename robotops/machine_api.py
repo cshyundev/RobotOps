@@ -17,6 +17,7 @@ from pydantic import Field, model_validator
 from . import artifacts, jobs, util, workspace
 from .artifact_schema import READ
 from .cli_help import release
+from .workspace_schema import READ as WORKSPACE_READ
 from .workspace_schema import WEB, Id, Overview, Request, Row
 
 PROTOCOL = 1
@@ -103,15 +104,7 @@ ACTIONS = {
     "serve": Serve,
 }
 REMOTE_READ = {
-    "workspace": {
-        "list",
-        "inspect",
-        "manifest",
-        "verify",
-        "sample",
-        "search",
-        "restore",
-    },
+    "workspace": WORKSPACE_READ | {"restore"},
     "artifact": READ,
 }
 

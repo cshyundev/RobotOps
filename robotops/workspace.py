@@ -462,6 +462,32 @@ class Store:
             update=True,
         )
 
+    def job_lineage(self, q):
+        from .lineage import describe
+
+        info = describe(q.job)
+        runs = []
+        outputs = self.all("artifact")
+        for row in self.all("run"):
+            if row.get("job") != q.job:
+                continue
+            expected = row.get("job_receipt")
+            if expected and expected != info["receipt_id"]:
+                raise ValueError("Job receipt differs from the registered run")
+            keys = ("project", "experiment", "run", "manifests", "artifact_pins")
+            runs.append(
+                dict(
+                    {k: row.get(k) for k in keys},
+                    pinned=bool(expected),
+                    outputs={
+                        a["artifact"]: a["digest"]
+                        for a in outputs
+                        if (a["project"], a["run"]) == (row["project"], row["run"])
+                    },
+                )
+            )
+        return dict(**info, runs=runs)
+
     def run(self, q):
         self.get("project", q.project)
         if not q.inputs and not q.artifacts:
@@ -482,15 +508,19 @@ class Store:
                 raise ValueError("Use an exact project pin")
             self.verified(ref)
             manifests[ref] = release["digest"]
+        receipt = {}
         if q.job:
             from .jobs import status
+            from .lineage import describe
 
-            status(q.job)
+            if status(q.job)["status"] == "completed":
+                receipt["job_receipt"] = describe(q.job)["receipt_id"]
         return self.write(
             "run",
             q.project + "/" + q.run,
             dict(
                 **q.model_dump(),
+                **receipt,
                 manifests=manifests,
                 artifact_pins=pins,
                 revisions=revisions,

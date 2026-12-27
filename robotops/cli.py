@@ -96,7 +96,7 @@ def command_parser():
         "inspect": ["path", "out"],
         "lookup": ["index", "query"],
         "export": ["id", "out"],
-        "lineage": ["id", "registry"],
+        "lineage": ["id"],
         "remote": ["host", "file"],
     }.items():
         p = sub.add_parser(
@@ -420,6 +420,11 @@ def command_parser():
         if name in ("remote", "add", "remove", "relocate"):
             p.add_argument("--dry-run", action="store_true")
         if name == "lineage":
+            p.add_argument(
+                "registry",
+                nargs="?",
+                help="Optional v1 registry URL. Omit for a local receipt.",
+            )
             p.add_argument("--publish", action="store_true")
     return parser, sub.choices
 

@@ -143,6 +143,12 @@ class Link(Release):
     previous: Ref | None = None
 
 
+class JobLineage(Request):
+    """Check a completed job and show its project and artifact references."""
+
+    job: str = Field(pattern=r"^[a-f0-9]{16}$")
+
+
 class Run(Request):
     """Record an external execution without scheduling it. Pin exact linked inputs."""
 
@@ -216,9 +222,24 @@ ACTIONS = {
     "project": Project,
     "link": Link,
     "run": Run,
+    "job-lineage": JobLineage,
     "report": Report,
     "read-report": ReportRef,
 }
 # File selection and arbitrary HTML ingestion stay on the CLI.
-WEB = frozenset(ACTIONS) - {"report", "read-report", "resolve"}
-READ = {"list", "verify", "manifest", "sample", "inspect", "search"}
+READ = frozenset(
+    {"list", "verify", "manifest", "sample", "inspect", "search", "job-lineage"}
+)
+WEB = READ | {
+    "register",
+    "refresh",
+    "derive",
+    "draft",
+    "layout",
+    "restore",
+    "select",
+    "settings",
+    "project",
+    "link",
+    "run",
+}
