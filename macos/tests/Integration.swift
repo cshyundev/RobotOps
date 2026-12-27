@@ -13,7 +13,7 @@ struct Integration {
     precondition(commands["_step"] == nil)
     for command in commands.values {
       var base = [String: String]()
-      for f in command.fields where f.required { base[f.name] = "test" }
+      for f in command.fields where f.required { base[f.name] = f.choices.first ?? "test" }
       for group in command.required_groups {
         base[command.fields.first { $0.exclusive == group }!.name] = "test"
       }
@@ -48,6 +48,17 @@ struct Integration {
         "name": "puck", "path": clip.appendingPathComponent("puck.npz").path,
       ])!)
     precondition(ops.episodes.map(\.id) == ["puck"])
+    let workspace = commands["workspace"]!
+    precondition(workspace.arguments(["action":"unsupported"]) == nil)
+    let created = await run(workspace.arguments([
+      "action": "register", "json": #"{"dataset":"dev","title":"Example","catalog_ids":["puck"]}"#
+    ])!)
+    precondition(created.contains("dev@r1"))
+    let match = await run(workspace.arguments([
+      "action": "verify", "json": #"{"release":"dev@r1"}"#
+    ])!)
+    precondition(match.contains("match"))
+    print("PASS workspace registration and verification")
     let recipe = clip.appendingPathComponent("job.yaml")
     ops.recipe(try String(contentsOf: recipe, encoding: .utf8), from: recipe)
     await ops.experiment(submit: false)

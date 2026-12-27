@@ -27,7 +27,7 @@ def selection(mode, path=None):
         rows = catalog(diagnostics=diagnostics)
         # Keep diagnostics visible if a registered source has gone missing.
         return None, not rows and not diagnostics
-    if mode in ("library", "demo"):
+    if mode in ("workspace", "library", "demo"):
         return None, mode == "demo"
     raise ValueError("Unknown desktop mode")
 

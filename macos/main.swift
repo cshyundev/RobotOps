@@ -3,7 +3,7 @@ import SwiftUI
 import WebKit
 
 private enum Mode: String {
-  case auto, library, demo, open
+  case auto, library, demo, open, workspace
 }
 
 @MainActor
@@ -88,7 +88,7 @@ private final class RobotOps: NSObject, NSApplicationDelegate, WKNavigationDeleg
     ])
     window.makeKeyAndOrderFront(nil)
     NSApp.activate(ignoringOtherApps: true)
-    start(smoke ? .demo : .auto)
+    start(.workspace)
   }
 
   private func installMenu() {
@@ -118,6 +118,7 @@ private final class RobotOps: NSObject, NSApplicationDelegate, WKNavigationDeleg
     file.addItem(
       withTitle: "Open Recording or Folder…", action: #selector(pick), keyEquivalent: "o"
     ).target = self
+    file.addItem(withTitle: "Show Workspace", action: #selector(workspace), keyEquivalent: "3").target = self
     file.addItem(withTitle: "Show Library", action: #selector(library), keyEquivalent: "l").target =
       self
     file.addItem(withTitle: "Show Demo", action: #selector(demo), keyEquivalent: "d").target = self
@@ -136,6 +137,7 @@ private final class RobotOps: NSObject, NSApplicationDelegate, WKNavigationDeleg
   }
 
   private let tools: [(String, String, Selector)] = [
+    ("Workspace", "square.grid.2x2", #selector(workspace)),
     ("Operations", "slider.horizontal.3", #selector(showOperations)),
     ("Open", "folder", #selector(pick)), ("Library", "books.vertical", #selector(library)),
     ("Demo", "play.rectangle", #selector(demo)), ("Reload", "arrow.clockwise", #selector(refresh)),
@@ -171,6 +173,7 @@ private final class RobotOps: NSObject, NSApplicationDelegate, WKNavigationDeleg
       if result == .OK, let url = panel.url { self?.start(.open, url) }
     }
   }
+  @objc private func workspace() { start(.workspace) }
   @objc private func demo() { start(.demo) }
   @objc private func library() { start(.library) }
   @objc private func refresh() { start(mode, selected) }
@@ -233,7 +236,7 @@ private final class RobotOps: NSObject, NSApplicationDelegate, WKNavigationDeleg
           return
         }
         self.endpoint = url
-        self.navigation = self.web.load(URLRequest(url: url))
+        self.navigation = self.web.load(URLRequest(url: next == .workspace ? url.appendingPathComponent("workspace") : url))
       }
       process.waitUntilExit()
       DispatchQueue.main.async { [weak self] in
@@ -286,7 +289,7 @@ private final class RobotOps: NSObject, NSApplicationDelegate, WKNavigationDeleg
 
   private func checkViewer() {
     attempts += 1
-    let check = """
+    let check = mode == .workspace ? "!!document.querySelector('.ws-item[href*=puck]')" : """
       (()=>{ if(!e || !document.getElementById('photos').dataset.frame)return false;
       return !!gl && gl.getContext().getError()===0 && photos.length>0 && photos.every(p=>p.im.naturalWidth>0)
           && (\(mode == .demo ? "e.demo && n===120" : "!e.demo && n>0")) })()
@@ -295,7 +298,9 @@ private final class RobotOps: NSObject, NSApplicationDelegate, WKNavigationDeleg
       guard let self else { return }
       if value as? Bool == true {
         print("PASS", self.mode.rawValue, self.endpoint!.absoluteString)
-        if self.mode == .demo,
+        if self.mode == .workspace {
+          self.start(.demo)
+        } else if self.mode == .demo,
           let path = ProcessInfo.processInfo.environment["ROBOTOPS_TEST_RECORDING"]
         {
           self.start(.open, URL(fileURLWithPath: path))

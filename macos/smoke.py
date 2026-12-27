@@ -1,6 +1,7 @@
 """Exercise a built app on a logged-in Mac, using only the bundled runtime."""
 
 import argparse
+import json
 import os
 import plistlib
 import socket
@@ -35,13 +36,30 @@ def check(app):
             [*cli, "demo", "--export-project", project], check=True, **options
         )
         env["ROBOTOPS_TEST_RECORDING"] = str(project / "puck.npz")
+        subprocess.run(
+            [
+                *cli,
+                "workspace",
+                "register",
+                "--json",
+                json.dumps(
+                    dict(
+                        dataset="puck",
+                        title="Puck",
+                        path=env["ROBOTOPS_TEST_RECORDING"],
+                    )
+                ),
+            ],
+            check=True,
+            **options,
+        )
         output = subprocess.check_output(
             [contents / "MacOS/RobotOps", "--smoke-test"], **options
         )
         lines = [
             line.split() for line in output.splitlines() if line.startswith("PASS ")
         ]
-        if [line[1] for line in lines] != ["demo", "open"]:
+        if [line[1] for line in lines] != ["workspace", "demo", "open"]:
             raise RuntimeError(output)
         for _, mode, url in lines:
             endpoint = urlsplit(url)
