@@ -174,3 +174,33 @@ def test_mcp_optional_bootstrap():
     assert needs_models("mcp", [])
     for args in [["--help"], ["-h"], ["unexpected"]]:
         assert not needs_models("mcp", args)
+
+
+def test_source_launcher_is_independent_of_neighboring_interpreters(tmp_path):
+    root = tmp_path / "outputs/project"
+    root.mkdir(parents=True)
+    script = root / "robotctl"
+    shutil.copy2(Path(__file__).resolve().parents[1] / "robotctl", script)
+    for name in ("uv.lock", "pyproject.toml"):
+        (root / name).touch()
+    neighbor = tmp_path / "work/env"
+    (neighbor / "bin").mkdir(parents=True)
+    (neighbor / ".robotops-local").touch()
+    python = neighbor / "bin/python"
+    python.write_text("#!/bin/sh\nexit 99\n")
+    python.chmod(0o755)
+    uv = tmp_path / "uv"
+    uv.write_text("""#!/bin/sh
+set -eu
+cd "${UV_PROJECT_ENVIRONMENT%/.venv}"
+test "$PYTHONPATH" = "$PWD"
+test "$PYTHONSAFEPATH" = 1
+test "$PYTHONNOUSERSITE" = 1
+exit 42
+""")
+    uv.chmod(0o755)
+    env = dict(
+        os.environ, HOME=str(tmp_path), PATH=f"{tmp_path}:/usr/bin:/bin", PYTHONPATH="."
+    )
+    result = subprocess.run([str(script), "--version"], cwd=tmp_path, env=env)
+    assert result.returncode == 42

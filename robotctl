@@ -11,79 +11,79 @@ while [ -L "$self" ]; do
 done
 root=$(CDPATH='' cd -P "$(dirname "$self")" && pwd)
 export PATH="$HOME/.local/bin:$PATH"
-envpath="$root/../../work/env"
-if [ ! -x "$envpath/bin/python" ] || [ ! -f "$envpath/.robotops-local" ]; then
-  export ROBOTOPS_HOME="${ROBOTOPS_HOME:-$HOME/.local/share/robotops}"
-  envpath="$root/.venv"
-  stamp="$envpath/.robotops-install"
-  profile=base
-  case "${1:-}" in
-    index|gpu) profile=models ;;
-    doctor)
-      for arg do
-        if [ "$arg" = "--gpu" ]; then profile=models; fi
-      done ;;
-    selftest) if [ "${2:-}" = "--models" ]; then profile=models; fi ;;
-  esac
-  for arg do
-    case "$arg" in --help|-h) profile=base ;; esac
-  done
-  case "${ROBOTOPS_MODELS:-auto}" in
-    1) profile=models ;;
-    0) profile=base ;;
-    auto) ;;
-    *) echo "ROBOTOPS_MODELS must be auto, 0 or 1" >&2; exit 2 ;;
-  esac
-  key="$root $(cksum <"$root/uv.lock") $(cksum <"$root/pyproject.toml")"
-  prev=$(cat "$stamp" 2>/dev/null || true)
-  if [ "$prev" = "models $key" ]; then profile=models; fi
-  ensure_profile() {
-    if [ ! -x "$envpath/bin/robotctl" ] || [ ! -x "$envpath/bin/python" ] || [ "$prev" != "$profile $key" ]; then
-      sync_project() {
-        if ! command -v uv >/dev/null 2>&1; then
-          echo "RobotOps requires uv to set up this source checkout. See README.md." >&2
-          return 1
-        fi
-        UV_PROJECT_ENVIRONMENT="$envpath" uv sync --project "$root" --frozen --inexact "$@"
-      }
-      if [ "$profile" = models ]; then
-        sync_project --extra models || {
-          rc=$?
-          # Only automatic upgrades from a working base can degrade gracefully.
-          # Do not claim a successful install or start jobs after an interrupt.
-          case "${1:-}" in
-            worker|mcp)
-              if [ "$rc" -lt 128 ] && [ "$prev" = "base $key" ]; then
-                printf '\n%s\n' "RobotOps could not install optional models. Continuing $1 with the existing base environment." >&2
-                profile=base
-                return 0
-              fi ;;
-          esac
-          return "$rc"
-        }
-      else
-        sync_project
-      fi
-      printf '%s\n' "$profile $key" > "$stamp.$$"
-      mv "$stamp.$$" "$stamp"
-      prev="$profile $key"
-    fi
-  }
-  ensure_profile
-  if [ "${ROBOTOPS_MODELS:-auto}" = auto ] && [ "$profile" = base ]; then
-    case "${1:-}" in
-      submit|worker|resume|retry|mcp)
-        requested=$(PYTHONPATH="$root${PYTHONPATH:+:$PYTHONPATH}" "$envpath/bin/python" -m robotops.bootstrap "$@")
-        if [ "$requested" = models ]; then
-          profile=models
-          ensure_profile "$1"
-        fi ;;
-    esac
-  fi
-fi
-if [ -f "$root/../RobotOps.html" ]; then
+# Never execute a Python interpreter from a neighboring project. Keep the
+# working directory for relative user inputs, outside the module search path.
+export PYTHONSAFEPATH=1 PYTHONNOUSERSITE=1 PYTHONPATH="$root"
+# Preserve the original desktop handoff's existing data locations only.
+if [ -f "$root/../RobotOps.html" ] && [ -d "$root/../../work/state" ]; then
+  export ROBOTOPS_HOME="${ROBOTOPS_HOME:-$root/../../work/state}"
   export ROBOTOPS_REPORTS="${ROBOTOPS_REPORTS:-$root/..}"
 fi
-export PYTHONPATH="$root${PYTHONPATH:+:$PYTHONPATH}"
-export ROBOTOPS_HOME="${ROBOTOPS_HOME:-$root/../../work/state}"
+export ROBOTOPS_HOME="${ROBOTOPS_HOME:-$HOME/.local/share/robotops}"
+envpath="$root/.venv"
+stamp="$envpath/.robotops-install"
+profile=base
+case "${1:-}" in
+  index|gpu) profile=models ;;
+  doctor)
+    for arg do
+      if [ "$arg" = "--gpu" ]; then profile=models; fi
+    done ;;
+  selftest) if [ "${2:-}" = "--models" ]; then profile=models; fi ;;
+esac
+for arg do
+  case "$arg" in --help|-h) profile=base ;; esac
+done
+case "${ROBOTOPS_MODELS:-auto}" in
+  1) profile=models ;;
+  0) profile=base ;;
+  auto) ;;
+  *) echo "ROBOTOPS_MODELS must be auto, 0 or 1" >&2; exit 2 ;;
+esac
+key="$root $(cksum <"$root/uv.lock") $(cksum <"$root/pyproject.toml")"
+prev=$(cat "$stamp" 2>/dev/null || true)
+if [ "$prev" = "models $key" ]; then profile=models; fi
+ensure_profile() {
+  if [ ! -x "$envpath/bin/robotctl" ] || [ ! -x "$envpath/bin/python" ] || [ "$prev" != "$profile $key" ]; then
+    sync_project() {
+      if ! command -v uv >/dev/null 2>&1; then
+        echo "RobotOps requires uv to set up this source checkout. See README.md." >&2
+        return 1
+      fi
+      UV_PROJECT_ENVIRONMENT="$envpath" uv sync --project "$root" --frozen --inexact "$@"
+    }
+    if [ "$profile" = models ]; then
+      sync_project --extra models || {
+        rc=$?
+        # Only automatic upgrades from a working base can degrade gracefully.
+        # Do not claim a successful install or start jobs after an interrupt.
+        case "${1:-}" in
+          worker|mcp)
+            if [ "$rc" -lt 128 ] && [ "$prev" = "base $key" ]; then
+              printf '\n%s\n' "RobotOps could not install optional models. Continuing $1 with the existing base environment." >&2
+              profile=base
+              return 0
+            fi ;;
+        esac
+        return "$rc"
+      }
+    else
+      sync_project
+    fi
+    printf '%s\n' "$profile $key" > "$stamp.$$"
+    mv "$stamp.$$" "$stamp"
+    prev="$profile $key"
+  fi
+}
+ensure_profile
+if [ "${ROBOTOPS_MODELS:-auto}" = auto ] && [ "$profile" = base ]; then
+  case "${1:-}" in
+    submit|worker|resume|retry|mcp)
+      requested=$("$envpath/bin/python" -m robotops.bootstrap "$@")
+      if [ "$requested" = models ]; then
+        profile=models
+        ensure_profile "$1"
+      fi ;;
+  esac
+fi
 exec "$envpath/bin/python" -m robotops.cli "$@"
