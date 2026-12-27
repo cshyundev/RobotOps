@@ -58,9 +58,30 @@ class _Cursor:
         reverse = self.rewind_bytes > 0 and 0 < self.previous - index <= 32
         earliest = int(times[max(0, index - 16)]) if reverse else None
         if self.frames is None or not 0 < index - self.previous <= 16:
-            self.reset()
-            self.file = av.open(str(path))
-            stream = self.file.streams.video[0]
+            # Reuse the demuxer on seeks, but preserve the original
+            # decode-from-start path for early frames and non-seekable media.
+            if index <= 12:
+                self.reset()
+            else:
+                self.frames = None
+                self.clear_rewind()
+            if self.file is None:
+                self.file = av.open(str(path))
+                stream = self.file.streams.video[0]
+                # Frame threading adds decode-ahead and memory per camera.
+                # It pays off on HD logs with long prediction chains.
+                if (
+                    stream.cctx.width * stream.cctx.height >= 1_000_000
+                    and stream.cctx.name
+                    in {
+                        "h264",
+                        "mpeg4",
+                    }
+                ):
+                    stream.cctx.thread_type = "FRAME"
+                    stream.cctx.thread_count = 5
+            else:
+                stream = self.file.streams.video[0]
             if index > 12:
                 self.file.seek(target, stream=stream, backward=True)
             self.frames = self.file.decode(stream)

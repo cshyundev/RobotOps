@@ -21,6 +21,7 @@ from .data import capture_difference, catalog, load
 from .geometry import robot, visuals
 from .playback import Playback
 from .review import check_job_frame, issues, job_history, neighbors, overview
+from .thumbnail import thumbnail
 from .util import file_stamp
 
 WEB = Path(__file__).with_name("web")
@@ -261,7 +262,7 @@ def serve(port=8764, launch=True, rows=None, *, demo=False):
             e, _ = get(id, revision)
         im = playback.frame(e, index, cam)
         episode(id, revision, image=(index, cam))
-        im.thumbnail((864, 540))
+        im = thumbnail(im)
         s = io.BytesIO()
         im.save(s, "JPEG", quality=85)
         return s.getvalue()

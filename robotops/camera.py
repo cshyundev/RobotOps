@@ -1,12 +1,13 @@
 """Viewer calibration. Camera axes are right, down, forward. Distances are metres."""
 
 import re
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
 
 from .data import CAMERA_MATRICES
-from .util import STATE, read
+from .util import STATE, file_stamp, read
 
 MODELS = {
     "pinhole": "pinhole",
@@ -29,6 +30,11 @@ def _size(source):
 
         with Image.open(source / "0.jpg") as im:
             return list(im.size)
+    return _video_size(source, file_stamp(source))
+
+
+@lru_cache(maxsize=64)
+def _video_size(source, stamp):
     import av
 
     with av.open(str(source)) as movie:
