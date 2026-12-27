@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'">
+<title>RobotOps · Visual search</title>
+<style>
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+:root{color-scheme:dark;--ink:#eef4f5;--sub:#a7bac4;--accent:#79e5c4;--line:#334249;--card:#192329}
+body{margin:0;background:#0f161a;color:var(--ink);font:15px/1.55 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo",sans-serif}
+main{width:min(1240px,92%);margin:auto;padding:26px 0 54px}
+header,form,.bar,.line,nav{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header,.bar,.line{justify-content:space-between}
+header{border-bottom:1px solid var(--line);padding-bottom:17px}
+header b{font-size:20px;letter-spacing:-.7px}
+small,code,.num{font:12px/1.55 ui-monospace,SFMono-Regular,monospace;color:var(--sub)}
+header small{color:var(--accent);letter-spacing:1.1px}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(28px,3vw,38px);line-height:1.25;letter-spacing:-1.4px;margin:24px 0 6px}
+h2{font-size:16px}
+h3{font-size:clamp(18px,2.1vw,25px);margin-top:4px;line-height:1.35;overflow-wrap:anywhere}
+p{color:var(--sub);font-size:14px;word-break:keep-all;overflow-wrap:anywhere}
+#notice,#partial{color:#f5bd81;margin-top:8px}
+form{margin:18px 0 22px}
+input,select,button{font:inherit;color:inherit;min-width:0;background:var(--card);border:1px solid var(--line);padding:10px 14px;border-radius:9px}
+input{flex:1}
+select{max-width:64%}
+button,select{cursor:pointer}
+button:hover:not(:disabled),input:focus-visible,button:focus-visible,select:focus-visible{border-color:var(--accent);outline:1px solid var(--accent)}
+button:disabled{cursor:default;opacity:.4}
+#all{color:var(--accent)}
+#focus{display:flex;align-items:center;gap:22px;padding:17px;border:1px solid #35504d;border-radius:15px;background:#162627}
+#focus>div{flex:1;min-width:0}
+#focus img{width:min(28%,236px);aspect-ratio:1.6}
+#focus b,.line b{font-size:13px;color:var(--accent)}
+#focus p{overflow-wrap:anywhere;margin-top:4px}
+nav{margin-top:14px;gap:6px}
+nav button{font-size:13px;padding:7px 11px}
+.bar{margin:22px 0 10px}
+section{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(196px,1fr))}
+section button{display:block;text-align:left;padding:9px;content-visibility:auto;contain-intrinsic-size:auto 202px}
+img{display:block;width:100%;aspect-ratio:1.6;background:#0a0f12;border-radius:7px;object-fit:contain}
+section button>div,section small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+section .line{margin:9px 0 3px;display:flex;flex-wrap:nowrap}
+.line b{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.line .num{color:#f2d195;font-weight:600}
+#empty{background:var(--card);padding:22px;border-radius:12px}
+#empty button{margin-top:12px}
+@media(max-width:680px){
+ main{padding-top:15px}header{padding-bottom:10px}h1{margin-top:17px}
+ form{gap:7px;margin:14px 0}input{flex-basis:100%}select{flex:1}
+ #focus{display:block;padding:12px}#focus img{width:100%;height:140px;margin-bottom:10px}
+ nav button{padding:7px 9px}section{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ section button{padding:7px;font-size:13px;contain-intrinsic-size:auto 150px}
+ .line b,.line .num,section small{font-size:11px}.line{gap:4px}
+ .bar{margin:17px 0 8px;gap:4px}
+}
+</style>
+<main>
+<header><b>RobotOps</b><small>VISUAL SEARCH　/　DINOv2</small></header>
+<h1>비슷한 장면 찾기</h1>
+<p id="summary"></p>
+<p id="partial" hidden></p>
+<form>
+<input type="search" id="query" placeholder="시연 ID, 제목 또는 카메라 검색" aria-label="대표 프레임 검색">
+<select id="group" aria-label="데이터셋"></select>
+<button id="all" type="button">전체 보기</button>
+</form>
+<p id="notice" role="alert" hidden></p>
+<div id="focus" hidden></div>
+<div class="bar"><h2 id="resultTitle"></h2><p id="count" role="status"></p></div>
+<div id="empty" hidden><p>일치하는 장면이 없습니다. 검색어나 데이터셋을 바꿔 보세요.</p><button id="clearQuery">검색 초기화</button></div>
+<section aria-labelledby="resultTitle"></section>
+</main>
+<!-- SCRIPT --></html>

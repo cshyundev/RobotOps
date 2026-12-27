@@ -11,3 +11,4 @@ dist/
 
 /native/target/
 /robotops/_robotops_native*.so
+/frontend/node_modules/

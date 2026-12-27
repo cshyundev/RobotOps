@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="ko"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>RobotOps · $mode</title>
+<style>
+:root{color-scheme:dark;--border:#314048;--quiet:#acbec7;--mint:#7ee5c1;--panel:#192329}
+*{box-sizing:border-box}
+body{margin:0;background:#101619;color:#eaf2f4;font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;word-break:keep-all;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+main{max-width:1080px;padding:44px 28px 100px;margin:auto}
+header,.line,.scores,.filters,summary,.check{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header,.line{justify-content:space-between}
+header{padding-bottom:18px;border-bottom:1px solid var(--border);font:600 13px monospace;letter-spacing:1.6px;color:var(--mint)}
+a{color:var(--mint);text-decoration:none;font:500 14px -apple-system,sans-serif;letter-spacing:0}
+h1{font-size:34px;letter-spacing:-1.5px;margin:26px 0 4px}h2{font-size:21px;letter-spacing:-.6px;margin:0}
+p,small,.muted{color:var(--quiet);font-size:14px}
+p{margin:6px 0 16px}.notice{padding:10px 16px;border-left:3px solid #ffc379;background:#2a241e;color:#ffd9a9}
+.PASS{color:#7ee5c1}.WARN{color:#ffcc84}.FAIL{color:#ff9e9e}.SKIP{color:#b3c3cd}
+.scores{display:grid;grid-template-columns:repeat(4,1fr);margin:23px 0 30px}
+.scores div{border-radius:11px;background:var(--panel);padding:15px 20px}.scores strong{display:block;font-size:28px;font-weight:600}
+table{width:100%;border-collapse:collapse;text-align:right;margin:8px 0 18px}
+th,td{padding:10px 12px;border-bottom:1px solid var(--border);font-weight:400}
+thead th{font-size:13px;color:var(--quiet)}th:first-child{text-align:left;padding-left:0}
+tbody th{font-weight:600}td:last-child,th:last-child{padding-right:0}
+button,select,input{font:inherit;font-size:14px;color:inherit;border:1px solid #3f5058;border-radius:8px;background:var(--panel);padding:9px 12px;cursor:pointer;max-width:100%}
+input{cursor:text;flex:1;min-width:160px}input::placeholder{color:var(--quiet)}button:hover,summary:hover{background:#23333a}
+button:disabled{opacity:.5;cursor:default}button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
+#review{margin-top:32px;border-top:1px solid var(--border);padding-top:26px}
+#download{background:var(--mint);color:#09241e;border-color:transparent;font-weight:650}
+.filters{margin:15px 0 11px}.line button,.line a{white-space:nowrap}
+#found{color:var(--mint);margin:5px 0 10px}
+details{border-bottom:1px solid var(--border)}details[open]{padding-bottom:14px}
+summary{cursor:pointer;list-style:none;padding:13px 8px;border-radius:6px}
+summary::-webkit-details-marker{display:none}summary:before{content:"+";color:var(--mint);width:12px;font-size:18px}details[open]>summary:before{content:"−"}
+summary strong{flex:1;min-width:120px}.badges{display:flex;gap:9px;flex-wrap:wrap;font-size:12px;font-weight:600}
+.check{background:var(--panel);border-radius:8px;margin:6px 0;padding:10px 14px;align-items:baseline;gap:6px 14px;font-size:14px}
+.check b{min-width:42px;font:600 13px monospace}.check span{color:var(--quiet);flex:1;min-width:160px}
+.check p{width:100%;margin:0;color:#e0ebed;white-space:normal;font-size:13px;line-height:1.8}
+#empty{background:var(--panel);border-radius:8px;padding:24px;text-align:center}
+[hidden]{display:none!important}
+@media(max-width:740px){
+ main{padding:22px 15px 80px}h1{font-size:28px}h2{font-size:19px}
+ .scores{grid-template-columns:1fr 1fr;gap:7px}.scores div{padding:10px 13px}.scores strong{font-size:23px}
+ table,tbody{display:block}thead{display:none}tbody tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:8px 0 10px;border-bottom:1px solid var(--border)}
+ th,td{padding:4px 0;text-align:left;border:none;font-size:14px}tbody th{grid-column:1/-1;font-size:15px}
+ td:before{content:attr(data-label);display:block;color:var(--quiet);font-size:12px}
+ .filters{display:grid;grid-template-columns:1fr 1fr;gap:6px}.filters input{grid-column:1/-1;min-width:0}.filters>*{width:100%}
+ summary{gap:4px 7px;padding:11px 2px}summary strong{flex:auto;width:calc(100% - 30px)}
+ summary small,.badges{margin-left:20px;width:100%}.check span{min-width:100%}.line{gap:6px}
+}
+@media print{body{background:white;color:black}main{padding:0}p,small,.muted,.check span,.check p,#found,.PASS,.SKIP,.WARN,.FAIL{color:#222}.scores div,.check{background:white}.filters,button,header a{display:none}details{break-inside:avoid}}
+</style></head>
+<body><main>
+<header>ROBOTOPS　/　$code AUDIT <a href="#review">시연별 결과 ↓</a></header>
+<h1>$mode 결과</h1>
+<p>시연 $completed / $total편　·　$rows행　·　검사 $checks건</p>
+$warnings
+<div class="scores">
+<div><small>실패 항목</small><strong class="FAIL">$failed</strong></div>
+<div><small>경고 항목</small><strong class="WARN">$warn</strong></div>
+<div><small>통과 항목</small><strong class="PASS">$passed</strong></div>
+<div><small>건너뜀</small><strong class="SKIP">$skipped</strong></div>
+</div>
+<h2>데이터셋별 집계</h2>
+<table aria-label="데이터셋별 검사 통계"><thead><tr><th scope="col">데이터셋</th>$labels</tr></thead><tbody>$groups</tbody></table>
+<p>한 시연에 실패와 경고가 함께 있을 수 있습니다. 문제 행 $frames개는 검사별로 센 값입니다. 검사를 건너뛴 항목과 실제 작업 성공 여부는 판정하지 않습니다.</p>
+<p>영상 표시 시각을 사용한 시연은 $presentation편입니다. 표시 간격의 차이만으로 촬영 장치의 결함을 판단할 수 없습니다.</p>
+<section id="review">
+<div class="line"><h2>시연별 결과</h2><button id="download" disabled>선택 결과 JSON 저장</button></div>
+<p>행 번호는 0부터 시작합니다. 연속 구간은 양 끝을 포함합니다. 저장 파일에는 현재 조건에 맞는 검사와 모든 해당 행 번호가 들어갑니다.</p>
+<div class="filters">
+<input id="q" type="search" placeholder="시연 ID · 검사명 · 설명 검색" aria-label="시연 또는 검사 검색">
+<select id="family" aria-label="데이터셋"><option value="">모든 데이터셋</option></select>
+<select id="status" aria-label="검사 상태"><option value="ALL">모든 상태</option><option value="ISSUES">실패와 경고</option><option value="FAIL">실패</option><option value="WARN">경고</option><option value="SKIP">건너뜀</option><option value="PASS">통과</option></select>
+<button id="toggle">모두 펼치기</button><button id="reset">초기화</button>
+</div>
+<p id="found" role="status"></p>
+<p id="empty" hidden>조건에 맞는 검사가 없습니다. 검색어나 상태를 바꿔 보세요.</p>
+<div id="results"></div>
+<noscript><p>검색과 저장에는 JavaScript가 필요합니다. 실패와 경고를 아래에 표시합니다.</p><ul>$fallback</ul></noscript>
+</section>
+</main>
+<script type="application/json" id="audit">$payload</script>
+<!-- SCRIPT --></body></html>

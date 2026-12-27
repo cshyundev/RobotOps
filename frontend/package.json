@@ -1,0 +1,14 @@
+{
+  "name": "robotops-web",
+  "private": true,
+  "scripts": {
+    "build": "node build.mjs",
+    "check": "node build.mjs --check",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3",
+    "@types/three": "0.160.0",
+    "prettier": "3.5.3"
+  }
+}
