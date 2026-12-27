@@ -8,6 +8,7 @@ import os
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -330,12 +331,23 @@ class Hub:
                         raise ValueError("Model files changed during loading")
                     import torch
 
-                    def infer(part):
+                    def prepare(part):
+                        with torch.inference_mode():
+                            return self.processor(images=part, return_tensors="pt")[
+                                "pixel_values"
+                            ]
+
+                    def infer(part, pending=None):
                         try:
                             with torch.inference_mode():
-                                x = self.processor(images=part, return_tensors="pt")[
-                                    "pixel_values"
-                                ].to(self.device)
+                                if pending is None and pool is not None:
+                                    pending = pool.submit(prepare, part)
+                                cpu = (
+                                    pending.result()
+                                    if pending is not None
+                                    else prepare(part)
+                                )
+                                x = cpu.to(self.device)
                                 if task == "depth":
                                     z = self.model(pixel_values=x).predicted_depth
                                 elif task == "siglip":
@@ -358,9 +370,29 @@ class Hub:
                         k = len(part) // 2
                         return np.concatenate([infer(part[:k]), infer(part[k:])])
 
-                    y = np.concatenate(
-                        [infer(ims[i : i + batch]) for i in range(0, len(ims), batch)]
-                    )
+                    # Only the CPU processor runs on a worker. One batch
+                    # ahead, in order, with the same worker for split retries.
+                    pool = None
+                    starts = range(0, len(ims), batch)
+                    if (
+                        self.device in ("mps", "cuda")
+                        and len(starts) > 1
+                        and batch <= 8
+                        and max(w * h for w, h in sizes) * batch * 4 <= 64 * 2**20
+                    ):
+                        values = []
+                        with ThreadPoolExecutor(1) as pool:
+                            part = ims[:batch]
+                            pending = pool.submit(prepare, part)
+                            for start in starts[1:]:
+                                following = ims[start : start + batch]
+                                future = pool.submit(prepare, following)
+                                values.append(infer(part, pending))
+                                part, pending = following, future
+                            values.append(infer(part, pending))
+                        y = np.concatenate(values)
+                    else:
+                        y = np.concatenate([infer(ims[i : i + batch]) for i in starts])
                     if snapshot_digest(path) != identity:
                         self.unload()
                         raise ValueError("Model files changed during inference")

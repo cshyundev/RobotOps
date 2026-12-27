@@ -184,3 +184,36 @@ def test_resize_library_identity_is_part_of_disk_cache(tmp_path, monkeypatch):
     runtime["Pillow"] = "3"
     engine.run("depth", images)
     assert engine.last["digest"] == first and engine.last["cache_hit"]
+
+
+def test_pipelined_batches_and_oom_retry(tmp_path, monkeypatch):
+    import threading
+
+    engine, images, calls = simulated_model(tmp_path, monkeypatch)
+    expected = engine.run("depth", images, batch=3)
+    calls.clear()
+    engine.device = "mps"
+    import torch
+
+    monkeypatch.setattr(torch.mps, "empty_cache", lambda: None)
+    threads = set()
+    original = engine.processor
+
+    class Input:
+        def __init__(self, cpu):
+            self.cpu = cpu
+
+        def to(self, device):
+            assert device == "mps"
+            return self.cpu
+
+    def processor(**kw):
+        threads.add(threading.get_ident())
+        return {"pixel_values": Input(original(**kw)["pixel_values"])}
+
+    engine.processor = processor
+    actual = engine.run("depth", images, batch=3)
+    assert len(threads) == 1 and threading.get_ident() not in threads
+    assert calls == [3, 1, 2, 2]
+    assert engine.last["batch_sizes"] == [1, 2, 2]
+    np.testing.assert_array_equal(expected, actual)
