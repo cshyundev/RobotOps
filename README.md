@@ -1,5 +1,9 @@
 # RobotOps 0.30.0
 
+> **Python + Rust 최적화 실험 브랜치** · [실측 결과](benchmarks/RESULTS.md) · [환경 준비와 재현 방법](benchmarks/README.md)
+>
+> 소스에서 Rust를 사용하려면 같은 Python 환경으로 `python native/build.py`를 실행한다. 빌드하지 않으면 Python 경로가 작동한다.
+
 로봇 시연을 검토하고 같은 실험을 다시 실행하기 위한 로컬 Python 도구다. 원본 데이터의 형식을 유지하고 읽을 때만 공통 인터페이스를 적용한다.
 
 ## 터미널에서 시작하기
