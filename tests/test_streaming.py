@@ -119,3 +119,18 @@ def test_large_array_scans_each_row_without_losing_tail(tmp_path):
     data[-1, -1, -1] = np.inf
     data.flush()
     assert not finite(x)
+
+
+def test_spill_identity_and_truncation(tmp_path, monkeypatch):
+    from robotops.inputs import capture
+
+    monkeypatch.setattr(frames, "RGB_MEMORY_LIMIT", 0)
+    ep = episode()
+    order = [3, 1, 4, 1, 0]
+    expected = capture(ep, "rgb", order)
+    with frames.FrameStore(tmp_path) as store:
+        store.read(ep, order, "rgb")
+        assert capture(ep, "rgb", order, images=store) == expected
+        store._file.truncate(store.nbytes - 1)
+        with pytest.raises(ValueError, match="Truncated"):
+            capture(ep, "rgb", order, images=store)

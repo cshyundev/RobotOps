@@ -3,12 +3,17 @@
 import hashlib
 from contextlib import closing
 
+from .frames import FrameStore
 from .playback import Playback
 
 
 def image_digest(image):
-    digest = hashlib.sha256(repr((image.mode, image.size)).encode())
-    digest.update(image.tobytes())
+    return _digest(image.mode, image.size, image.tobytes())
+
+
+def _digest(mode, size, data):
+    digest = hashlib.sha256(repr((mode, size)).encode())
+    digest.update(data)
     return digest.hexdigest()
 
 
@@ -29,18 +34,26 @@ def capture(ep, camera, indices, *, images=None):
     with closing(Playback()) as cursor:
         for pos, i in enumerate(indices):
             try:
-                frame = cursor.frame(ep, i, camera) if images is None else images[pos]
+                if isinstance(images, FrameStore):
+                    shape = images.sizes[pos]
+                    digest = _digest("RGB", shape, images.rgb_bytes(pos))
+                else:
+                    frame = (
+                        cursor.frame(ep, i, camera) if images is None else images[pos]
+                    )
+                    shape = frame.size
+                    digest = image_digest(frame)
             except (OSError, IndexError, KeyError, ValueError) as exc:
                 raise ValueError(
                     f"Cannot read {ep.src.id} {camera} frame {i}: {exc}"
                 ) from exc
             if size is None:
-                size = frame.size
-            elif size != frame.size:
+                size = shape
+            elif size != shape:
                 raise ValueError(
                     f"Inconsistent size for {ep.src.id} {camera} frame {i}"
                 )
-            hashes.append(image_digest(frame))
+            hashes.append(digest)
     return dict(
         images_sha256=hashes, clock=ep.clock, times_sha256=clock_digest(ep, indices)
     ), size

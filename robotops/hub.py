@@ -127,6 +127,15 @@ def classical(task, ims, box=None, foreground_disks=None):
     return np.stack(list(generate(task, ims, box, foreground_disks)))
 
 
+def _packed(images):
+    if isinstance(images, FrameStore):
+        for i in range(len(images)):
+            yield images.rgb_bytes(i)
+    else:
+        for image in images:
+            yield image.tobytes()
+
+
 def _stream_classical(dest, task, images, box, disks):
     w, h = images[0].size
     args = json.dumps([w, h, len(images), box, disks])
@@ -143,8 +152,8 @@ def _stream_classical(dest, task, images, box, disks):
                 ) as proc:
                     try:
                         with proc.stdin:
-                            for image in images:
-                                proc.stdin.write(image.tobytes())
+                            for data in _packed(images):
+                                proc.stdin.write(data)
                     except BrokenPipeError:
                         pass
                     if proc.wait():
@@ -300,9 +309,10 @@ class Hub:
             )
         if foreground_disks:
             h.update(repr(foreground_disks).encode())
-        for im in ims:
-            h.update(str(im.size).encode())
-            h.update(im.tobytes())
+        for size, data in zip(sizes, _packed(ims), strict=True):
+            h.update(str(size).encode())
+            h.update(data)
+        del data
         dest = self.cache / task / (h.hexdigest() + ".npy")
         dest.parent.mkdir(parents=True, exist_ok=True)
         with dest.with_suffix(".lock").open("a") as lock:

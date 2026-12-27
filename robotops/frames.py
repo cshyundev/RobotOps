@@ -63,13 +63,20 @@ class FrameStore:
     def __len__(self):
         return len(self.sizes)
 
+    def rgb_bytes(self, index):
+        """Read one packed RGB frame without decoding a spill back into PIL."""
+        if self._file is None:
+            return self._memory[index].tobytes()
+        width, height = self.sizes[index]
+        self._file.seek(self._offsets[index])
+        data = self._file.read(width * height * 3)
+        if len(data) != width * height * 3:
+            raise ValueError("Truncated RGB frame")
+        return data
+
     def __getitem__(self, key):
         if isinstance(key, slice):
             return [self[i] for i in range(*key.indices(len(self)))]
         if self._file is None:
             return self._memory[key]
-        width, height = self.sizes[key]
-        self._file.seek(self._offsets[key])
-        return Image.frombytes(
-            "RGB", (width, height), self._file.read(width * height * 3)
-        )
+        return Image.frombytes("RGB", self.sizes[key], self.rgb_bytes(key))
