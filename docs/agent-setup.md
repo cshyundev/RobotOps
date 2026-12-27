@@ -38,11 +38,13 @@ The 0.36.0 runtime uses POSIX `fcntl` locks and Unix-domain socket forwarding. N
 
 ## 3. Linux and WSL installation
 
-Use Bash. If a checkout exists, start there. For a new one, set `ROBOTOPS_REPO_URL` to the authorized clone URL, without embedded credentials, and run the following block once.
+Use Bash. Start in the existing checkout if present. Confirm `pyproject.toml` declares `robotops-local` and the checkout contains `robotops/cli.py`. The separate [Robot Lineage](https://github.com/cshyundev/robot-lineage) repository provides the optional `robot-release` SDK. It is not the RobotOps application.
+
+For a new checkout, use the public upstream below when permitted. If an internal mirror is required, set `ROBOTOPS_REPO_URL` to its approved URL without embedded credentials before running this block.
 
 ```bash
 mkdir -p "$HOME/src"
-git clone --branch main --single-branch "${ROBOTOPS_REPO_URL:?Set the approved clone URL}" "$HOME/src/robotops"
+git clone --branch main --single-branch "${ROBOTOPS_REPO_URL:-https://github.com/cshyundev/RobotOps.git}" "$HOME/src/robotops"
 cd "$HOME/src/robotops"
 ```
 
