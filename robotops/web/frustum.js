@@ -108,5 +108,5 @@ const Frustum = (() => {
  }
  const label=l=>l.model==='pinhole'?'Pinhole':l.model==='fisheye'?(l.D.some(k=>k!==0)?'어안 KB4':'어안 '+l.fov_deg+'°'):'360° 등거리 원통';
  const localMatrix=[1,0,0,0,0,0,1,0,0,-1,0,0,0,0,0,1];
- return {surface,at,build,dispose,label,localMatrix};
+ return {surface,at,radial,build,dispose,label,localMatrix};
 })();

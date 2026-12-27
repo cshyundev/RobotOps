@@ -5,7 +5,13 @@
 <main><section class="title"><div><div class="eyebrow" id="crumb">WORKSPACE</div><h1 id="title">에피소드 불러오는 중…</h1></div><div id="facts"></div></section>
 <div id="error" role="alert"></div>
 <section id="recovery" hidden><p id="guide"></p><code>robotctl add sample /path/to/data</code><button id="reloadCatalog">목록 다시 읽기</button></section>
-<div class="stage"><section class="panel cameraPanel"><div class="bar"><b>카메라</b><button id="region" hidden>분할</button><small id="cameraStatus"></small><button id="retryFrame" title="현재 행의 카메라 다시 읽기" hidden>재시도</button><select id="camera" aria-label="카메라"></select></div><div id="photos" class="screen"></div></section>
+<div class="stage"><section class="panel cameraPanel"><div class="bar"><b>카메라</b><button id="region" hidden>분할</button><small id="cameraStatus"></small><button id="retryFrame" title="현재 행의 카메라 다시 읽기" hidden>재시도</button><select id="camera" aria-label="카메라"></select></div><div id="photos" class="screen"></div>
+<div id="projectionBar" hidden>
+ <label><input type="checkbox" id="overlayOn" checked> 재투영</label>
+ <label><input type="checkbox" id="skeletonOn" checked> 관절</label>
+ <label>궤적 <select id="trail" aria-label="재투영 궤적"><option value="0">끄기</option><option value="30" selected>최근 30행</option><option value="90">최근 90행</option><option value="all">전체</option></select></label>
+ <small id="projectStatus"></small>
+</div></section>
 <section class="panel" id="three"><div class="bar"><b id="sceneTitle">3D 궤적</b><button id="reset">시점 초기화</button></div><div class="screen" id="scene"><div id="lensInfo" hidden></div><div id="legend"></div></div>
 <div id="lensBar" hidden>
  <label>시야 <select id="lensMode" aria-label="카메라 시야"><option value="image">영상 + 윤곽</option><option value="wire">윤곽만</option><option value="off">숨기기</option></select></label>
@@ -31,4 +37,4 @@
   <small>현재 한 행만 CPU로 미리 봅니다. 저장한 설정은 robotctl submit으로 실행할 수 있습니다.</small>
  </div>
 </dialog>
-<script src="three.min.js"></script><script src="frustum.js"></script><script src="app.js"></script><script src="review.js"></script><script src="region.js"></script></body></html>
+<script src="three.min.js"></script><script src="frustum.js"></script><script src="projection.js"></script><script src="app.js"></script><script src="review.js"></script><script src="region.js"></script></body></html>

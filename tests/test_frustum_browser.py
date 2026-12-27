@@ -85,6 +85,9 @@ def test_projection_switch_and_frame_alignment(browser, tmp_path):
     np.savez(
         tmp_path / "rig.npz",
         pin=imgs,
+        xyz=np.array(
+            [[-0.5, 0, 1], [0.01, 0, 1], [0.02, 0, 1], [0.03, 0, 1], [0.04, 0, 1]]
+        ),
         fish=imgs,
         pano=imgs,
         **{"pin/T_world_camera": T, "pin/K": K},
@@ -124,6 +127,30 @@ def test_projection_switch_and_frame_alignment(browser, tmp_path):
         assert page.evaluate(
             "lenses.length===3 && lenses.filter(l=>l.obj?.image.visible).length===2 && !gl.getContext().getError()"
         )
+        assert page.evaluate("photos.map(p=>p.canvas.hidden)") == [False, True, False]
+        assert "자세 없음" in page.locator("#photos span").nth(1).inner_text()
+        assert (
+            page.evaluate(
+                "photos[0].canvas.getContext('2d').getImageData(64,32,1,1).data[3]"
+            )
+            == 255
+        )
+        assert (
+            page.evaluate(
+                "photos[0].canvas.getContext('2d').getImageData(49,32,1,1).data[3]"
+            )
+            > 0
+        )
+        page.select_option("#trail", "0")
+        assert (
+            page.evaluate(
+                "photos[0].canvas.getContext('2d').getImageData(49,32,1,1).data[3]"
+            )
+            == 0
+        )
+        page.uncheck("#overlayOn")
+        assert page.evaluate("photos.every(p=>p.canvas.hidden)")
+        page.check("#overlayOn")
         page.select_option("#camera", "pin")
         page.wait_for_selector('#photos[data-frame="1"]')
         assert page.evaluate(
@@ -137,6 +164,8 @@ def test_projection_switch_and_frame_alignment(browser, tmp_path):
         )
         page.evaluate("setFrame(2)")
         assert not page.evaluate("lenses[0].obj.group.visible")
+        page.wait_for_selector('#photos[data-frame="2"]')
+        assert page.evaluate("photos[0].canvas.hidden")
         assert page.evaluate("()=>{setFrame(3);return !lenses[0].obj.image.visible}")
         page.wait_for_selector('#photos[data-frame="3"]')
         assert page.evaluate(
@@ -189,5 +218,77 @@ def test_example_uses_actual_lenses(browser):
         assert page.evaluate("angle>0")
         page.uncheck("#show")
         assert page.evaluate("views.every(v=>!v.obj.image.visible)")
+    finally:
+        page.close()
+
+
+def test_forward_reprojection(browser):
+    page = browser.new_page()
+    try:
+        for asset in ["frustum.js", "projection.js"]:
+            page.add_script_tag(path=WEB / asset)
+        K = [100, 4, 150, 0, 100, 125, 0, 0, 1]
+        T = np.eye(4)
+        T[:3, :3] = [[0, -1, 0], [1, 0, 0], [0, 0, 1]]
+        T[:3, 3] = [1, 2, 3]
+        pin = dict(model="pinhole", size=[300, 250], K=[K], poses=[T.ravel().tolist()])
+        assert page.evaluate(
+            "l=>Projection.camera(l,0).point([.5,3,5])", pin
+        ) == pytest.approx([201 / 300, 150 / 250])
+        for point in ([1, 2, 3], [1, 2, 2], [None, 2, 4]):
+            assert (
+                page.evaluate("([l,p])=>Projection.camera(l,0).point(p)", [pin, point])
+                is None
+            )
+        pin["poses"] = [np.eye(4).ravel().tolist()]
+        fish = {
+            **pin,
+            "model": "fisheye",
+            "K": [[55, 0, 150, 0, 55, 125, 0, 0, 1]],
+            "D": [0.01, -0.001, 0, 0],
+            "fov_deg": 220,
+        }
+        pano = dict(model="equirectangular", poses=pin["poses"])
+        for lens in [pin, fish, pano]:
+            err = page.evaluate(
+                """l=>{
+             const m=Frustum.surface(l,l.K?.[0]),v=Projection.camera(l,0);
+             let max=0;
+             for(let j=0;j<m.vertices.length;j+=3){
+              const p=m.vertices.slice(j,j+3);
+              if(l.model==='equirectangular'&&Math.abs(p[1])>.9999999)continue;
+              const [u,w]=v.point(p);
+              max=Math.max(max,Math.abs(u-m.uv[2*j/3]),Math.abs(w+m.uv[2*j/3+1]-1))
+             }
+             return max
+            }""",
+                lens,
+            )
+            assert err < 1e-6
+        assert (
+            page.evaluate("l=>Projection.camera(l,0).point([1,0,-.2])", fish)[0] > 0.5
+        )
+        assert page.evaluate("l=>Projection.camera(l,0).point([1,0,-1])", fish) is None
+
+        def segments(lens, a, b):
+            return page.evaluate(
+                """([l,a,b])=>{
+             const pieces=[];
+             Projection.camera(l,0).segment(a,b,(x,y)=>pieces.push([x,y]));
+             return pieces
+            }""",
+                [lens, a, b],
+            )
+
+        lines = segments(pano, [0.1, 0, -1], [-0.1, 0, -1])
+        assert lines and all(abs(a[0] - b[0]) < 0.1 for a, b in lines)
+        assert any(a[0] == 0 or b[0] == 0 for a, b in lines)
+        assert any(a[0] == 1 or b[0] == 1 for a, b in lines)
+        assert not segments(pano, [0, 0, 1], [0, 0, -2])
+        assert not segments(pin, [0, 0, -1], [1, 2, -3])
+        assert not segments(pin, [None, 0, 1], [0, 0, 1])
+        np.testing.assert_allclose(
+            segments(pin, [-4, 0, 1], [4, 0, 1])[0], [[0, 0.5], [1, 0.5]], atol=1e-12
+        )
     finally:
         page.close()

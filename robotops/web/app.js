@@ -25,7 +25,7 @@ function list(){
 async function choose(id,at=null,camName=null,reference=null){
  const tag=++request;stop();clearTimeout(timer);
  $('region').hidden=true;
- cancelPhotos();e=null;photos=[];drag=null;
+ cancelPhotos();e=null;photos=[];drag=null;rig=null;handLines=[];
  const main=document.querySelector('main');
  main.classList.add('loading');main.setAttribute('aria-busy','true');
  delete $('photos').dataset.frame;
@@ -58,8 +58,10 @@ async function choose(id,at=null,camName=null,reference=null){
  let groups=Object.keys(e.signals),pref=['speed_limit_ratio','clock_delta_ms','leftHand_confidence','hand_action','observation.state','action'];
  groups.sort((x,y)=>(pref.indexOf(x)+1||99)-(pref.indexOf(y)+1||99));
  opts('channel',groups.map(x=>[x,x]));dims();checklist();cameras();sceneInit();setFrame(Number.isFinite(at)?at:(issues[0]??Math.floor(n*.35)));
- if(e.robot && scene){
+ if(e.robot&&(scene||e.calibration.items.length)){
   const d=await get(uri('mesh',id)+'&rev='+e.revision);if(tag!==request)return;
+  rig=d;redrawProjections();
+  if(!scene)return;
   if(d.warnings?.length||!d.parts.length){
    const msg=d.warnings?.length?'로봇 형상 '+d.warnings.length+'개를 표시하지 못했습니다. '+d.warnings.slice(0,3).join(' / '):'URDF에 표시할 외형이 없습니다.';
    $('error').textContent=[$('error').textContent,msg].filter(Boolean).join('　');
@@ -87,7 +89,8 @@ function cameras(){
  const compactCols=names.length===2?1:2;
  style.setProperty('--compactCols',compactCols);
  style.setProperty('--compactRows',Math.ceil(names.length/compactCols));
- photos=names.map(name=>{let box=el('div'),im=el('img'),lab=el('span',name);box.append(im,lab);$('photos').append(box);return {name,im,lab,id:e.id,revision:e.revision}});
+ photos=names.map(name=>{let box=el('div'),im=el('img'),lab=el('span',name);const canvas=el('canvas',undefined,'reproject');canvas.hidden=true;box.append(im,canvas,lab);$('photos').append(box);return {name,im,lab,canvas,caption:name,id:e.id,revision:e.revision}});
+ redrawProjections();
  if(!photos.length)$('photos').textContent='연결된 카메라 없음';
 }
 function cancelPhotos(){
@@ -149,8 +152,9 @@ function requestPhotos(index,replace=false){
    group.forEach((p,k)=>{
     const im=images[k]||new Image();
     p.im.replaceWith(im);p.im=im;p.frame=index;
-    p.lab.title=p.lab.textContent=p.name+'  ·  '+(images[k]?'':'읽기 실패 · ')+index;
+    p.caption=p.lab.title=p.lab.textContent=p.name+'  ·  '+(images[k]?'':'읽기 실패 · ')+index;
    });
+   redrawProjections();
    $('photos').dataset.frame=String(index);
    const missing=images.filter(x=>!x).length;
    $('cameraStatus').textContent=missing?missing+'개 읽기 실패':'';
@@ -280,6 +284,121 @@ function drawLenses(){
 $('lensSpace').onchange=()=>{if(e&&scene)setSpace()};
 $('lensMode').onchange=()=>{if(e)render()};
 $('lensDepth').oninput=()=>{if(e)render()};
+// Skeleton and image layers are indexed by the displayed camera row.
+// A late JPEG must never inherit a newer row's overlay.
+let handLines=[],rig=null;
+function makeHands(){
+ handLines=e.hands.map(hand=>{
+  const geometry=new THREE.BufferGeometry();
+  geometry.setAttribute('position',new THREE.BufferAttribute(new Float32Array(hand.edges.length*6),3));
+  const color=pathColor(hand.root);
+  const lines=new THREE.LineSegments(geometry,new THREE.LineBasicMaterial({color}));
+  lines.frustumCulled=false;world.add(lines);return {hand,lines};
+ });
+}
+function pathColor(key){
+ return palette[Object.keys(e.paths).indexOf(key)%palette.length];
+}
+function handJoint(hand,key,row){
+ return key===hand.root?e.paths[key][row]:hand.points[key][row];
+}
+function moveHands(){
+ for(const {hand,lines} of handLines){
+  const buf=lines.geometry.attributes.position;
+  let k=0;
+  for(const [a,b] of hand.edges){
+   const p=handJoint(hand,a,i),q=handJoint(hand,b,i);
+   if(!Projection.finite(p)||!Projection.finite(q))continue;
+   buf.setXYZ(k++,...p);buf.setXYZ(k++,...q);
+  }
+  lines.geometry.setDrawRange(0,k);buf.needsUpdate=true;
+ }
+}
+function drawProjection(photo,lens){
+ const {canvas,im,frame}=photo;
+ canvas.hidden=true;delete canvas.dataset.frame;
+ if(!lens)return '보정 없음';
+ if(!lens.poses)return '자세 없음';
+ if(frame===undefined)return '';
+ if(!im.naturalWidth)return '영상 없음';
+ const view=Projection.camera(lens,frame);
+ if(!view)return '이 행 보정 없음';
+ const w=canvas.width=im.naturalWidth,h=canvas.height=im.naturalHeight;
+ canvas.hidden=false;canvas.dataset.frame=String(frame);
+ const ctx=canvas.getContext('2d'),scale=Math.max(.6,Math.min(w,h)/440);
+ ctx.lineCap=ctx.lineJoin='round';
+ let count=0;
+ function point(p,color,r,weak=false){
+  const uv=view.point(p);
+  if(!Projection.inside(uv))return;
+  const x=uv[0]*w,y=uv[1]*h;
+  ctx.beginPath();ctx.arc(x,y,r*scale,0,2*Math.PI);
+  ctx.fillStyle=weak?'#08141b':color;ctx.fill();
+  ctx.strokeStyle=weak?color:'#071117';ctx.lineWidth=1.6*scale;ctx.stroke();
+  count++;
+ }
+ function stroke(pairs,color,width,opacity){
+  ctx.beginPath();
+  for(const [p,q] of pairs)view.segment(p,q,(a,b)=>{
+   ctx.moveTo(a[0]*w,a[1]*h);ctx.lineTo(b[0]*w,b[1]*h);count++;
+  });
+  ctx.globalAlpha=opacity;
+  ctx.strokeStyle='#071117';ctx.lineWidth=(width+1.8)*scale;ctx.stroke();
+  ctx.strokeStyle=color;ctx.lineWidth=width*scale;ctx.stroke();
+  ctx.globalAlpha=1;
+ }
+ const paths=Object.entries(e.paths).filter(([name,pts])=>pts.length===n&&!(name==='camera'&&lens.name==='ego'));
+ const span=$('trail').value;
+ if(span!=='0'){
+  const start=span==='all'?0:Math.max(0,frame-Number(span)+1),end=span==='all'?n-1:frame;
+  for(const [name,pts] of paths){
+   const pairs=[];
+   for(let k=start+1;k<=end;k++)pairs.push([pts[k-1],pts[k]]);
+   stroke(pairs,pathColor(name),2.5,.85);
+  }
+ }
+ if($('skeletonOn').checked){
+  for(const hand of e.hands){
+   const color=pathColor(hand.root),joint=key=>handJoint(hand,key,frame);
+   stroke(hand.edges.map(([a,b])=>[joint(a),joint(b)]),color,1.65,.94);
+   for(const key of Object.keys(hand.points))point(joint(key),color,2.35);
+  }
+  if(rig){
+   const joints=new Map();
+   for(const [name,rows] of Object.entries(rig.matrix)){
+    const m=rows[frame];if(m)joints.set(name,[m[3],m[7],m[11]]);
+   }
+   stroke(rig.edges.map(([a,b])=>[joints.get(a),joints.get(b)]),'#8fdcff',2.1,.95);
+   for(const p of joints.values())point(p,'#d2f4ff',3.3);
+  }
+ }
+ for(const [name,pts] of paths){
+  const confidence=e.signals[name+'_confidence']?.[frame]?.[0];
+  point(pts[frame],pathColor(name),5,confidence!==undefined&&!(confidence>=.7));
+ }
+ return count?'':'화면 내 투영점 없음';
+}
+function redrawProjections(){
+ if(!e)return;
+ const items=e.calibration.items;
+ const hasPoints=!!(e.robot||Object.keys(e.paths).length);
+ const show=items.length&&hasPoints;
+ $('projectionBar').hidden=!show;
+ const enabled=show&&$('overlayOn').checked;
+ $('skeletonOn').disabled=!enabled||!(e.robot||e.hands.length);
+ $('trail').disabled=!enabled;
+ const skipped=[];
+ for(const p of photos){
+  const reason=enabled?drawProjection(p,items.find(c=>c.name===p.name)):'';
+  if(!enabled){p.canvas.hidden=true;delete p.canvas.dataset.frame}
+  p.lab.textContent=p.caption+(reason?' · '+reason:'');
+  p.lab.title=!show&&hasPoints?'재투영에 필요한 카메라 보정 정보가 없습니다.':p.lab.textContent;
+  if(reason)skipped.push(reason);
+ }
+ $('projectStatus').textContent=!enabled?'':skipped.length?
+  (photos.length>1?skipped.length+'대 · ':'')+[...new Set(skipped)].join(' / '):'';
+}
+for(const id of ['overlayOn','skeletonOn','trail'])$(id).onchange=redrawProjections;
 function sceneInit(){
  if(scene)Frustum.dispose(scene);
  $('lensInfo').hidden=$('lensBar').hidden=true;
@@ -331,6 +450,7 @@ function sceneInit(){
   radius=Math.max(.42,radius+.15);
   if(!Number.isFinite(floor))floor=-.2;
  }
+ makeHands();
  worldRadius=radius;worldFocus=focus;
  let g=new THREE.GridHelper(radius*4,24,0x537080,0x3d505c);g.position.copy(focus);
  if(e.family==='EgoDex')g.position.y=bounds.min.y-.03;
@@ -342,7 +462,7 @@ function sceneInit(){
 function reset(){yaw=localLens?-1.06:-.78;pitch=.35;zoom=1;render()}
 function render(){
  if(!scene)return;
- drawLenses();
+ moveHands();drawLenses();
  let w=$('scene').clientWidth,h=$('scene').clientHeight;
  if(gl.domElement.width!==Math.floor(w*gl.getPixelRatio())||gl.domElement.height!==Math.floor(h*gl.getPixelRatio()))gl.setSize(w,h,false);
  cam.aspect=w/h;cam.updateProjectionMatrix();

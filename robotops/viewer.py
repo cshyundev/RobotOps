@@ -18,7 +18,7 @@ from .audit_inputs import dependencies, input_fingerprint
 from .camera import calibration
 from .checks import label_spans, validate, wide_integer
 from .data import capture_difference, catalog, load
-from .geometry import visuals
+from .geometry import robot, visuals
 from .playback import Playback
 from .review import check_job_frame, issues, job_history, neighbors, overview
 from .util import file_stamp
@@ -35,6 +35,66 @@ def clean(a, precision=6):
     if np.isfinite(x).all():
         return x.tolist()
     return np.where(np.isfinite(x), x, None).tolist()
+
+
+def hand_rigs(e):
+    """Optional EgoDex finger joints, in the same world as the wrist paths."""
+    if (
+        "ego" not in e.cameras
+        or "camera" not in e.arrays
+        or e.src.path.suffix.lower() not in (".h5", ".hdf5")
+    ):
+        return []
+    import h5py
+
+    rigs = []
+    with h5py.File(e.src.path) as f:
+        for side in ("left", "right"):
+            root = side + "Hand"
+            if root not in e.paths:
+                continue
+            positions = {}
+            edges = []
+            for finger in (
+                "Thumb",
+                "IndexFinger",
+                "MiddleFinger",
+                "RingFinger",
+                "LittleFinger",
+            ):
+                parent = root
+                for joint in (
+                    "Metacarpal",
+                    "Knuckle",
+                    "IntermediateBase",
+                    "IntermediateTip",
+                    "Tip",
+                ):
+                    key = side + finger + joint
+                    ds = f.get("transforms/" + key)
+                    if ds is None:
+                        continue
+                    if (
+                        not isinstance(ds, h5py.Dataset)
+                        or ds.shape != (len(e), 4, 4)
+                        or ds.dtype.kind not in "fiu"
+                    ):
+                        break
+                    positions[key] = clean(ds[:, :3, 3])
+                    edges.append([parent, key])
+                    parent = key
+            if edges:
+                rigs.append(dict(root=root, points=positions, edges=edges))
+    return rigs
+
+
+def robot_edges(e):
+    """Joint origins follow the URDF tree, including connections via fixed links."""
+    return [
+        [j["parent"], j["child"]]
+        for j in robot(e.robot["path"])[1]
+        if j["parent"] in e.robot["links"] and j["child"] in e.robot["links"]
+    ]
 
 
 def payload(e):
@@ -82,6 +142,7 @@ def payload(e):
         clock=e.clock,
         cameras=list(e.cameras),
         calibration=calibration(e),
+        hands=hand_rigs(e),
         paths={k: clean(x) for k, x in e.paths.items()},
         signals=data,
         labels=[
@@ -275,6 +336,7 @@ def serve(port=8764, launch=True, rows=None, *, demo=False):
                     "style.css",
                     "app.js",
                     "frustum.js",
+                    "projection.js",
                     "review.js",
                     "region.js",
                     "three.min.js",
@@ -440,6 +502,7 @@ def serve(port=8764, launch=True, rows=None, *, demo=False):
                     return self.send(
                         dict(
                             **visuals(e.robot["path"]),
+                            edges=robot_edges(e),
                             matrix={
                                 k: clean(m[:, :3, :].reshape(len(e), 12))
                                 for k, m in e.robot["links"].items()

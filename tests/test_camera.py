@@ -205,3 +205,38 @@ def test_mobile_extrinsics_and_missing_wrist_pose(episode, tmp_path):
     a, b, w = c["items"]
     assert a["poses"][2][3] == 2 and b["poses"][2][3] == pytest.approx(2.16)
     assert b["poses"][-1] is None and "poses" not in w
+
+
+def test_hand_rig_connectivity_and_missing_rows(episode):
+    import h5py
+
+    from robotops.viewer import hand_rigs
+
+    episode.src.path = episode.src.path.with_suffix(".hdf5")
+    episode.cameras = {"ego": RGB}
+    T = np.tile(np.eye(4), (5, 1, 1))
+    episode.arrays["camera"] = T
+    episode.paths["leftHand"] = T[:, :3, 3]
+    with h5py.File(episode.src.path, "w") as f:
+        f["transforms/leftIndexFingerKnuckle"] = T
+        T[3, 1, 3] = np.nan
+        f["transforms/leftIndexFingerTip"] = T
+        f["transforms/leftLittleFingerKnuckle"] = T[:-1]
+    (rig,) = hand_rigs(episode)
+    assert rig["edges"] == [
+        ["leftHand", "leftIndexFingerKnuckle"],
+        ["leftIndexFingerKnuckle", "leftIndexFingerTip"],
+    ]
+    assert rig["points"]["leftIndexFingerTip"][3] == [0, None, 0]
+    json.dumps(rig, allow_nan=False)
+
+
+def test_robot_edges_use_link_frames(episode, tmp_path):
+    from robotops.viewer import robot_edges
+
+    urdf = tmp_path / "robot.urdf"
+    urdf.write_text(
+        '<robot name="r"><link name="base"/><link name="arm"/><link name="tool"/><joint name="a" type="revolute"><parent link="base"/><child link="arm"/></joint><joint name="tcp" type="fixed"><parent link="arm"/><child link="tool"/></joint></robot>'
+    )
+    episode.robot = dict(path=urdf, links=dict.fromkeys(["base", "arm", "tool"]))
+    assert robot_edges(episode) == [["base", "arm"], ["arm", "tool"]]
