@@ -25,6 +25,7 @@ def release():
 
 GROUPS = {
     "시작하기": {
+        "commands": "공개 명령과 입력 옵션을 JSON으로 보기",
         "demo": "합성 시연을 열거나 CPU 실습 폴더 만들기",
         "doctor": "설치 환경과 데이터 경로, 로컬 모델 확인",
         "selftest": "임시 작업 공간에서 설치와 실행 흐름 점검",
@@ -101,3 +102,55 @@ def guide():
         lines.append("")
     lines.append("세부 옵션은 robotctl 명령 --help로 확인하세요.")
     return "\n".join(lines)
+
+
+def schema(commands):
+    """Keep desktop controls and machine clients in sync with the CLI parser."""
+    import argparse
+
+    from .util import STATE
+
+    def field(action, parser):
+        group = next(
+            (
+                i
+                for i, g in enumerate(parser._mutually_exclusive_groups)
+                if action in g._group_actions
+            ),
+            None,
+        )
+        return dict(
+            name=action.dest,
+            option=action.option_strings[-1] if action.option_strings else None,
+            required=action.required and group is None,
+            flag=isinstance(action, argparse._StoreTrueAction),
+            many=action.nargs in ("+", "*"),
+            allow_empty=action.nargs == "*",
+            choices=list(action.choices or []),
+            default=str(action.default) if action.default is not None else "",
+            hint=action.help or "",
+            exclusive=group,
+        )
+
+    def describe(group, name):
+        p = commands[name]
+        return dict(
+            name=name,
+            group=group,
+            description=p.description,
+            help=p.format_help(),
+            fields=[field(a, p) for a in p._actions if a.dest != "help"],
+            required_groups=[
+                i for i, g in enumerate(p._mutually_exclusive_groups) if g.required
+            ],
+        )
+
+    return dict(
+        version=release(),
+        state=str(STATE),
+        commands=[
+            describe(group, name)
+            for group, members in GROUPS.items()
+            for name in members
+        ],
+    )

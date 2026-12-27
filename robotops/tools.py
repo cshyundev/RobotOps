@@ -111,3 +111,29 @@ def enqueue_inference(
 
 def run():
     m.run(transport="stdio")
+
+
+async def probe():
+    """Exercise the same stdio transport used by an external MCP client."""
+    import asyncio
+    import os
+    import sys
+
+    from mcp import ClientSession, StdioServerParameters
+    from mcp.client.stdio import stdio_client
+
+    params = StdioServerParameters(
+        command=sys.executable,
+        args=["-B", "-m", "robotops.cli", "mcp"],
+        env={
+            k: v for k, v in os.environ.items() if k.startswith(("ROBOTOPS_", "PYTHON"))
+        },
+    )
+    async with asyncio.timeout(30):
+        async with stdio_client(params) as (reader, writer):
+            async with ClientSession(reader, writer) as session:
+                await session.initialize()
+                return dict(
+                    transport="stdio",
+                    tools=[t.name for t in (await session.list_tools()).tools],
+                )

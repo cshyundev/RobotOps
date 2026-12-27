@@ -721,7 +721,7 @@ def _unique_pairs(pairs):
     return values
 
 
-def load_yaml(path):
+def load_yaml(path, *, base_dir=None):
     text = Path(path).read_text(encoding="utf-8-sig")
     try:
         # Preserve JSON exponents and escaped Unicode pairs emitted by clients.
@@ -733,7 +733,12 @@ def load_yaml(path):
         if step["task"] == "inspect":
             step["path"] = str(
                 (
-                    Path(path).resolve().parent / Path(step["path"]).expanduser()
+                    (
+                        Path(base_dir).expanduser().resolve()
+                        if base_dir
+                        else Path(path).resolve().parent
+                    )
+                    / Path(step["path"]).expanduser()
                 ).resolve()
             )
     return spec

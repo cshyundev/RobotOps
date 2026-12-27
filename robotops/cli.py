@@ -35,7 +35,7 @@ def _submitted(job_id, *, queue_only=False):
         _queue_notice([job_id])
 
 
-def dispatch():
+def command_parser():
     from .cli_help import DESCRIPTIONS, NOTES, guide, release
 
     parser = argparse.ArgumentParser(
@@ -53,6 +53,7 @@ def dispatch():
     )
     sub = parser.add_subparsers(dest="cmd", required=True, metavar="COMMAND")
     for name, args in {
+        "commands": [],
         "catalog": [],
         "similar": ["id"],
         "issues": [],
@@ -190,6 +191,31 @@ def dispatch():
             )
         if name == "selftest":
             p.add_argument("--models", action="store_true")
+        if name == "models":
+            p.add_argument(
+                "--json",
+                action="store_true",
+                help="Show cache, runtime and tested revisions",
+            )
+        if name == "download":
+            p.add_argument(
+                "--offline", action="store_true", help="Only use the local cache"
+            )
+            p.add_argument(
+                "--activate",
+                action="store_true",
+                help="Use this checked revision by default in this workspace",
+            )
+        if name == "mcp":
+            p.add_argument(
+                "--probe",
+                action="store_true",
+                help="Start the local stdio server, list tools and exit",
+            )
+        if name in ("plan", "submit"):
+            p.add_argument(
+                "--base-dir", help="Resolve relative inspect paths from this directory"
+            )
         if name == "doctor":
             from .hub import MODELS
 
@@ -343,13 +369,22 @@ def dispatch():
             p.add_argument("--dry-run", action="store_true")
         if name == "lineage":
             p.add_argument("--publish", action="store_true")
+    return parser, sub.choices
+
+
+def dispatch():
+    parser, commands = command_parser()
     a = parser.parse_args()
     c = a.cmd
 
     def show(x):
         print(json.dumps(x, ensure_ascii=False, default=str, indent=2))
 
-    if c == "catalog":
+    if c == "commands":
+        from .cli_help import schema
+
+        show(schema(commands))
+    elif c == "catalog":
         show(
             [
                 dict(id=s.id, title=s.title, family=s.family)
@@ -536,7 +571,13 @@ def dispatch():
         elif c == "download":
             if not re.fullmatch("[0-9a-f]{40}", a.revision):
                 parser.error("use pinned revision")
-            print(snapshot(a.task, a.revision, True))
+            from .hub import install
+
+            print(install(a.task, a.revision, offline=a.offline, activate=a.activate))
+        elif a.json:
+            from .hub import inventory
+
+            show(inventory())
         else:
             for k, v in MODELS.items():
                 try:
@@ -546,10 +587,14 @@ def dispatch():
                 except ValueError as exc:
                     print(k, v, "invalid:", str(exc))
     elif c == "plan":
-        show(jobs.plan(jobs.load_yaml(a.file), verify_assets=True)[1])
+        show(
+            jobs.plan(jobs.load_yaml(a.file, base_dir=a.base_dir), verify_assets=True)[
+                1
+            ]
+        )
     elif c == "submit":
         _submitted(
-            jobs.submit(jobs.load_yaml(a.file), not a.queue_only),
+            jobs.submit(jobs.load_yaml(a.file, base_dir=a.base_dir), not a.queue_only),
             queue_only=a.queue_only,
         )
     elif c == "worker" and a.id is not None:
@@ -707,9 +752,16 @@ def dispatch():
     elif c == "cancel":
         jobs.cancel(a.id)
     elif c == "mcp":
-        from .tools import run
+        if a.probe:
+            import asyncio
 
-        run()
+            from .tools import probe
+
+            show(asyncio.run(probe()))
+        else:
+            from .tools import run
+
+            run()
     elif c == "export":
         from .signals import export_signals
 

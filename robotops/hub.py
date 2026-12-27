@@ -5,6 +5,7 @@ import gc
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -38,6 +39,17 @@ def snapshot(task, revision=None, download=False):
 def resolve_snapshot(task, revision=None, download=False):
     from huggingface_hub import snapshot_download
 
+    if task not in MODELS:
+        raise ValueError(f"Unknown model {task}")
+    if revision is None:
+        pin = STATE / "models" / f"{task}.json"
+        if pin.exists():
+            saved = read(pin)
+            revision = saved.get("revision") if isinstance(saved, dict) else None
+            if not isinstance(revision, str) or not re.fullmatch(
+                "[0-9a-f]{40}", revision
+            ):
+                raise ValueError(f"Invalid revision for {task}")
     return Path(
         snapshot_download(
             MODELS[task],
@@ -493,3 +505,47 @@ def _save_cache(dest, y, batches=None):
     finally:
         if tmp:
             tmp.unlink(missing_ok=True)
+
+
+# Known working snapshots. Explicit job revisions always take precedence over
+# the workspace selection, which never modifies Hugging Face's shared refs.
+TESTED = {
+    "depth": "5426e4f0f36572d16453bbda7a8389317b1bef99",
+    "embedding": "f9e44c814b77203eaa57a6bdbbd535f21ede1415",
+    "siglip": "75de2d55ec2d0b4efc50b3e9ad70dba96a7b2fa2",
+}
+
+
+def install(task, revision, *, offline=False, activate=False):
+    from .weights import inspect_snapshot
+
+    if task not in MODELS or not re.fullmatch("[0-9a-f]{40}", revision):
+        raise ValueError("Choose a supported model and a full pinned revision")
+    path = snapshot(task, revision, not offline)
+    if activate:
+        if path.name != revision:
+            raise ValueError("Downloaded snapshot differs from the requested revision")
+        inspect_snapshot(task, path, hash_weights=True)
+        write(STATE / "models" / f"{task}.json", dict(revision=revision))
+    return path
+
+
+def inventory():
+    from .planning import missing_model_packages
+    from .weights import inspect_snapshot
+
+    models = []
+    for task, repo in MODELS.items():
+        row = dict(task=task, repo=repo, tested=TESTED[task])
+        try:
+            path = snapshot(task)
+            info = inspect_snapshot(task, path)
+            row.update(
+                path=str(path),
+                revision=path.name,
+                bytes=sum(w["bytes"] for w in info["weights"]),
+            )
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            row["error"] = str(exc)[:350]
+        models.append(row)
+    return dict(models=models, missing=missing_model_packages())
