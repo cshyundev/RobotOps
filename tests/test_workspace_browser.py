@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import sys
+from urllib.parse import urlsplit
 
 import numpy as np
 import pytest
@@ -57,7 +58,7 @@ def test_workspace_browser(tmp_path, monkeypatch):
             page.on("pageerror", lambda e: problems.append(str(e)))
             assert page.request.post(url + "/list", data={}).status == 403
             headers = {
-                "Origin": url.removesuffix("/workspace"),
+                "Origin": "http://" + urlsplit(url).netloc,
                 "X-RobotOps-Workspace": "1",
             }
             for action in ("register", "report", "resolve"):

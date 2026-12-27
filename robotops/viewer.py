@@ -8,7 +8,6 @@ import tempfile
 import threading
 import webbrowser
 from functools import lru_cache
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
@@ -24,6 +23,7 @@ from .playback import Playback
 from .review import check_job_frame, issues, job_history, neighbors, overview
 from .thumbnail import thumbnail
 from .util import file_stamp
+from .viewer_http import SHARED_PAGES, ViewerHandler, ViewerServer
 
 WEB = Path(__file__).with_name("web")
 
@@ -338,33 +338,7 @@ def serve(
         Image.fromarray(mask).save(buf, "PNG")
         return buf.getvalue(), int(mask.sum())
 
-    class HTTP(BaseHTTPRequestHandler):
-        def log_message(self, *a):
-            pass
-
-        def send(self, data, mime="application/json", code=200, pixels=None):
-            if not isinstance(data, bytes):
-                data = json.dumps(data, ensure_ascii=False, allow_nan=False).encode()
-            self.send_response(code)
-            if pixels is not None:
-                self.send_header("X-RobotOps-Pixels", str(pixels))
-            self.send_header("Content-Type", mime)
-            self.send_header("Content-Length", str(len(data)))
-            self.send_header(
-                "Cache-Control",
-                "no-store"
-                if mime in ("application/json", "image/png", "image/jpeg")
-                else "private, max-age=60",
-            )
-            self.send_header("Cross-Origin-Resource-Policy", "same-origin")
-            self.send_header("X-Content-Type-Options", "nosniff")
-            self.send_header(
-                "Content-Security-Policy",
-                "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' data:; frame-ancestors 'none'",
-            )
-            self.end_headers()
-            self.wfile.write(data)
-
+    class HTTP(ViewerHandler):
         def do_POST(self):
             if peer:
                 return peer.post(self)
@@ -372,24 +346,13 @@ def serve(
 
         def do_GET(self):
             nonlocal rows
-            if self.headers.get("Host", "").split(":")[0] not in (
-                "127.0.0.1",
-                "localhost",
-            ):
-                return self.send({}, code=403)
             try:
                 url = urlparse(self.path)
                 page = url.path[1:] or "index.html"
                 params = parse_qs(url.query)
                 expected = params.get("rev", [None])[0]
                 if peer:
-                    if not peer.authorized(self) or page not in (
-                        "catalog",
-                        "workspace-report",
-                        "episode",
-                        "mesh",
-                        "frame",
-                    ):
+                    if page not in SHARED_PAGES:
                         return self.send({}, code=403)
                 elif dynamic and page != "workspace" and "machine" in params:
                     return workspace_http.forward(self, page, params)
@@ -400,14 +363,14 @@ def serve(
                     if page == "workspace":
                         html = html.replace(
                             "</head>",
-                            '<link rel="stylesheet" href="/workspace.css"></head>',
+                            '<link rel="stylesheet" href="workspace.css"></head>',
                         ).replace(
-                            "</body>", '<script src="/workspace.js"></script></body>'
+                            "</body>", '<script src="workspace.js"></script></body>'
                         )
                     else:
                         html = html.replace(
                             "<nav>",
-                            '<nav><a href="/workspace" style="color:var(--mint);align-self:center">Workspace</a>',
+                            '<nav><a href="workspace" style="color:var(--mint);align-self:center">Workspace</a>',
                         )
                     return self.send(html.encode(), "text/html; charset=utf-8")
                 if page in (
@@ -609,8 +572,8 @@ def serve(
             except Exception as ex:
                 self.send(dict(error=str(ex)), code=422)
 
-    server = ThreadingHTTPServer(("127.0.0.1", port), HTTP)
-    url = f"http://127.0.0.1:{server.server_port}/"
+    server = ViewerServer(port, HTTP, peer)
+    url = f"http://127.0.0.1:{server.server_port}{server.prefix}"
     if workspace or machine:
         url += "workspace"
     if machine:

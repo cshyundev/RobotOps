@@ -1,10 +1,10 @@
 """Loopback transport for typed workspace operations and pinned episode reads."""
 
-import json
 from collections import OrderedDict
 from urllib.parse import urlparse
 
 from . import artifacts, workspace
+from .viewer_http import SHARED_PAGES
 from .workspace_inputs import stamps
 from .workspace_schema import ReportRef, Selection
 
@@ -17,17 +17,18 @@ def handle_post(handler, dynamic):
     if (
         not dynamic
         or origin not in local
-        or handler.headers.get("Origin") != origin
-        or handler.headers.get("X-RobotOps-Workspace") != "1"
+        or handler.headers.get_all("Origin") != [origin]
+        or handler.headers.get_all("X-RobotOps-Workspace") != ["1"]
+        or len(handler.headers.get_all("X-RobotOps-Machine", [])) > 1
+        or not handler.path.startswith("/workspace/")
         or handler.headers.get_content_type() != "application/json"
     ):
         return handler.send({}, code=403)
     try:
-        size = int(handler.headers.get("Content-Length", "0"))
-        if not 0 < size <= 4 * 1024**2:
-            return handler.send({}, code=413)
+        body = handler.read_object()
+        if body is None:
+            return
         action = urlparse(handler.path).path.removeprefix("/workspace/")
-        body = json.loads(handler.rfile.read(size))
         machine = handler.headers.get("X-RobotOps-Machine")
         if action.startswith("machine/"):
             from .machines import execute
@@ -58,7 +59,7 @@ def forward(handler, page, params):
 
     from .machines import request
 
-    if page not in ("catalog", "workspace-report", "episode", "frame", "mesh"):
+    if page not in SHARED_PAGES:
         return handler.send({}, code=403)
     if handler.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin":
         return handler.send({}, code=403)

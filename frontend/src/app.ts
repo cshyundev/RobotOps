@@ -71,10 +71,9 @@ function labelFrame(ms: number) {
   return lo < n ? lo : -1;
 }
 const palette = ["#6be2bd", "#ffb060", "#84aaff", "#ff7799"];
-const remoteMachine =
-  location.pathname === "/workspace"
-    ? new URLSearchParams(location.search).get("machine") || ""
-    : "";
+const remoteMachine = location.pathname.endsWith("/workspace")
+  ? new URLSearchParams(location.search).get("machine") || ""
+  : "";
 const ownerPath = (path: string) =>
   remoteMachine
     ? path +
@@ -1211,7 +1210,7 @@ function graph() {
     rangeText + "    ·    " + rowText($("channel").value, i, 8);
 }
 function rememberFrame() {
-  if (location.pathname === "/workspace") return;
+  if (location.pathname.endsWith("/workspace")) return;
   clearTimeout(timer);
   if (!e) return;
   const hash =
@@ -1259,7 +1258,7 @@ function setFrame(k: number, scrubbing = false) {
         .map(([k]) => k + "\n" + rowText(k, i, 6))
         .join("\n\n") || "연결된 상태 없음";
   requestPhotos(i);
-  if (location.pathname === "/workspace")
+  if (location.pathname.endsWith("/workspace"))
     document.dispatchEvent(new Event("workspace-row"));
   render();
   graph();
@@ -1467,7 +1466,7 @@ $("clearFilters").onclick = () => {
   $("filter").focus();
 };
 $("save").disabled = $("near").disabled = true;
-if (location.pathname !== "/workspace")
+if (!location.pathname.endsWith("/workspace"))
   get<{ episodes: EpisodeInfo[]; sources: Registration[] }>("catalog?details=1")
     .then(({ episodes: rows, sources }) => {
       catalog = rows;

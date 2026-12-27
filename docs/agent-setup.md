@@ -111,13 +111,15 @@ Use a supervised terminal or an agent-managed long-running process. Preserve its
 "$ctl" view --workspace --no-open --port 0
 ```
 
-Read the printed `http://127.0.0.1:PORT/workspace` URL and open it in the workstation browser. In a second shell set `ROBOTOPS_URL` to that exact URL and check the server. The initial view can legitimately contain zero datasets.
+Open the complete printed loopback URL in the workstation browser. The random path is a session credential. Keep it private and out of logs, shared prompts and issue reports. In a second Bash shell, paste it at the hidden prompt to check the server. The initial view can legitimately contain zero datasets.
 
 ```bash
-curl --fail --silent --show-error "${ROBOTOPS_URL:?Use the printed loopback URL}" | grep -F 'workspace.js' >/dev/null
+read -rs -p 'Private loopback URL: ' ROBOTOPS_URL
+printf 'url = "%s"\n' "$ROBOTOPS_URL" | curl --disable --noproxy '*' --silent --show-error --fail --config - | grep -F 'workspace.js' >/dev/null
+unset ROBOTOPS_URL
 ```
 
-Verify that **Datasets** and **Machines** open. Leave the requested viewer alive. On restart reuse the same home and executable, inspect any existing viewer before creating another, and return its current URL. To stop, use Ctrl+C in the owning terminal or terminate only the viewer PID started by this session.
+Verify that **Datasets** and **Machines** open. Leave the requested viewer alive. On restart reuse the same home and executable, inspect any existing viewer before creating another, and open its current private URL locally. To stop, use Ctrl+C in the owning terminal or terminate only the viewer PID started by this session.
 
 ## 5. Connect the workstation to the Linux GPU server
 
@@ -159,7 +161,7 @@ Return a short setup report with the following fields. Keep personal paths and i
 
 ```text
 role | OS / architecture | Git SHA | RobotOps and Python versions
-executable | state home | workspace URL and process owner
+executable | state home | viewer port and process owner (omit session path)
 CPU selftest | MCP probe | catalog status | optional CUDA and weights checks
 selected peer | owner UUID | live verification or cached-only | last sync
 blocked checks and exact non-secret error | next launch command | shutdown method

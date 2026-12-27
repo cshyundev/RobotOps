@@ -305,21 +305,26 @@ class Peer:
         )
 
     def authorized(self, handler):
-        return secrets.compare_digest(
+        return len(
+            handler.headers.get_all("Authorization", [])
+        ) == 1 and secrets.compare_digest(
             handler.headers.get("Authorization", "").encode(),
             ("Bearer " + self.token).encode(),
         )
 
     def post(self, handler):
-        if not self.authorized(handler) or handler.path != "/rpc":
+        if handler.path != "/rpc":
             return handler.send({}, code=403)
         try:
-            size = int(handler.headers.get("Content-Length", "0"))
-            if not 0 < size <= 4 * 1024**2:
-                return handler.send({}, code=413)
-            import json
-
-            q = json.loads(handler.rfile.read(size))
+            q = handler.read_object()
+            if q is None:
+                return
+            if (
+                set(q) != {"op", "request"}
+                or not isinstance(q["op"], str)
+                or not isinstance(q["request"], dict)
+            ):
+                raise ValueError("Invalid RPC request")
             handler.send(dispatch(q["op"], q["request"]))
         except Exception as ex:
             handler.send(dict(error=str(ex)), code=422)

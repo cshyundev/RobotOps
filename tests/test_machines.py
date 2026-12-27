@@ -197,7 +197,7 @@ def test_headless_auth_and_eof(isolated):
                     "POST" if path == "/rpc" else "GET",
                     path,
                     json.dumps(dict(op="status", request={})),
-                    headers or {},
+                    {"Content-Type": "application/json", **(headers or {})},
                 )
                 response = c.getresponse()
                 assert response.status == expected
@@ -419,7 +419,7 @@ def check_browser(launcher):
             page.fill("#viewName", "Remote review")
             page.click("#confirm")
             expect(page.locator("#past")).to_have_text("이력 v1")
-            page.click('a[href="/workspace#machines"]')
+            page.click('a[href="workspace#machines"]')
             page.fill("#machineSearch", "remote")
             expect(page.locator("#machineRows .ws-item")).to_have_count(2)
             page.click("#jobs1")

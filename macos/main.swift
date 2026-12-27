@@ -228,7 +228,8 @@ private final class RobotOps: NSObject, NSApplicationDelegate, WKNavigationDeleg
       DispatchQueue.main.async { [weak self] in
         guard let self, self.backend === process else { return }
         guard let url = URL(string: line), url.scheme == "http", url.host == "127.0.0.1",
-          url.port != nil, url.path == "/", url.user == nil
+          url.port != nil, url.path.range(of: "^/s/[0-9a-f]{64}/?$", options: .regularExpression) != nil,
+          url.user == nil, url.password == nil, url.fragment == nil, url.query == nil
         else {
           self.fail(
             line.hasPrefix("ERROR ")
@@ -324,7 +325,7 @@ private final class RobotOps: NSObject, NSApplicationDelegate, WKNavigationDeleg
       return
     }
     if action.shouldPerformDownload
-      && url.absoluteString.hasPrefix("blob:" + endpoint.absoluteString)
+      && url.absoluteString.hasPrefix("blob:http://127.0.0.1:\(endpoint.port!)/")
     {
       decisionHandler(.download)
     } else if url.scheme == "http", url.host == "127.0.0.1", url.port == endpoint.port {

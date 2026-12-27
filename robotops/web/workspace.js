@@ -52,7 +52,7 @@ var Workspace;
             toast(msg);
     }
     async function api(action, body = {}) {
-        const r = await fetch("/workspace/" + action, {
+        const r = await fetch("workspace/" + action, {
             method: "POST",
             headers: {
                 "Content-Type": "application/json",
@@ -108,8 +108,8 @@ var Workspace;
                     : "datasets";
         app.innerHTML = `<div class="ws-side"><a class="ws-brand" href="#datasets"><span>◈</span> RobotOps</a>
  <small>${remoteMachine ? "REMOTE · " + html(remoteMachine) : "WORKSPACE"}</small>${link("projects", "▤　Projects", section === "projects" ? "chosen" : "")}${link("datasets", "▱　Datasets", section === "datasets" ? "chosen" : "")}
- ${link("artifacts", "◫　Artifacts", section === "artifacts" ? "chosen" : "")} <a href="/workspace#machines" class="${section === "machines" ? "chosen" : ""}">▣　Machines</a> <small>공용 데이터셋</small><div class="ws-shortcuts">${index.dataset.map((d) => link("data/" + d.release, d.title, d.release === release?.release ? "chosen" : "")).join("")}</div>
- <div class="ws-foot">${link("settings", "⚙　Settings")}${remoteMachine ? '<a href="/workspace">←　Local workspace</a>' : '<a href="/">↗　Episode Inspector</a>'}<small>●　${remoteMachine ? "SSH · " + html(remoteMachine) : "LOCAL WORKSPACE"}</small></div></div>
+ ${link("artifacts", "◫　Artifacts", section === "artifacts" ? "chosen" : "")} <a href="workspace#machines" class="${section === "machines" ? "chosen" : ""}">▣　Machines</a> <small>공용 데이터셋</small><div class="ws-shortcuts">${index.dataset.map((d) => link("data/" + d.release, d.title, d.release === release?.release ? "chosen" : "")).join("")}</div>
+ <div class="ws-foot">${link("settings", "⚙　Settings")}${remoteMachine ? '<a href="workspace">←　Local workspace</a>' : '<a href="./">↗　Episode Inspector</a>'}<small>●　${remoteMachine ? "SSH · " + html(remoteMachine) : "LOCAL WORKSPACE"}</small></div></div>
  <div class="ws-body"><div class="ws-top"><strong>${remoteMachine ? chip("SSH · " + remoteMachine) + "　" : ""}${html(title)}</strong>${tabs}</div><div class="${wide ? "ws-wide" : "ws-content"}">${content}</div></div>`;
     }
     function datasetRow(r) {
@@ -394,7 +394,7 @@ var Workspace;
         const inputs = links.map((x) => datasetRow(rel(x.release))).join("");
         const reportCards = reports
             .map((x) => `<details class="ws-box"><summary>${html(x.title)}</summary><p>${html(x.method)}　·　${x.runs.map((r) => link("project/" + project + "/runs/" + r, r)).join(", ")}</p><p>연결 실행의 입출력　${badgeList([...new Set([...results.filter((a) => a.project === project && a.run && x.runs.includes(a.run)).map((a) => a.artifact), ...runs.filter((r) => x.runs.includes(r.run)).flatMap((r) => Object.keys(r.artifact_pins || {}))])], results, project)}</p><code>SHA-256　${html(x.digest)}</code>
- <p>${[...new Set(runs.filter((r) => x.runs.includes(r.run)).flatMap((r) => r.inputs))].map((ref) => link("data/" + ref, ref) + "　" + link("lineage/" + ref, "리니지") + ` <span data-evidence="${ref}">검증 전</span>`).join("　")}</p><iframe loading="lazy" sandbox="allow-scripts" title="Report" src="${html(ownerPath("/workspace-report?project=" + project + "&report=" + x.report))}"></iframe></details>`)
+ <p>${[...new Set(runs.filter((r) => x.runs.includes(r.run)).flatMap((r) => r.inputs))].map((ref) => link("data/" + ref, ref) + "　" + link("lineage/" + ref, "리니지") + ` <span data-evidence="${ref}">검증 전</span>`).join("　")}</p><iframe loading="lazy" sandbox="allow-scripts" title="Report" src="${html(ownerPath("workspace-report?project=" + project + "&report=" + x.report))}"></iframe></details>`)
             .join("");
         shell(p.title, `<p>${html(p.goal)}</p>${repos.map(chip).join("")}${p.repositories?.map((r) => `<code>${html(r)}</code>`).join(" ") || ""}${tab === "home" || tab === "inputs" ? '<div class="ws-row"><h2>연결된 릴리스</h2>' + btn("link", "연결 관리") + "</div>" + inputs : ""}
  ${tab === "home" || tab === "runs" ? '<div class="ws-row"><h2>실험 기록</h2>' + btn("addRun", "기존 실행 등록") + "</div>" + (records || "<p>외부 실행을 입력 릴리스에 연결하세요.</p>") : ""}
@@ -1043,8 +1043,8 @@ var Workspace;
             api("machine/inventory"),
         ]);
         const base = (name) => name === "local"
-            ? "/workspace"
-            : "/workspace?machine=" + encodeURIComponent(name);
+            ? "workspace"
+            : "workspace?machine=" + encodeURIComponent(name);
         const local = {
             machine: "local",
             host: "이 컴퓨터",
@@ -1126,7 +1126,7 @@ var Workspace;
         stash.append(...Object.values(panels));
         const [route, id, ep] = location.hash.slice(1).split("?")[0].split("/");
         if (route === "machines" && remoteMachine) {
-            location.replace("/workspace#machines");
+            location.replace("workspace#machines");
             return;
         }
         index = await api("list");
@@ -1137,7 +1137,7 @@ var Workspace;
             shell("Settings", `<h1>${remoteMachine ? html(remoteMachine) : "로컬"} 작업 공간</h1><div class="ws-box"><h2>저장 위치</h2>${pre(paths)}<p>원본은 외부 경로에서 읽습니다. 프로젝트, 릴리스, 초안과 화면 구성은 해당 머신의 SQLite에 저장합니다.</p></div>
         <div class="ws-box"><h2>CLI 및 AI 연결</h2><p>동일한 ROBOTOPS_HOME을 사용하세요. 경로를 바꾸려면 실행 환경을 설정한 뒤 다시 시작하세요.</p><pre>robotctl workspace settings
 robotctl workspace schema
-robotctl mcp --probe</pre><a href="/">Episode Inspector 열기 ↗</a></div>`);
+robotctl mcp --probe</pre><a href="./">Episode Inspector 열기 ↗</a></div>`);
             return;
         }
         if (route === "artifacts")
@@ -1163,6 +1163,6 @@ robotctl mcp --probe</pre><a href="/">Episode Inspector 열기 ↗</a></div>`);
     }
     window.addEventListener("hashchange", () => location.reload());
     start().catch((err) => {
-        app.innerHTML = `<div class="ws-content"><a href="/workspace#machines">← Machines</a>　${link("datasets", "Datasets")}<p>${html(err)}</p></div>`;
+        app.innerHTML = `<div class="ws-content"><a href="workspace#machines">← Machines</a>　${link("datasets", "Datasets")}<p>${html(err)}</p></div>`;
     });
 })(Workspace || (Workspace = {}));
