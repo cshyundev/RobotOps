@@ -54,6 +54,7 @@ def command_parser():
     sub = parser.add_subparsers(dest="cmd", required=True, metavar="COMMAND")
     for name, args in {
         "commands": [],
+        "artifact": [],
         "workspace": [],
         "catalog": [],
         "similar": ["id"],
@@ -105,8 +106,17 @@ def command_parser():
         )
         for key in args:
             p.add_argument(key)
-        if name == "workspace":
-            from .workspace_schema import ACTIONS
+        if name in ("workspace", "artifact"):
+            if name == "workspace":
+                from .workspace_schema import ACTIONS
+            else:
+                from .artifact_schema import ACTIONS
+
+                p.add_argument(
+                    "--dry-run",
+                    action="store_true",
+                    help="Only for gc. Cleanup is always a proposal.",
+                )
 
             p.add_argument("action", choices=["schema", *ACTIONS])
             src = p.add_mutually_exclusive_group()
@@ -400,8 +410,14 @@ def dispatch():
         from .cli_help import schema
 
         show(schema(commands))
-    elif c == "workspace":
-        from .workspace import execute
+    elif c in ("workspace", "artifact"):
+        if c == "workspace":
+            from .workspace import execute
+        else:
+            from .artifacts import execute
+
+            if a.dry_run and a.action != "gc":
+                raise ValueError("--dry-run applies to gc only")
 
         body = (
             (json.load(sys.stdin) if a.file == "-" else read(a.file))

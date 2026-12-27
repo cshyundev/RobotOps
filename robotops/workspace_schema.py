@@ -50,6 +50,8 @@ class Derive(Request):
     title: Title
     parents: list[Ref] = Field(min_length=1, max_length=64)
     episodes: list[Id] = Field(default_factory=list)
+    artifacts: list[Id] = Field(default_factory=list)
+    annotation_artifacts: dict[Id, Id] = Field(default_factory=dict)
     drafts: dict[Id, Row] = Field(default_factory=dict)
     previous: Row = 0
 
@@ -147,7 +149,9 @@ class Run(Request):
     project: Id
     experiment: Title
     run: Id
-    inputs: list[Ref] = Field(min_length=1)
+    inputs: list[Ref] = Field(default_factory=list)
+    artifacts: list[Id] = Field(default_factory=list)
+    snapshots: list[Id] = Field(default_factory=list)
     settings: dict = Field(default_factory=dict)
     code: str = ""
     job: str | None = None

@@ -32,6 +32,7 @@ GROUPS = {
         "view": "등록된 시연을 로컬 뷰어에서 열기",
     },
     "자료 관리": {
+        "artifact": "중앙 결과물 저장·조회, 실행 출처, 저장소 연결과 이전 후보 조사",
         "workspace": "프로젝트, 원본 지문, 릴리스, 주석, 화면과 리포트 관리",
         "catalog": "시연 ID와 제목, 데이터셋 목록 보기",
         "sources": "입력 경로와 누락·부분 등록 상태 확인",
@@ -82,6 +83,7 @@ GROUPS = {
 DESCRIPTIONS = {name: text for group in GROUPS.values() for name, text in group.items()}
 
 NOTES = {
+    "artifact": "robotctl artifact schema · robotctl artifact search · robotctl artifact gc --dry-run",
     "workspace": "robotctl workspace schema · robotctl workspace list · robotctl workspace register --file dataset.json",
     "demo": "실습 폴더를 만들 때는 아직 없는 폴더 경로를 지정하세요.\n  robotctl demo --export-project ./RobotOps-starter",
     "submit": '기본 실행은 대기 중인 다른 작업도 처리할 수 있습니다.\n한 건만 처리하려면 별도 워커가 없는 큐에서 아래처럼 실행하세요.\n  id=$(robotctl submit job.yaml --queue-only) && robotctl worker --id "$id"',

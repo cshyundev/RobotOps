@@ -6,7 +6,7 @@ from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 
-from . import data, util
+from . import artifact_store, data, util
 from .workspace_inputs import (
     boundary,
     digest,
@@ -16,7 +16,7 @@ from .workspace_inputs import (
     source_notes,
     stamps,
 )
-from .workspace_schema import ACTIONS, WEB
+from .workspace_schema import ACTIONS, WEB, Note
 
 
 def now():
@@ -69,6 +69,8 @@ class Store:
                 drafts[ident] = d["revision"]
         return {
             "drafts": drafts,
+            "repo_links": self.all("repo_link"),
+            "snapshots": self.all("snapshot"),
             "recent": {r["release"]: r for r in self.all("recent")},
         } | {
             key: self.all(key)
@@ -104,6 +106,7 @@ class Store:
                 created=now(),
                 digest=digest(body),
                 parents=body.get("parents", {}),
+                artifacts=body.get("artifacts", {}),
                 episodes=episodes,
             ),
         )
@@ -153,6 +156,16 @@ class Store:
         changes = []
         unavailable = []
         snapshot = {}
+        for key, h in self.release(ref).get("artifacts", {}).items():
+            try:
+                if artifact_store.checked(self, [key])[key] != h:
+                    changes.append(
+                        dict(artifact=key, reason="Artifact digest mismatch")
+                    )
+            except ValueError as exc:
+                changes.append(dict(artifact=key, reason=str(exc)))
+            except OSError as exc:
+                unavailable.append(dict(artifact=key, reason=str(exc)))
         for name, root in self.roots(ref):
             try:
                 current, stamp = scan(root["spec"])
@@ -213,6 +226,10 @@ class Store:
             release=q.release,
             digest=self.get("release", q.release)["digest"],
             episodes=self.release(q.release)["episodes"],
+            artifacts={
+                k: artifact_store.resolve(self, k)
+                for k in self.release(q.release).get("artifacts", {})
+            },
             sources={r: s["spec"] for r, s in self.roots(q.release)},
         )
 
@@ -243,7 +260,9 @@ class Store:
         parents = {}
         entries = {}
         sources = {}
+        artifacts = artifact_store.checked(self, q.artifacts)
         for ref in q.parents:
+            artifacts.update(self.release(ref).get("artifacts", {}))
             self.verified(ref)
             parents[ref] = self.get("release", ref)["digest"]
             for eid, ep in self.release(ref)["episodes"].items():
@@ -259,6 +278,35 @@ class Store:
             or set(q.drafts) - entries.keys()
         ):
             raise ValueError("Invalid episode selection")
+        for eid, key in q.annotation_artifacts.items():
+            if eid not in entries or eid in q.drafts:
+                raise ValueError("Select one annotation source per episode")
+            meta = self.get("artifact", key)
+            paths = artifact_store.resolve(self, key)
+            if (
+                meta["type"] != "annotation"
+                or len(paths) != 1
+                or meta["bytes"] > 4 * 1024**2
+            ):
+                raise ValueError("Choose a single annotation JSON up to 4 MiB")
+            raw = Path(next(iter(paths.values()))).read_bytes()
+            import hashlib
+
+            if (
+                hashlib.sha256(raw).hexdigest()
+                != next(iter(self.get("files", key).values()))["sha256"]
+            ):
+                raise ValueError("Annotation bytes changed")
+            rows = json.loads(raw)
+            if not isinstance(rows, list) or len(rows) > 10000:
+                raise ValueError("Expected a list of annotations")
+            notes = [Note.model_validate(row) for row in rows]
+            ep, _ = self.open(sources[eid], eid)
+            if any(n.start > n.end or n.end >= len(ep) for n in notes):
+                raise ValueError("Invalid annotation bounds")
+            entries[eid]["notes"] = [n.model_dump() for n in notes]
+            entries[eid]["annotation_revision"] = dict(artifact=key)
+            artifacts[key] = meta["digest"]
         for eid, version in q.drafts.items():
             ident = sources[eid] + "/" + eid
             d = self.get("draft", ident)
@@ -272,7 +320,10 @@ class Store:
                 "draft", ident, dict(revision=version + 1, notes=None), update=True
             )
         return self.publish(
-            q.dataset, q.title, q.previous, dict(parents=parents, episodes=entries)
+            q.dataset,
+            q.title,
+            q.previous,
+            dict(parents=parents, episodes=entries, artifacts=artifacts),
         )
 
     def search(self, q):
@@ -382,6 +433,7 @@ class Store:
     def settings(self, q):
         return dict(
             home=str(util.STATE),
+            artifacts=str(artifact_store.root()),
             workspace=str(util.STATE / "workspace" / "catalog.sqlite"),
             sources=str(data.W),
             bench=str(data.BENCH),
@@ -412,6 +464,17 @@ class Store:
 
     def run(self, q):
         self.get("project", q.project)
+        if not q.inputs and not q.artifacts:
+            raise ValueError("Record at least one release or artifact input")
+        pins = artifact_store.checked(self, q.artifacts)
+        revisions = {}
+        for key in q.snapshots:
+            snap = self.get("snapshot", key)
+            repo = snap["repository"]
+            self.get("repo_link", q.project + "/" + repo)
+            if repo in revisions:
+                raise ValueError("Choose one snapshot per repository")
+            revisions[repo] = snap
         manifests = {}
         for ref in q.inputs:
             release = self.get("release", ref)
@@ -429,6 +492,8 @@ class Store:
             dict(
                 **q.model_dump(),
                 manifests=manifests,
+                artifact_pins=pins,
+                revisions=revisions,
                 registered=now(),
                 verification="checked-at-registration",
             ),
