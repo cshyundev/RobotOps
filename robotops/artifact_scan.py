@@ -142,6 +142,7 @@ def inventory(roots):
                     bytes=sum(r[2] for r in rows),
                     types=dict(kinds),
                     examples=[r[0] for r in selected[:3]],
+                    members=[r[0] for r in selected],
                     tracking="untracked" if isgit else "unconfirmed",
                     reason="output directory"
                     if any(x.lower() in OUTPUTS for x in Path(group).parts)

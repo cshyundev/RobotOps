@@ -30,7 +30,7 @@ def test_stage_dedupe_and_reuse(project, tmp_path):
     (src / "weights").write_bytes(b"test")
     sel = dict(artifact=stage["artifact"])
     a = artifact("commit", sel)
-    assert a["version"] == 1
+    assert a["version"] == 1 and not a["staging_retained"] and not src.exists()
     with pytest.raises(ValueError):
         artifact("commit", sel)
     other = tmp_path / "weights"

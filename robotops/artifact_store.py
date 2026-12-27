@@ -220,3 +220,30 @@ def preview(store, key, name):
             truncated=len(data) > 65536,
         )
     return dict(kind="metadata", message="No inline renderer for this file type")
+
+
+def finish_stage(folder, manifest):
+    """Retire only the managed files that still match the published file set."""
+    try:
+        if folder.parent != under("staging") or folder.resolve() != folder:
+            return False
+        before = contents(folder)
+        if set(before) != set(manifest):
+            return False
+        for name, (file, stamp) in before.items():
+            sha = manifest[name]["sha256"]
+            if (
+                util.sha(blob(sha)) != sha
+                or util.sha(file) != sha
+                or util.file_stamp(file) != stamp
+            ):
+                return False
+        for file, stamp in before.values():
+            if file.resolve() != file or util.file_stamp(file) != stamp:
+                return False
+            file.unlink()
+        for base, _, _ in os.walk(folder, topdown=False, followlinks=False):
+            Path(base).rmdir()
+        return not folder.exists()
+    except (OSError, ValueError, RuntimeError):
+        return False

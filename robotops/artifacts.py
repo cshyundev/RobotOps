@@ -231,7 +231,7 @@ def perform(s, action, q):
             info["run"] = q.run
         out = publish(s, k, info, folder, True)
         s.db.execute("DELETE FROM records WHERE kind='stage' AND id=?", (k,))
-        return out
+        return out, s.get("files", k), folder
     a = s.get("artifact", k)
     if action == "inspect":
         return dict(
@@ -270,7 +270,14 @@ def execute(action, request, *, web=False):
     q = ACTIONS[action].model_validate(request)
     if action == "scan":
         return inventory(q.roots)
-    return transact(
+    result = transact(
         lambda s: perform(s, action, q),
         action not in READ | {"repositories", "resolve", "materialize", "staging"},
     )
+    if action == "commit":
+        item, manifest, folder = result
+        # Staging belongs to RobotOps. Only release these copies after the
+        # publication transaction commits. Never touch input paths on import.
+        item["staging_retained"] = not objects.finish_stage(folder, manifest)
+        return item
+    return result
