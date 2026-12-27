@@ -10,7 +10,7 @@
 
 ## Try the demo
 
-**On macOS**, double-click **RobotOps.app** in the desktop distribution and select **Demo**. The app includes the viewer and its Python runtime. For a source checkout, see the [Mac build guide](macos/README.md).
+**On macOS**, double-click **RobotOps.app** in the desktop distribution and select **Demo**. Choose **Operations** (⌘2) to manage models, submit experiments and inspect the queue. Press ⌘1 to return to the viewer. For a source checkout, see the [Mac build guide](macos/README.md).
 
 **From source on macOS or Linux**, install [uv](https://docs.astral.sh/uv/) and run the following from the repository root. The launcher prepares Python 3.12 and locked dependencies on first use. The first install may require a network connection.
 
@@ -44,7 +44,13 @@ The viewer reads NPZ, HDF5, Zarr, Parquet, MP4 and supported LeRobot layouts. Av
 | Search similar frames or estimate depth | Check `./robotctl doctor --gpu` and `./robotctl models --help`. Neural inference uses optional packages and local weights. |
 | Automate an experiment | Review the [example recipe](examples/night.yaml) before submitting it. Its dataset IDs are specific to the example workspace. |
 
-The desktop app runs the inspector. The CLI also handles dataset registration, audits, model setup and queued experiments. Viewing uses a local loopback server. It does not upload recordings or download model weights. Reports and exported files can contain data from your recordings.
+## Run an experiment on macOS
+
+Open **Operations** (⌘2). In **전체 도구** (All tools), select `add` to register a file or dataset folder. In **새 실험** (New experiment), choose the registered recording, select frames and tasks, then click **설정에 반영** to fill the editor. Check the plan with **계획 확인**. Select **이 작업만 실행** to process that job or **큐에만 추가** to leave it for a worker. Follow progress and verify results under **작업 큐** (Queue).
+
+The [desktop guide](macos/README.md) explains model setup, deployment and external integrations. Each operation invokes the same CLI used by scripts. Run `./robotctl commands` to inspect the machine-readable command and option list.
+
+Viewing uses a local loopback server. It does not upload recordings or download model weights. Reports and exported files can contain data from your recordings.
 
 ## Inside the repository
 
@@ -53,7 +59,7 @@ The desktop app runs the inspector. The CLI also handles dataset registration, a
 | [robotops/](robotops/) | Python data adapters, validation, viewer API, model execution and job history |
 | [frontend/](frontend/) | Strict TypeScript for the viewer and standalone reports. Compiled assets ship with Python. |
 | [native/](native/) | Optional Rust encoder for large numeric arrays. Python handles the same inputs without the extension. |
-| [macos/](macos/) | Swift desktop window, local server lifecycle and app packaging |
+| [macos/](macos/) | Swift viewer host, native Operations window, CLI process control and app packaging |
 | [benchmarks/](benchmarks/) | Reproducible performance comparisons and [measured trade-offs](benchmarks/RESULTS.md) |
 | [tests/](tests/) | Unit, integration and browser checks |
 
