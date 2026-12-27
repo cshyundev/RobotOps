@@ -40,9 +40,9 @@ def check(app):
             raise RuntimeError("Bundled CLI selftest failed")
         subprocess.run(["codesign", "--verify", "--deep", "--strict", app], check=True)
         print(f"PASS {version} nested CLI preserved signature")
-        project = root / "데모 recording"
+        project = root / "QA recording"
         subprocess.run(
-            [*cli, "demo", "--export-project", project], check=True, **options
+            [*cli, "selftest", "--export-project", project], check=True, **options
         )
         env["ROBOTOPS_TEST_RECORDING"] = str(project / "puck.npz")
         subprocess.run(
@@ -68,7 +68,7 @@ def check(app):
         lines = [
             line.split() for line in output.splitlines() if line.startswith("PASS ")
         ]
-        if [line[1] for line in lines] != ["workspace", "demo", "open"]:
+        if [line[1] for line in lines] != ["workspace", "open"]:
             raise RuntimeError("Unexpected viewer modes")
         for _, mode, url in lines:
             endpoint = urlsplit(url)

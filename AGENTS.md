@@ -46,7 +46,7 @@ Use [docs/development.md](docs/development.md) for the exact commands. Run targe
 | Python and shared contracts | Ruff, pytest, isolated CPU selftest, affected routes or CLI examples |
 | TypeScript or templates | Locked install, strict type check, build, generated asset check, Chromium tests and offline report checks |
 | Native | Cargo format, tests and Clippy, compiled extension import, Python parity, clean fallback install |
-| macOS | Bundle signature, Finder launch, demo and file open, restart, quit, server cleanup, Operations smoke test in a disposable queue |
+| macOS | Bundle signature, Finder launch, workspace and file open, restart, quit, server cleanup, Operations smoke test in a disposable queue |
 | Performance | Same inputs and settings, output parity, sample counts, cache conditions, latency distribution and memory trade-offs |
 
 ## Project results

@@ -1,4 +1,4 @@
-"""Read-only projections of locally generated reports for the episode inspector."""
+"""Read-only projections of locally generated reports for the viewer."""
 
 import hashlib
 import json

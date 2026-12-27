@@ -54,7 +54,7 @@ set -eu
 scratch=$(mktemp -d)
 export ROBOTOPS_HOME="$scratch/home" ROBOTOPS_REPORTS="$scratch/reports"
 export ROBOTOPS_WORKSPACE="$scratch/empty" ROBOTOPS_BENCH="$scratch/empty"
-./robotctl demo --export-project "$scratch/demo" >/dev/null
+./robotctl selftest --export-project "$scratch/demo" >/dev/null
 ./robotctl add puck "$scratch/demo/puck.npz" >/dev/null
 ./robotctl workspace register --json '{"dataset":"puck","title":"Puck demo","catalog_ids":["puck"]}' > "$scratch/new.json"
 ep=$(python3 -c 'import json,sys;print(next(iter(json.load(open(sys.argv[1]))["episodes"])))' "$scratch/new.json")

@@ -184,6 +184,19 @@ def dispatch():
         details = []
         catalog(diagnostics=details)
         show(details)
+    elif c == "selftest" and a.export_project is not None:
+        from .demo import export_project
+
+        show(export_project(a.export_project))
+    elif c == "selftest" and a.export_signals is not None:
+        from .demo import sample
+        from .signals import export_signals, verify_signals
+
+        export_signals(sample(), a.export_signals, portable=True)
+        result = verify_signals(a.export_signals)
+        show(result)
+        if result["checks"].get("FAIL"):
+            sys.exit(2)
     elif c == "selftest":
         from .selftest import run
 
@@ -216,20 +229,7 @@ def dispatch():
         show(r)
         if any(x["status"] == "FAIL" for x in r):
             sys.exit(2)
-    elif c == "demo" and a.export_project is not None:
-        from .demo import export_project
-
-        show(export_project(a.export_project))
-    elif c == "demo" and a.export_signals is not None:
-        from .demo import sample
-        from .signals import export_signals, verify_signals
-
-        export_signals(sample(), a.export_signals, portable=True)
-        result = verify_signals(a.export_signals)
-        show(result)
-        if result["checks"].get("FAIL"):
-            sys.exit(2)
-    elif c in ("view", "demo"):
+    elif c == "view":
         import signal
         import threading
 
@@ -239,8 +239,7 @@ def dispatch():
             return serve(
                 a.port,
                 not a.no_open,
-                demo=c == "demo",
-                workspace=getattr(a, "workspace", False),
+                workspace=a.workspace,
                 **({"machine": target} if target else {}),
             )
         # Allow the viewer's finally block and process resource cleanup to run
@@ -250,8 +249,7 @@ def dispatch():
             serve(
                 a.port,
                 not a.no_open,
-                demo=c == "demo",
-                workspace=getattr(a, "workspace", False),
+                workspace=a.workspace,
                 **({"machine": target} if target else {}),
             )
         except KeyboardInterrupt:

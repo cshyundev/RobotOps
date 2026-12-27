@@ -3,7 +3,7 @@ import SwiftUI
 import WebKit
 
 private enum Mode: String {
-  case auto, library, demo, open, workspace
+  case library, open, workspace
 }
 
 @MainActor
@@ -43,7 +43,7 @@ private final class RobotOps: NSObject, NSApplicationDelegate, WKNavigationDeleg
   private var backend: Process?
   private var lifetime: Pipe?
   private var endpoint: URL?
-  private var mode: Mode = .auto
+  private var mode: Mode = .workspace
   private var selected: URL?
   private let smoke = CommandLine.arguments.contains("--smoke-test")
   private var attempts = 0
@@ -119,9 +119,8 @@ private final class RobotOps: NSObject, NSApplicationDelegate, WKNavigationDeleg
       withTitle: "Open Recording or Folder…", action: #selector(pick), keyEquivalent: "o"
     ).target = self
     file.addItem(withTitle: "Show Workspace", action: #selector(workspace), keyEquivalent: "3").target = self
-    file.addItem(withTitle: "Show Library", action: #selector(library), keyEquivalent: "l").target =
+    file.addItem(withTitle: "Show Viewer", action: #selector(library), keyEquivalent: "l").target =
       self
-    file.addItem(withTitle: "Show Demo", action: #selector(demo), keyEquivalent: "d").target = self
     file.addItem(withTitle: "Reload", action: #selector(refresh), keyEquivalent: "r").target = self
     file.addItem(.separator())
     file.addItem(
@@ -139,8 +138,8 @@ private final class RobotOps: NSObject, NSApplicationDelegate, WKNavigationDeleg
   private let tools: [(String, String, Selector)] = [
     ("Workspace", "square.grid.2x2", #selector(workspace)),
     ("Operations", "slider.horizontal.3", #selector(showOperations)),
-    ("Open", "folder", #selector(pick)), ("Library", "books.vertical", #selector(library)),
-    ("Demo", "play.rectangle", #selector(demo)), ("Reload", "arrow.clockwise", #selector(refresh)),
+    ("Open", "folder", #selector(pick)), ("Viewer", "books.vertical", #selector(library)),
+    ("Reload", "arrow.clockwise", #selector(refresh)),
   ]
   func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
     [.flexibleSpace] + tools.map { NSToolbarItem.Identifier($0.0) }
@@ -174,7 +173,6 @@ private final class RobotOps: NSObject, NSApplicationDelegate, WKNavigationDeleg
     }
   }
   @objc private func workspace() { start(.workspace) }
-  @objc private func demo() { start(.demo) }
   @objc private func library() { start(.library) }
   @objc private func refresh() { start(mode, selected) }
 
@@ -193,7 +191,7 @@ private final class RobotOps: NSObject, NSApplicationDelegate, WKNavigationDeleg
     stop()
     mode = next
     selected = file
-    window.title = file?.lastPathComponent ?? (next == .demo ? "RobotOps — Demo" : "RobotOps")
+    window.title = file?.lastPathComponent ?? "RobotOps"
     web.isHidden = true
     stack.isHidden = false
     progress.startAnimation(nil)
@@ -256,7 +254,7 @@ private final class RobotOps: NSObject, NSApplicationDelegate, WKNavigationDeleg
     progress.stopAnimation(nil)
     web.isHidden = true
     stack.isHidden = false
-    status.stringValue = message + "\n\nChoose Open, Library or Demo to continue."
+    status.stringValue = message + "\n\nChoose Open, Viewer or Workspace to continue."
     if smoke {
       fputs(message + "\n", stderr)
       exit(1)
@@ -293,15 +291,13 @@ private final class RobotOps: NSObject, NSApplicationDelegate, WKNavigationDeleg
     let check = mode == .workspace ? "!!document.querySelector('.ws-item[href*=puck]')" : """
       (()=>{ if(!e || !document.getElementById('photos').dataset.frame)return false;
       return !!gl && gl.getContext().getError()===0 && photos.length>0 && photos.every(p=>p.im.naturalWidth>0)
-          && (\(mode == .demo ? "e.demo && n===120" : "!e.demo && n>0")) })()
+          && n > 0 })()
       """
     web.evaluateJavaScript(check) { [weak self] value, error in
       guard let self else { return }
       if value as? Bool == true {
         print("PASS", self.mode.rawValue, self.endpoint!.absoluteString)
-        if self.mode == .workspace {
-          self.start(.demo)
-        } else if self.mode == .demo,
+        if self.mode == .workspace,
           let path = ProcessInfo.processInfo.environment["ROBOTOPS_TEST_RECORDING"]
         {
           self.start(.open, URL(fileURLWithPath: path))

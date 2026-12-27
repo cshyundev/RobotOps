@@ -26,7 +26,6 @@ def release():
 GROUPS = {
     "시작하기": {
         "commands": "공개 명령과 입력 옵션을 JSON으로 보기",
-        "demo": "합성 시연을 열거나 CPU 실습 폴더 만들기",
         "doctor": "설치 환경과 데이터 경로, 로컬 모델 확인",
         "selftest": "임시 작업 공간에서 설치와 실행 흐름 점검",
         "view": "등록된 시연을 로컬 뷰어에서 열기",
@@ -87,7 +86,6 @@ NOTES = {
     "machine": "robotctl machine schema · robotctl machine list · robotctl machine inventory",
     "artifact": "robotctl artifact schema · robotctl artifact search · robotctl artifact gc --dry-run",
     "workspace": "robotctl workspace schema · robotctl workspace list · robotctl workspace register --file dataset.json",
-    "demo": "실습 폴더를 만들 때는 아직 없는 폴더 경로를 지정하세요.\n  robotctl demo --export-project ./RobotOps-starter",
     "submit": '기본 실행은 대기 중인 다른 작업도 처리할 수 있습니다.\n한 건만 처리하려면 별도 워커가 없는 큐에서 아래처럼 실행하세요.\n  id=$(robotctl submit job.yaml --queue-only) && robotctl worker --id "$id"',
     "worker": "옵션 없이 실행하면 처리 가능한 대기 작업 전체를 실행합니다.\n--id로 선택한 작업이 완료되면 종료 코드 0, 실패·중단은 2입니다.\n다른 워커가 큐를 사용 중이거나 모델 패키지가 필요하면 3입니다.",
     "watch": "진행 상태만 읽으려면 --once를 지정하세요.\n  robotctl watch ./Validation --once",

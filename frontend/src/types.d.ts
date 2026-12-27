@@ -87,7 +87,6 @@ interface Episode extends EpisodeInfo {
   time_origin: string | null;
   clock: string;
   cameras: string[];
-  demo: boolean;
   revision: string;
   audit_warning?: string;
   labels: { label: string; start_ms: number; end_ms: number }[];

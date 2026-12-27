@@ -200,7 +200,7 @@ struct ToolPage: View {
   func defaultName(_ command: String, _ name: String) -> String {
     if name == "html" || ["report", "preview"].contains(command) { return command + ".html" }
     return [
-      "demo": "RobotOps-starter", "inspect": "index.json", "audit": "Validation", "index": "Search",
+      "selftest": "RobotOps-fixture", "inspect": "index.json", "audit": "Validation", "index": "Search",
       "export-job": "result",
     ][command] ?? command
   }

@@ -42,7 +42,7 @@ struct Integration {
       return r.text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
     let clip = ops.cwd.appendingPathComponent("합성 시연 (1) & test")
-    _ = await run(["demo", "--export-project", clip.path])
+    _ = await run(["selftest", "--export-project", clip.path])
     _ = await run(
       commands["add"]!.arguments([
         "name": "puck", "path": clip.appendingPathComponent("puck.npz").path,

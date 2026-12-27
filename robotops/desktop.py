@@ -7,7 +7,7 @@ import sys
 import threading
 from pathlib import Path
 
-from .data import catalog, discover
+from .data import discover
 from .viewer import serve
 
 
@@ -21,14 +21,9 @@ def selection(mode, path=None):
             raise ValueError("No supported recordings were found in this folder.")
         if len(rows) != len(found):
             raise ValueError("Duplicate episode identifiers in this dataset.")
-        return rows, False
-    if mode == "auto":
-        diagnostics = []
-        rows = catalog(diagnostics=diagnostics)
-        # Keep diagnostics visible if a registered source has gone missing.
-        return None, not rows and not diagnostics
-    if mode in ("workspace", "library", "demo"):
-        return None, mode == "demo"
+        return rows
+    if mode in ("workspace", "library"):
+        return None
     raise ValueError("Unknown desktop mode")
 
 
@@ -43,8 +38,8 @@ def main():
     signal.signal(signal.SIGTERM, signal.default_int_handler)
     threading.Thread(target=_watch_parent, daemon=True).start()
     try:
-        rows, demo = selection(*sys.argv[1:])
-        serve(port=0, launch=False, rows=rows, demo=demo)
+        rows = selection(*sys.argv[1:])
+        serve(port=0, launch=False, rows=rows)
     except KeyboardInterrupt:
         return
     except Exception as exc:

@@ -114,7 +114,7 @@ func preview(_ args: [String]) -> String {
   var text: String { (try? String(contentsOf: out, encoding: .utf8)) ?? "" }
   var ok: Bool { code == 0 }
   var interruptible: Bool {
-    ["demo", "view", "watch", "wait", "audit", "selftest", "download", "index", "mcp"].contains(
+    ["view", "watch", "wait", "audit", "selftest", "download", "index", "mcp"].contains(
       args.first ?? "")
   }
   var recipeFile: URL? {

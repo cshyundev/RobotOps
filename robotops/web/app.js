@@ -109,10 +109,7 @@ async function choose(id, at = null, camName = null, reference = null) {
         e = obj;
         n = e.t.length;
         i = 0;
-        $("region").hidden = e.demo || !e.cameras.length;
-        $("near").hidden = $("jobs").hidden = !!e.demo;
-        if (e.demo)
-            document.querySelector(".subtitle").textContent = "DEMO · 합성 시연";
+        $("region").hidden = !e.cameras.length;
         clockOK = obj.t.every((v, k) => v !== null && Number.isFinite(v) && (!k || v > obj.t[k - 1]));
         labelFrames = e.labels.map((l) => labelFrame(l.start_ms));
         $("play").disabled = !clockOK || n < 2;

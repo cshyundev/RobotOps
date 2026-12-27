@@ -229,7 +229,7 @@
             reset();
     };
     $("region").onclick = () => {
-        if (!e || e.demo || !e.cameras.length)
+        if (!e || !e.cameras.length)
             return;
         stop();
         stale = false;

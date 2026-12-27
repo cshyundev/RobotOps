@@ -109,7 +109,7 @@ var Workspace;
         app.innerHTML = `<div class="ws-side"><a class="ws-brand" href="#datasets"><span>◈</span> RobotOps</a>
  <small>${remoteMachine ? "REMOTE · " + html(remoteMachine) : "WORKSPACE"}</small>${link("projects", "▤　Projects", section === "projects" ? "chosen" : "")}${link("datasets", "▱　Datasets", section === "datasets" ? "chosen" : "")}
  ${link("artifacts", "◫　Artifacts", section === "artifacts" ? "chosen" : "")} <a href="workspace#machines" class="${section === "machines" ? "chosen" : ""}">▣　Machines</a> <small>공용 데이터셋</small><div class="ws-shortcuts">${index.dataset.map((d) => link("data/" + d.release, d.title, d.release === release?.release ? "chosen" : "")).join("")}</div>
- <div class="ws-foot">${link("settings", "⚙　Settings")}${remoteMachine ? '<a href="workspace">←　Local workspace</a>' : '<a href="./">↗　Episode Inspector</a>'}<small>●　${remoteMachine ? "SSH · " + html(remoteMachine) : "LOCAL WORKSPACE"}</small></div></div>
+ <div class="ws-foot">${link("settings", "⚙　Settings")}${remoteMachine ? '<a href="workspace">←　Local workspace</a>' : '<a href="./">↗　Viewer</a>'}<small>●　${remoteMachine ? "SSH · " + html(remoteMachine) : "LOCAL WORKSPACE"}</small></div></div>
  <div class="ws-body"><div class="ws-top"><strong>${remoteMachine ? chip("SSH · " + remoteMachine) + "　" : ""}${html(title)}</strong>${tabs}</div><div class="${wide ? "ws-wide" : "ws-content"}">${content}</div></div>`;
     }
     function datasetRow(r) {
@@ -1137,7 +1137,7 @@ var Workspace;
             shell("Settings", `<h1>${remoteMachine ? html(remoteMachine) : "로컬"} 작업 공간</h1><div class="ws-box"><h2>저장 위치</h2>${pre(paths)}<p>원본은 외부 경로에서 읽습니다. 프로젝트, 릴리스, 초안과 화면 구성은 해당 머신의 SQLite에 저장합니다.</p></div>
         <div class="ws-box"><h2>CLI 및 AI 연결</h2><p>동일한 ROBOTOPS_HOME을 사용하세요. 경로를 바꾸려면 실행 환경을 설정한 뒤 다시 시작하세요.</p><pre>robotctl workspace settings
 robotctl workspace schema
-robotctl mcp --probe</pre><a href="./">Episode Inspector 열기 ↗</a></div>`);
+robotctl mcp --probe</pre><a href="./">Viewer 열기 ↗</a></div>`);
             return;
         }
         if (route === "artifacts")

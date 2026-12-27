@@ -14,14 +14,13 @@ This build targets **Apple silicon and macOS 15 or later**. It includes Python 3
 | Operations | ⌘2 | Plan experiments, manage models, run jobs and use any public tool. |
 | Viewer | ⌘1 | Return to the recording without closing Operations. |
 | Open | ⌘O | Choose an NPZ, HDF5, MP4 or Parquet file, a Zarr store, a supported LeRobot root, or a folder of recordings. |
-| Library | ⌘L | Return to the catalog and its registration diagnostics. |
-| Demo | ⌘D | Explore 120 synthetic frames. Step to frame 58 to inspect a confidence warning. |
+| Viewer | ⌘L | Return to the catalog and its registration diagnostics. |
 | Reload | ⌘R | Restart the local viewer and reopen the current source. This resets the playhead. |
 | Quit | ⌘Q | Close the window and stop its local server. Closing the last window also quits. |
 
 Press **Space** to play or pause and **← / →** to step. Use **검토 목록** to find flagged frames. When you export validation JSON, select a destination in the macOS save dialog. Treat exports as private if the recording contains sensitive information.
 
-The app opens Workspace on launch. Register catalog items under **Datasets**, use **Demo** for the built-in example or **Library** for the original inspector. See the [agent and workspace guide](../docs/agent-workflows.md) for CLI equivalents and input formats. **Open** only selects data for the current session. It leaves source files and the saved catalog unchanged. A plain folder lists supported files at its top level. Select the root of a LeRobot dataset to load its metadata.
+The app opens Workspace on launch. Register catalog items under **Datasets**, or choose **Viewer** for direct catalog access. See the [agent and workspace guide](../docs/agent-workflows.md) for CLI equivalents and input formats. **Open** only selects data for the current session. It leaves source files and the saved catalog unchanged. A plain folder lists supported files at its top level. Select the root of a LeRobot dataset to load its metadata.
 
 ## Results
 
@@ -33,8 +32,8 @@ Click **Operations** or press **⌘2**. The app runs the bundled `robotops.cli` 
 
 ### First experiment without Terminal
 
-1. In **전체 도구** (All tools), select `demo`. Use **새 경로…** beside `--export-project` to choose a new folder. Click **실행** (Run). This creates a 120-frame example, signal files and a recipe.
-2. Select `add`. Use a fresh name such as `puck` and browse to the generated `puck.npz`. Run the command to register it. Use **Library** in the viewer to reload the catalog.
+1. In **전체 도구** (All tools), select `selftest`. Use **새 경로…** beside `--export-project` to choose a new folder. Click **실행** (Run). This creates a 120-frame example, signal files and a recipe.
+2. Select `add`. Use a fresh name such as `puck` and browse to the generated `puck.npz`. Run the command to register it. Use **Viewer** in the viewer to reload the catalog.
 3. In **새 실험** (New experiment), choose **열기…** and open the exported `job.yaml`. The recipe expects the ID `puck`. If you picked another name, change it in both steps. You can also construct a recipe by selecting an episode, frames, models and an optional segmentation box and clicking **설정에 반영**. This replaces the editor contents after confirmation.
 4. Review the YAML or JSON in the editor. Use **계획 확인** to check inputs, disk estimates and model availability. Edit and plan again if needed. **저장…** saves a reusable recipe. Relative inspect paths resolve from the recipe directory, or the displayed working directory for a new draft.
 5. Choose **큐에만 추가** to queue or **이 작업만 실행** to queue and start a worker targeting that ID. A running worker may already pick up a newly queued job. Only run trusted recipes. A `command` step can execute external programs with your permissions.
@@ -67,7 +66,7 @@ The bottom panel shows the command preview, exit code and recent output. Select 
 - `mcp` uses standard input and output. Copy or save the client configuration, then import it in your MCP client so it can launch RobotOps. Check `--probe` to test a real local handshake and list tools. Recreate the configuration if you move the app.
 - `remote` needs an SSH alias, keys, known host and compatible remote environment. Use `--dry-run` to inspect the transfer before connecting.
 - `lineage ID` verifies local evidence and records a receipt. Optional [publication](../docs/lineage.md) requires a URL and `--publish`.
-- `view`, `demo` and `watch` in All tools follow the CLI's browser behavior. Use **중단** to stop a command that supports interruption. The separate viewer window remains available.
+- `view` and `watch` in All tools follow the CLI's browser behavior. Use **중단** to stop a command that supports interruption. The separate viewer window remains available.
 
 ## Where the data lives
 

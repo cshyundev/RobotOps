@@ -20,7 +20,6 @@ POSITIONALS = {
     "add": ["name", "path"],
     "check": ["id"],
     "view": [],
-    "demo": [],
     "audit": ["out"],
     "diff": ["before", "after"],
     "report": ["audit", "out"],
@@ -224,7 +223,18 @@ def _review_options(p, name):
 
 def _environment_options(p, name):
     if name == "selftest":
-        p.add_argument("--models", action="store_true")
+        mode = p.add_mutually_exclusive_group()
+        mode.add_argument(
+            "--export-project",
+            metavar="DIR",
+            help="Write a synthetic RGB recording, CPU job, signal export and instructions in a new directory",
+        )
+        mode.add_argument(
+            "--export-signals",
+            metavar="DIR",
+            help="Export and verify the synthetic numerical recording without starting a viewer",
+        )
+        mode.add_argument("--models", action="store_true")
     if name == "models":
         p.add_argument(
             "--json",
@@ -295,25 +305,12 @@ def _search_options(p, name):
 def _viewer_options(p, name):
     if name == "catalog":
         p.add_argument("--family")
-    if name == "demo":
-        demo_export = p.add_mutually_exclusive_group()
-        demo_export.add_argument(
-            "--export-project",
-            metavar="DIR",
-            help="Write a synthetic RGB recording, CPU job, signal export and instructions in a new directory",
-        )
-        demo_export.add_argument(
-            "--export-signals",
-            metavar="DIR",
-            help="Export and verify the synthetic numerical recording without starting a viewer",
-        )
     if name == "view":
         p.add_argument(
             "--workspace",
             action="store_true",
             help="Open the project and dataset workspace",
         )
-    if name in ("view", "demo"):
         p.add_argument("--port", type=int, default=0)
         p.add_argument("--no-open", action="store_true")
 

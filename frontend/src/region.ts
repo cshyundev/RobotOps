@@ -241,7 +241,7 @@
     if (anchor) reset();
   };
   $("region").onclick = () => {
-    if (!e || e.demo || !e.cameras.length) return;
+    if (!e || !e.cameras.length) return;
     stop();
     stale = false;
     revision = e.revision;

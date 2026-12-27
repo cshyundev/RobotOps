@@ -53,7 +53,7 @@ ln -sf python "$UV_PROJECT_ENVIRONMENT/bin/robotctl"
         ]
         return log.read_text().splitlines()
 
-    assert "--extra" not in run("demo")[0]
+    assert "--extra" not in run("selftest")[0]
     assert len(run("view")) == 1
     assert len(run("plan")) == 1
     assert len(run("submit")) == 1

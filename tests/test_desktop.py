@@ -9,18 +9,11 @@ import pytest
 from robotops import desktop
 
 
-def test_auto_demo_keeps_library_diagnostics(monkeypatch):
-    monkeypatch.setattr(desktop, "catalog", lambda diagnostics: {})
-    assert desktop.selection("auto") == (None, True)
-
-    def missing(diagnostics):
-        diagnostics.append({"status": "unavailable"})
-        return {}
-
-    monkeypatch.setattr(desktop, "catalog", missing)
-    assert desktop.selection("auto") == (None, False)
-    assert desktop.selection("library") == (None, False)
-    assert desktop.selection("demo") == (None, True)
+def test_library_uses_live_catalog():
+    assert desktop.selection("library") is None
+    assert desktop.selection("workspace") is None
+    with pytest.raises(ValueError, match="Unknown desktop"):
+        desktop.selection("demo")
 
 
 def test_desktop_opens_only_selected_data(tmp_path):
@@ -30,10 +23,10 @@ def test_desktop_opens_only_selected_data(tmp_path):
     np.savez(clip, t=np.arange(3), pos=np.zeros((3, 3)))
     other = tmp_path / "b.npz"
     np.savez(other, t=np.arange(4))
-    left, demo = desktop.selection("open", clip)
-    right, _ = desktop.selection("open", other)
-    assert not demo and not left.keys() & right.keys()
-    assert len(desktop.selection("open", tmp_path)[0]) == 2
+    left = desktop.selection("open", clip)
+    right = desktop.selection("open", other)
+    assert not left.keys() & right.keys()
+    assert len(desktop.selection("open", tmp_path)) == 2
     state = tmp_path / "state"
     proc = subprocess.Popen(
         [sys.executable, "-B", "-m", "robotops.desktop", "open", str(clip)],

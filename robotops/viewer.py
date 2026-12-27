@@ -1,4 +1,4 @@
-"""Loopback-only episode inspector. No arbitrary filesystem or shell endpoints."""
+"""Loopback-only viewer. No arbitrary filesystem or shell endpoints."""
 
 import hashlib
 import io
@@ -217,18 +217,11 @@ def serve(
     launch=True,
     rows=None,
     *,
-    demo=False,
     workspace=False,
     machine=None,
     peer=None,
 ):
-    dynamic = rows is None and not demo
-    if demo:
-        from .demo import report, sample
-
-        example = sample()
-        rows = {example.src.id: example.src}
-        demo_report = report(example)
+    dynamic = rows is None
     if dynamic:
         try:
             rows = catalog(diagnostics=[])
@@ -240,10 +233,6 @@ def serve(
 
     @lru_cache(2)
     def get(id, revision):
-        if demo:
-            if id != example.src.id:
-                raise ValueError("Unknown demo episode")
-            return example, {}
         return _snapshot(rows[id], revision)
 
     pinned = workspace_http.Pinned()
@@ -256,8 +245,6 @@ def serve(
             if dynamic and id.startswith("ws:"):
                 return pinned.episode(id, expected, refresh)
             src = rows[id]
-            if demo:
-                return get(id, "demo")[0], "demo"
             quick = (repr(src), tuple(file_stamp(p) for p in dependencies(src)))
             previous, revision = versions.get(id, (None, None))
             if refresh or quick != previous:
@@ -390,13 +377,9 @@ def serve(
                     )
                 if page == "overview":
                     return self.send(
-                        demo_report
-                        if demo
-                        else overview(
-                            rows, include_jobs=params.get("reports_only") != ["1"]
-                        )
+                        overview(rows, include_jobs=params.get("reports_only") != ["1"])
                     )
-                if page == "audit-sources" and not demo:
+                if page == "audit-sources":
                     name = params["report"][0]
                     if name not in ("Validation", "Deep") or not expected:
                         raise ValueError("Choose a saved report and revision")
@@ -414,7 +397,7 @@ def serve(
                             "검사 결과가 바뀌었습니다. 검토 목록을 새로고침하세요."
                         )
                     return self.send(dict(revision=expected, sources=info["sources"]))
-                if page == "job-history" and not demo:
+                if page == "job-history":
                     return self.send(
                         job_history(
                             state=params.get("state", [None])[0],
@@ -422,9 +405,9 @@ def serve(
                             offset=int(params.get("offset", ["0"])[0]),
                         )
                     )
-                if page == "issue-frames" and not demo:
+                if page == "issue-frames":
                     return self.send(finding(params))
-                if page == "neighbors" and not demo:
+                if page == "neighbors":
                     result = neighbors(
                         rows,
                         params["id"][0],
@@ -477,7 +460,7 @@ def serve(
                             notes.append(note)
                         return self.send(dict(episodes=episodes, sources=notes))
                     return self.send(episodes)
-                if page == "region" and not demo:
+                if page == "region":
                     if self.headers.get("X-RobotOps-Preview") != "1":
                         return self.send({}, code=403)
                     if not segment_lock.acquire(blocking=False):
@@ -506,14 +489,14 @@ def serve(
                     id, expected, refresh=page == "episode", image=image
                 )
                 if page == "episode":
-                    obj = dict(**_metadata(e), demo=demo, revision=revision)
+                    obj = dict(**_metadata(e), revision=revision)
                     if dynamic and id.startswith("ws:"):
                         obj["id"] = id
                         _, ref, eid = id.split(":", 2)
                         from .workspace import transact
 
                         obj["workspace"] = transact(lambda s: s.saved(ref, eid))
-                    if "job" in params and not demo:
+                    if "job" in params:
                         try:
                             warning = check_job_frame(
                                 e,
@@ -529,7 +512,7 @@ def serve(
                         episode(id, revision, refresh=True)
                         if warning:
                             obj["audit_warning"] = warning
-                    if "report" in params and not demo:
+                    if "report" in params:
                         from .report import fingerprint
 
                         saved = finding(params)["source"]

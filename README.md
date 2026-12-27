@@ -2,7 +2,7 @@
 
 **A local-first workspace for robotics datasets, experiments and evidence.** RobotOps brings camera images, 3D motion, sensor traces and validation results onto the same timeline. Use it to investigate a bad grasp, check a camera calibration or find the exact frames that need another look before training.
 
-[Agent setup](docs/agent-setup.md) · [Workspace](#workspace) · [Remote machines](docs/machines.md) · [Security](docs/security.md) · [AI agents](docs/agent-workflows.md) · [Try the demo](#try-the-demo) · [Open a recording](#open-a-recording) · [macOS app](macos/README.md) · [한국어 상세 가이드](docs/guide.ko.md)
+[Agent setup](docs/agent-setup.md) · [Workspace](#workspace) · [Remote machines](docs/machines.md) · [Security](docs/security.md) · [AI agents](docs/agent-workflows.md) · [Open a recording](#open-a-recording) · [macOS app](macos/README.md) · [한국어 상세 가이드](docs/guide.ko.md)
 
 ![The synthetic puck transfer at frame 58, with the camera, tool path, confidence trace and warning visible together](docs/viewer.png)
 
@@ -59,27 +59,14 @@ Find each result under **Projects → 실험 · 실행 → 결과물**. Review t
 
 Store new output bytes in RobotOps. Keep source datasets in place. Existing files are discovered only when you explicitly scan a path, and scanning never imports them.
 
-## Try the demo
-
-**On macOS**, double-click **RobotOps.app** in the desktop distribution and select **Demo**. Choose **Operations** (⌘2) to manage models, submit experiments and inspect the queue. Press ⌘1 to return to the viewer. For a source checkout, see the [Mac build guide](macos/README.md).
-
-**From source on macOS or Linux**, install [uv](https://docs.astral.sh/uv/) and run the following from the repository root. The launcher prepares Python 3.12 and locked dependencies on first use. The first install may require a network connection.
-
-```sh
-./robotctl demo
-```
-
-Select **검토 목록** (Review) and jump to a flagged frame. Drag the timeline to compare the drop in confidence with the gripper position. Use **Space** for playback and **← / →** for single steps. The example runs locally without model weights or a robot.
-
 ## Open a recording
 
-In the app, choose **Open** (⌘O) and pick a file or dataset folder. **Library** returns to the saved catalog. Opening a recording this way leaves the catalog unchanged.
+In the app, choose **Open** (⌘O) and pick a file or dataset folder. **Viewer** returns to the saved catalog. Opening a recording this way leaves the catalog unchanged.
 
-For a persistent CLI example, export the same demo into a new directory, register its recording, and open the viewer.
+For a source checkout, use uv on Linux or macOS. Replace the path with a recording or supported directory.
 
 ```sh
-./robotctl demo --export-project ./puck-example
-./robotctl add puck ./puck-example/puck.npz
+./robotctl add session /path/to/data
 ./robotctl view
 ```
 

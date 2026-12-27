@@ -36,7 +36,7 @@
 
 Finder에서 RobotOps.app을 열고 **Operations** 또는 **⌘2**를 누른다. **⌘1**로 뷰어에 돌아간다.
 
-- **전체 도구**에서 `add`를 고르고 등록할 이름과 녹화 경로를 입력한다. **Open**은 일시적으로 열기만 한다. 등록 후 **Library**를 누르면 시연이 보인다.
+- **전체 도구**에서 `add`를 고르고 등록할 이름과 녹화 경로를 입력한다. **Open**은 일시적으로 열기만 한다. 등록 후 **Viewer**를 누르면 시연이 보인다.
 - **새 실험**에서 시연과 프레임, 카메라, 모델을 고르고 **설정에 반영**을 누른다. 기존 YAML이나 JSON을 열어도 된다. **계획 확인**에서 오류가 없는지 보고 **큐에만 추가** 또는 **이 작업만 실행**을 고른다. 외부 프로그램 실행 단계가 포함된 설정은 내용을 확인한다.
 - **작업 큐**에서 단계 진행률과 로그, 결과, 검증 내역을 확인한다. 취소 요청, 같은 ID로 이어서 대기, 새 ID로 재시도, 결과 내보내기가 가능하다. 전체 워커는 기존 대기 작업도 실행하므로 주의한다.
 - **모델**에서 검증한 리비전을 선택하거나 40자리 리비전을 입력한다. **설치 및 적용**은 네트워크를 사용할 수 있다. **캐시에서 적용**은 기존 파일만 검증한다. 선택값은 현재 작업 공간에 저장되고 실험에 명시한 버전이 우선한다.
@@ -49,29 +49,10 @@ Finder에서 RobotOps.app을 열고 **Operations** 또는 **⌘2**를 누른다.
 ```bash
 ./robotctl --version
 ./robotctl --help
-./robotctl demo --help
+./robotctl view --help
 ```
 
 `--help`에는 공개 명령을 용도별로 묶었다. 각 명령 뒤에 `--help`를 붙이면 그 명령을 실행하지 않고 옵션을 읽을 수 있다. `doctor`의 `robotops` 필드에도 실행 중인 버전이 표시된다. 소스 ZIP의 첫 실행은 기본 Python 환경을 준비하므로 uv와 패키지 캐시 또는 인터넷 연결이 필요하다.
-
-## 데이터 없이 둘러보기
-
-Mac에서 **Try RobotOps.command**를 열거나 터미널에서 `./robotctl demo`를 실행한다. 원판을 옮기는 4초짜리 합성 시연이 열린다. 상단에서 **검토 목록**을 누르면 추적 신뢰도를 일부러 낮춘 57~59행을 찾을 수 있다. 59행을 누르고 재생해 마지막 119행까지 확인한다. 데모는 메모리 안에서 생성하며 기존 자료, 등록 정보와 실험을 읽거나 변경하지 않는다. 사용자 자료로 돌아가려면 데모 서버를 종료하고 `./robotctl view`를 실행한다.
-
-서버를 열지 않고 신호 내보내기와 검증을 시험하려면 다음을 실행한다. 첫 번째 명령은 새 폴더에 합성 시연의 숫자 신호를 저장하고 검증한다. 두 번째 명령은 같은 결과를 독립적으로 확인한다. 두 출력 모두 120행, 숫자 채널 3개, 구간 3개와 `tracking_confidence` 경고 한 건(57·58·59행)을 표시한다. 기존 폴더에는 덮어쓰지 않는다.
-
-```bash
-./robotctl demo --export-signals ./demo-signals
-./robotctl verify --signals ./demo-signals
-```
-
-### CPU로 첫 작업 실행하기
-
-```bash
-./robotctl demo --export-project ../RobotOps-starter
-```
-
-새 폴더에 RGB 영상과 신호가 든 `puck.npz`, 숫자 채널 교환용 `signals/`, 작업 설정 `job.yaml`, 실습 안내서 `README.md`를 만든다. 배포된 실습 ZIP을 이미 풀었다면 생성 명령은 건너뛴다. [실습 안내서](../robotops/starter.md)의 명령을 실행하면 별도 작업 큐에서 경고가 발생한 세 행의 광류·추적·분할을 계산하고 검증한 결과를 `run.*/result/index.html`로 저장한다. 기존 등록 정보와 작업은 유지된다. 입력 파일을 교체할 때는 카메라 이름, 행 번호, 분할 힌트를 함께 수정한다.
 
 ## 새 환경에서 설치 검증
 
@@ -116,7 +97,7 @@ export ROBOTOPS_REPORTS="$PWD/my-reports"
 
 ## Mac에서 바로 열기
 
-**RobotOps.app**을 더블클릭하면 앱 창에서 바로 볼 수 있다. **Open**으로 파일이나 폴더를 고르면 현재 창에서만 열린다. **Library**는 기존 카탈로그로 돌아가고 **Demo**는 합성 시연을 연다. 아래 .command 파일은 소스용 실행기다.
+**RobotOps.app**을 더블클릭하면 앱 창에서 바로 볼 수 있다. **Open**으로 파일이나 폴더를 고르면 현재 창에서만 열린다. **Viewer**에서 등록된 카탈로그로 돌아간다.
 
 **Open RobotOps.command**를 더블클릭한다. 열린 터미널을 종료하면 뷰어도 끝난다. 웹 서버는 127.0.0.1의 빈 포트를 쓴다. 원본 경로와 캐시는 로컬에 유지한다.
 
@@ -196,7 +177,7 @@ Mobile UMI는 `calibration/sync.json`을 따라 네 렌즈의 KB4 보정을 읽�
 
 ## CLI
 
-소스 ZIP을 푼 macOS·Linux 환경은 uv가 필요하다. `./robotctl demo` 또는 `./robotctl view`를 처음 실행하면 잠금 파일로 .venv에 기본 패키지를 설치한다. 처음 설치할 때 로컬 패키지 캐시가 없으면 네트워크가 필요하다. 기본 모드에서 plan, CPU 분석만 담은 작업의 submit·worker·resume·retry, 도움말은 모델 패키지를 설치하지 않는다. 신경망 추론 작업을 제출·재개하거나 대기열에 그런 작업이 있을 때 직접 worker를 실행하면 models 의존성을 추가한다. gpu, index, mcp, selftest --models도 models 설치를 시도한다. 사용자 command에 별도로 torch가 필요하면 ROBOTOPS_MODELS=1로 실행한다. 모델 가중치는 자동으로 받지 않는다. `ROBOTOPS_MODELS=0`은 추가 설치를 생략하고 `ROBOTOPS_MODELS=1`은 models까지 설치한다. 이미 설치한 패키지를 지우지 않는다. `doctor --gpu`에서 torch를 찾을 수 없으면 `./robotctl gpu`로 환경부터 준비한다.
+소스 ZIP을 푼 macOS·Linux 환경은 uv가 필요하다. `./robotctl view`를 처음 실행하면 잠금 파일로 .venv에 기본 패키지를 설치한다. 처음 설치할 때 로컬 패키지 캐시가 없으면 네트워크가 필요하다. 기본 모드에서 plan, CPU 분석만 담은 작업의 submit·worker·resume·retry, 도움말은 모델 패키지를 설치하지 않는다. 신경망 추론 작업을 제출·재개하거나 대기열에 그런 작업이 있을 때 직접 worker를 실행하면 models 의존성을 추가한다. gpu, index, mcp, selftest --models도 models 설치를 시도한다. 사용자 command에 별도로 torch가 필요하면 ROBOTOPS_MODELS=1로 실행한다. 모델 가중치는 자동으로 받지 않는다. `ROBOTOPS_MODELS=0`은 추가 설치를 생략하고 `ROBOTOPS_MODELS=1`은 models까지 설치한다. 이미 설치한 패키지를 지우지 않는다. `doctor --gpu`에서 torch를 찾을 수 없으면 `./robotctl gpu`로 환경부터 준비한다.
 
 아래 예시는 이 폴더 기준이다. Mac에서는 동봉한 실행 파일을 쓴다. 다른 컴퓨터에서는 Python 3.12와 uv로 설치하고 robotctl을 사용한다. 실행 파일이 이동하면 uv로 새 환경을 만든다. 데이터와 가중치는 소스 배포본에 들어 있지 않다.
 
