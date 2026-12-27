@@ -398,6 +398,10 @@ def main():
 
     import yaml
 
+    # Python's -B flag is process-local. Propagate it to nested CLI commands
+    # so a direct invocation inside a signed app leaves the runtime immutable.
+    if sys.dont_write_bytecode:
+        os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
     try:
         dispatch()
     except (

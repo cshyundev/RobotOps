@@ -24,6 +24,8 @@ def check(app):
         env = dict(os.environ, PATH="/usr/bin:/bin")
         for key in ("HOME", "REPORTS", "WORKSPACE", "BENCH", "ARTIFACTS"):
             env["ROBOTOPS_" + key] = str(root / key)
+        # Exercise direct CLI use without the Swift launcher's environment.
+        env.pop("PYTHONDONTWRITEBYTECODE", None)
         cli = [bundled, "-I", "-B", "-m", "robotops.cli"]
         options = dict(env=env, cwd=root, text=True, timeout=90)
         if (
@@ -31,6 +33,13 @@ def check(app):
             != "RobotOps " + version
         ):
             raise RuntimeError("App and backend versions differ")
+        check_result = json.loads(
+            subprocess.check_output([*cli, "selftest"], **options)
+        )
+        if not check_result.get("ok"):
+            raise RuntimeError("Bundled CLI selftest failed")
+        subprocess.run(["codesign", "--verify", "--deep", "--strict", app], check=True)
+        print(f"PASS {version} nested CLI preserved signature")
         project = root / "데모 recording"
         subprocess.run(
             [*cli, "demo", "--export-project", project], check=True, **options
@@ -60,11 +69,11 @@ def check(app):
             line.split() for line in output.splitlines() if line.startswith("PASS ")
         ]
         if [line[1] for line in lines] != ["workspace", "demo", "open"]:
-            raise RuntimeError(output)
+            raise RuntimeError("Unexpected viewer modes")
         for _, mode, url in lines:
             endpoint = urlsplit(url)
             if endpoint.hostname != "127.0.0.1" or not endpoint.port:
-                raise RuntimeError(url)
+                raise RuntimeError("Invalid loopback endpoint")
             deadline = time.monotonic() + 5
             while True:
                 try:
@@ -75,7 +84,7 @@ def check(app):
                 except ConnectionRefusedError:
                     break
                 if time.monotonic() > deadline:
-                    raise RuntimeError(f"Orphaned server at {url}")
+                    raise RuntimeError(f"Orphaned server on port {endpoint.port}")
                 time.sleep(0.1)
             print(f"PASS {version} {mode} rendered and stopped")
     subprocess.run(["codesign", "--verify", "--deep", "--strict", app], check=True)
