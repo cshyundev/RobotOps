@@ -17,6 +17,14 @@ def main():
     )
     args = parser.parse_args()
     source = Path(__file__).resolve().parent
+    verify = [
+        "codesign",
+        "--verify",
+        "--deep",
+        "--strict",
+        args.app.resolve(strict=True),
+    ]
+    subprocess.run(verify, check=True)
     with tempfile.TemporaryDirectory(prefix="RobotOps QA ") as scratch:
         root = Path(scratch).resolve()
         (root / "runtime").symlink_to(
@@ -53,6 +61,9 @@ def main():
             check=True,
             timeout=300,
         )
+
+    subprocess.run(verify, check=True)
+    print("PASS signature after queue execution")
 
 
 if __name__ == "__main__":

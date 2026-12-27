@@ -443,6 +443,9 @@ def execute(id, lock_fd):
                     [
                         sys.executable,
                         "-I",
+                        # Isolated mode ignores PYTHONDONTWRITEBYTECODE.
+                        # Keep the bundled stdlib inside the signed app immutable.
+                        "-B",
                         "-S",
                         str(Path(__file__).with_name("supervise.py").resolve()),
                         *cmd,
