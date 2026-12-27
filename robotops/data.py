@@ -825,6 +825,23 @@ def load(src):
     return _local_episode(src, a)
 
 
+CAMERA_MATRICES = {"K": 3, "intrinsic": 3, "T_world_camera": 4}
+
+
+def _take_static_calibration(arrays, cameras):
+    """Keep static camera matrices out of numeric time series and row counts."""
+    fixed = {}
+    for name in cameras:
+        for key, dim in CAMERA_MATRICES.items():
+            keys = [name + "/" + key]
+            if len(cameras) == 1:
+                keys.extend(["camera/" + key, key])
+            for k in keys:
+                if k in arrays and arrays[k].shape == (dim, dim):
+                    fixed[k] = arrays.pop(k).tolist()
+    return fixed
+
+
 def _local_episode(src, a):
     """Use the same local time-axis and embedded RGB conventions across containers."""
     p = src.path
@@ -837,6 +854,7 @@ def _local_episode(src, a):
         while name in c:
             name += ".mp4"
         c[name] = p.with_suffix(".mp4")
+    static = _take_static_calibration(a, c)
     t = next(
         (
             _timestamp(a[k])
@@ -857,7 +875,10 @@ def _local_episode(src, a):
         clock = "index"
     else:
         clock = "recorded"
-    return _paths(Episode(src, t, clock, a, c))
+    ep = Episode(src, t, clock, a, c)
+    if static:
+        ep.meta["camera_static"] = static
+    return _paths(ep)
 
 
 def capture_difference(samples, origin):

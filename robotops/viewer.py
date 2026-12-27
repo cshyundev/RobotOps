@@ -15,6 +15,7 @@ from urllib.parse import parse_qs, urlparse
 import numpy as np
 
 from .audit_inputs import dependencies, input_fingerprint
+from .camera import calibration
 from .checks import label_spans, validate, wide_integer
 from .data import capture_difference, catalog, load
 from .geometry import visuals
@@ -80,6 +81,7 @@ def payload(e):
         exact_integers=exact,
         clock=e.clock,
         cameras=list(e.cameras),
+        calibration=calibration(e),
         paths={k: clean(x) for k, x in e.paths.items()},
         signals=data,
         labels=[
@@ -272,6 +274,7 @@ def serve(port=8764, launch=True, rows=None, *, demo=False):
                     "index.html",
                     "style.css",
                     "app.js",
+                    "frustum.js",
                     "review.js",
                     "region.js",
                     "three.min.js",
