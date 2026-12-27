@@ -10,6 +10,12 @@ For experiment outputs, follow [the central artifact workflow](artifacts.md). Ru
 
 Use `workspace_query` with `action="job-lineage"` and `request={"job":"JOB_ID"}`. For a remote job use `machine_query` with `action="query"`, `group="workspace"` and `operation="job-lineage"`. Inspect the receipt ID, producing run and recorded pins. A run with `pinned=false` has no registration-time receipt. Never infer that a job consumed a dataset solely from its project link. See [local job receipts](lineage.md). Publication requires separate user intent.
 
+## Project instructions and dataset adapters
+
+Run `robotctl agent doctor --root /path/to/project --client all` to check project instruction files and obtain a stdio command descriptor. Preview with `robotctl agent init --root /path/to/project --client all --dry-run`. Remove `--dry-run` for an authorized project update. Choose `claude`, `codex`, `copilot` or `cursor` to scope the edit. Init updates one marked block per file and leaves client settings untouched. Provide the absolute robotctl executable to clients that lack it on PATH.
+
+Read the [loader contract](primitive-loaders.md) before mapping a new dataset. Check installed versions with `workspace_query(action="loaders")` and retrieve the manifest schema with `workspace_query(action="loader-schema")`. Prefer a declarative file outside the RobotOps checkout and data root. Validate on the owner before registering a release. Treat Python preparation as trusted code execution. After verification, use `inspect` for stream shapes and `primitive` with the same selection plus `name`, `row` and optional `offset` and `limit`. Keep text and labels unchanged. Include the exact loader digest in reproducibility notes.
+
 ## Remote research
 
 Follow the [machine guide](machines.md). Keep the MCP process on the client with the same `ROBOTOPS_HOME` as the viewer. Use only a trusted, user-selected machine. The client connects through SSH. Keep credentials and handshake output out of prompts, reports and repositories.
