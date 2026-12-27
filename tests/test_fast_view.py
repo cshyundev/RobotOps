@@ -62,3 +62,23 @@ def test_video_size_replaced(tmp_path, monkeypatch):
     path.write_bytes(b"xyz")
     assert _size(path) == [3, 3]
     assert calls == [1, 3]
+
+
+def test_encoding_depends_on_episode_and_mesh_identity():
+    import weakref
+
+    from robotops.wire import LastEncoding
+
+    class Snapshot:
+        pass
+
+    cache = LastEncoding()
+    a = Snapshot()
+    ref = weakref.ref(a)
+    shape = {}
+    assert cache.get(a, lambda: b"a", visuals=shape) == b"a"
+    assert cache.get(a, lambda: b"bad", visuals=shape) == b"a"
+    assert cache.get(a, lambda: b"b", visuals={}) == b"b"
+    del a
+    assert ref() is None
+    assert cache.get(Snapshot(), lambda: b"c", visuals=shape) == b"c"

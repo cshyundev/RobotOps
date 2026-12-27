@@ -14,6 +14,7 @@ from urllib.parse import parse_qs, urlparse
 
 import numpy as np
 
+from . import wire
 from .audit_inputs import dependencies, input_fingerprint
 from .camera import calibration
 from .checks import label_spans, validate, wide_integer
@@ -98,14 +99,8 @@ def robot_edges(e):
     ]
 
 
-def payload(e):
-    if not len(e):
-        raise ValueError("빈 에피소드입니다.")
-    if e.t.ndim != 1:
-        raise ValueError("시각은 1차원 숫자 배열이어야 합니다")
+def _series(e):
     origin = int(e.t[0]) if wide_integer(e.t) else 0
-    spans, invalid = label_spans(e.labels, origin * 1000)
-    invalid = set(invalid)
     data = {}
     exact = {}
     times = capture_difference(e.t, origin) if origin else e.t
@@ -134,18 +129,31 @@ def payload(e):
             exact[k] = x.astype(str).tolist()
         data[k] = clean(x)
     return dict(
+        t=timeline,
+        exact_integers=exact,
+        paths={k: clean(x) for k, x in e.paths.items()},
+        signals=data,
+        q=clean(e.robot.get("q", [])),
+    )
+
+
+def _metadata(e):
+    if not len(e):
+        raise ValueError("빈 에피소드입니다.")
+    if e.t.ndim != 1:
+        raise ValueError("시각은 1차원 숫자 배열이어야 합니다")
+    origin = int(e.t[0]) if wide_integer(e.t) else 0
+    spans, invalid = label_spans(e.labels, origin * 1000)
+    invalid = set(invalid)
+    return dict(
         id=e.src.id,
         family=e.src.family,
         title=e.src.title,
-        t=timeline,
         time_origin=str(origin) if origin else None,
-        exact_integers=exact,
         clock=e.clock,
         cameras=list(e.cameras),
         calibration=calibration(e),
         hands=hand_rigs(e),
-        paths={k: clean(x) for k, x in e.paths.items()},
-        signals=data,
         labels=[
             dict(
                 start_ms=float(spans[i, 0]),
@@ -158,7 +166,21 @@ def payload(e):
         checks=validate(e),
         robot=bool(e.robot.get("links")),
         names=e.robot.get("names", []),
-        q=clean(e.robot.get("q", [])),
+    )
+
+
+def payload(e):
+    return {**_metadata(e), **_series(e)}
+
+
+def _mesh(e, shapes):
+    return dict(
+        **shapes,
+        edges=robot_edges(e),
+        matrix={
+            k: clean(m[:, :3, :].reshape(len(e), 12))
+            for k, m in e.robot["links"].items()
+        },
     )
 
 
@@ -211,6 +233,8 @@ def serve(port=8764, launch=True, rows=None, *, demo=False):
         return _snapshot(rows[id], revision)
 
     versions = {}
+    series_cache = wire.LastEncoding()
+    mesh_cache = wire.LastEncoding()
 
     def episode(id, expected=None, *, refresh=False, image=None):
         with lock:
@@ -463,7 +487,7 @@ def serve(port=8764, launch=True, rows=None, *, demo=False):
                     id, expected, refresh=page == "episode", image=image
                 )
                 if page == "episode":
-                    obj = dict(**payload(e), demo=demo, revision=revision)
+                    obj = dict(**_metadata(e), demo=demo, revision=revision)
                     if "job" in params and not demo:
                         try:
                             warning = check_job_frame(
@@ -498,16 +522,16 @@ def serve(port=8764, launch=True, rows=None, *, demo=False):
                             obj["audit_warning"] = (
                                 "검사 당시와 원본 정보 또는 검사 코드가 다릅니다. 현재 시연을 다시 검사하세요."
                             )
-                    return self.send(obj)
+                    # Recheck calibration, hands, validation and job status on
+                    # every request. Only immutable in-memory arrays are shared.
+                    series = series_cache.get(e, lambda: wire.encode(_series(e)))
+                    return self.send(wire.combine(wire.encode(obj), series))
                 if page == "mesh":
+                    # visuals checks the XML and file identities on every call.
+                    shapes = visuals(e.robot["path"])
                     return self.send(
-                        dict(
-                            **visuals(e.robot["path"]),
-                            edges=robot_edges(e),
-                            matrix={
-                                k: clean(m[:, :3, :].reshape(len(e), 12))
-                                for k, m in e.robot["links"].items()
-                            },
+                        mesh_cache.get(
+                            e, lambda: wire.encode(_mesh(e, shapes)), visuals=shapes
                         )
                     )
                 return self.send(
