@@ -1,13 +1,10 @@
-"""Small deterministic synthetic episode for trying the viewer offline."""
+"""Deterministic recording fixture for selftest and offline QA exports."""
 
-import time
-from collections import Counter
 from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageDraw
 
-from .checks import validate
 from .data import Episode, Source
 
 
@@ -80,31 +77,6 @@ def sample():
         ]
     ]
     return Episode(src, t, "nominal", state, {"top": images}, {"TCP": tcp}, labels)
-
-
-def report(e):
-    checks = validate(e)
-    items = [
-        dict(**c, id=e.src.id, title=e.src.title, available=True)
-        for c in checks
-        if c["status"] in ("WARN", "FAIL")
-    ]
-    details = dict(
-        total=1,
-        completed=1,
-        deep=False,
-        rows=len(e),
-        checks=dict(Counter(c["status"] for c in checks)),
-        updated=time.time(),
-        issues=items,
-        unreadable=0,
-        presentation_episodes=0,
-    )
-    return dict(
-        jobs=[],
-        reports={"Validation": details},
-        errors=["데모 · 합성 데이터에서 57~59행의 추적 신뢰도를 낮췄습니다."],
-    )
 
 
 def export_project(out):

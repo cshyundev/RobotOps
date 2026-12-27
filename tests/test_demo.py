@@ -4,13 +4,16 @@ import subprocess
 import sys
 from pathlib import Path
 
-from robotops.demo import report, sample
+from robotops.checks import validate
+from robotops.demo import sample
 
 
 def test_demo_known_findings():
     e = sample()
     assert len(e) == 120 and e.frame(59).size == (400, 240)
-    assert report(e)["reports"]["Validation"]["issues"][0]["frames"] == [57, 58, 59]
+    assert next(c for c in validate(e) if c["key"] == "tracking_confidence")[
+        "frames"
+    ] == [57, 58, 59]
 
 
 def test_viewer_has_no_demo_mode():

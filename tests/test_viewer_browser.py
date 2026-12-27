@@ -200,6 +200,24 @@ def test_real_browser(tmp_path):
             assert page.inner_text("#value") == str(2**63 + 8)
             assert str(2**63 + 9) in page.inner_text("#readout")
             assert page.evaluate("plots[8]-plots[7]") == 1
+            page.click("[data-panel=signal] .compare")
+            page.fill(".trace-picker input[type=search]", "tiny")
+            page.locator(".trace-list input").check()
+            page.click(".trace-picker .apply")
+            legend = page.locator(".ws-pane .trace-legend")
+            sync.expect(legend).to_contain_text("축별 범위")
+            sync.expect(legend).to_contain_text(str(2**63 + 8))
+            assert page.evaluate("plots[8]-plots[7]") == 1
+            page.reload()
+            sync.expect(page.locator("#photos")).to_have_attribute("data-frame", "8")
+            sync.expect(legend).to_contain_text(str(2**63 + 8))
+            page.click("[data-panel=signal] .compare")
+            page.locator(".trace-picker .trace-actions input").check()
+            sync.expect(page.locator(".trace-list input")).to_have_count(2)
+            page.locator(".trace-list label").filter(has_text="tiny").click()
+            sync.expect(page.locator(".trace-list input")).to_have_count(1)
+            page.click(".trace-picker .apply")
+            sync.expect(legend).to_be_hidden()
             page.select_option("#channel", "tiny")
             assert float(page.inner_text("#value")) == 39e-9
             assert (
