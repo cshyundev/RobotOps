@@ -4,16 +4,7 @@
 // relative seconds only for display, like the viewer's original signal picker.
 var Signals;
 (function (Signals) {
-    const colors = [
-        "#6be2bd",
-        "#ffb060",
-        "#84aaff",
-        "#ff7799",
-        "#c6a4ff",
-        "#f4e477",
-        "#5bd9ff",
-        "#e99bcb",
-    ];
+    const colors = appearance.traces;
     const ids = ["signal", "signal2", "signal3"];
     const charts = new Map();
     const display = (key) => key.startsWith("capture_ts_ns.") ? key + " Δs" : key;
@@ -50,7 +41,7 @@ var Signals;
                 }
             range = Number.isFinite(min)
                 ? "MIN " + numberText(min, 4) + "   MAX " + numberText(max, 4)
-                : "유효한 값 없음";
+                : ui("No valid values");
         }
         return {
             data,
@@ -126,7 +117,7 @@ var Signals;
                     !Number.isInteger(s.axis) ||
                     s.axis < 0 ||
                     s.axis >= ep.signals[key][0].length)
-                    throw Error("요청한 신호 또는 축이 없습니다.");
+                    throw Error(ui("Signal or axis unavailable."));
             }
             this.spec = spec;
             this.cache = null;
@@ -153,14 +144,14 @@ var Signals;
             this.value.hidden = multi;
             this.numbers = [];
             if (multi) {
-                const badge = el("small", independent ? "축별 범위" : "공통 범위");
+                const badge = el("small", independent ? ui("Individual scales") : ui("Shared scale"));
                 if (mixed)
-                    badge.title = "정밀 정수와 일반 수치는 각각의 범위로 표시합니다.";
+                    badge.title = ui("Exact integers and floating point values use separate scales.");
                 this.legend.append(badge);
                 spec.series.forEach((s, j) => {
                     const toggle = el("button"), number = el("span");
                     toggle.title =
-                        label(s) + " · " + this.lines[j].range + " · 눌러 표시 전환";
+                        label(s) + " · " + this.lines[j].range + ui(" · Click to toggle");
                     toggle.style.color = colors[j];
                     toggle.setAttribute("aria-pressed", String(!s.hidden));
                     toggle.append(el("b", "● " + label(s)), number);
@@ -180,14 +171,21 @@ var Signals;
             if (save)
                 changed();
         }
+        recolor() {
+            this.cache = null;
+            this.legend
+                .querySelectorAll("button")
+                .forEach((b, j) => (b.style.color = colors[j]));
+            this.draw();
+        }
         draw() {
             if (!this.panel.closest(".ws-pane"))
                 return;
             const [ctx, w, h] = canvas(this.plot);
             const lines = this.lines;
             if (!lines.length) {
-                this.value.textContent = "수치 채널 없음";
-                this.readout.textContent = "영상과 구간 정보만 제공";
+                this.value.textContent = ui("No numeric channels");
+                this.readout.textContent = ui("Only images and intervals are available");
                 return;
             }
             const series = this.spec.series;
@@ -255,15 +253,15 @@ var Signals;
     function picker(chart) {
         const dialog = el("dialog", undefined, "dock-dialog trace-picker");
         let chosen = chart.spec.series.map((s) => ({ ...s }));
-        const search = el("input"), selected = el("input"), only = el("label", "선택만 보기"), list = el("div", undefined, "trace-list"), scale = el("select"), status = el("small"), clear = el("button", "선택 해제"), ok = el("button", "적용"), cancel = el("button", "취소");
+        const search = el("input"), selected = el("input"), only = el("label", ui("Selected only")), list = el("div", undefined, "trace-list"), scale = el("select"), status = el("small"), clear = el("button", ui("Clear selection")), ok = el("button", ui("Apply")), cancel = el("button", ui("Cancel"));
         search.type = "search";
-        search.placeholder = "신호 이름 또는 축 검색";
-        search.ariaLabel = "신호 검색";
+        search.placeholder = ui("Search by signal name or axis");
+        search.ariaLabel = ui("Find signals");
         selected.type = "checkbox";
         only.prepend(selected);
-        scale.add(new Option("공통 범위 · 같은 단위 비교", "shared"));
-        scale.add(new Option("축별 범위 · 변화 비교", "independent"));
-        scale.ariaLabel = "Y축 범위";
+        scale.add(new Option(ui("Shared scale · Compare values"), "shared"));
+        scale.add(new Option(ui("Individual scales · Compare trends"), "independent"));
+        scale.ariaLabel = ui("Y-axis scale");
         scale.value = chart.spec.scale;
         const choices = Object.keys(current().signals).flatMap((key) => current().signals[key][0].map((_, axis) => ({
             signal: source(key),
@@ -271,7 +269,10 @@ var Signals;
         })));
         function counter() {
             status.textContent =
-                chosen.length + " / " + colors.length + "개 선택 · 첫 번째가 기준 신호";
+                chosen.length +
+                    " / " +
+                    colors.length +
+                    ui(" selected · First trace is the reference");
             ok.disabled = chosen.length === 0;
         }
         function populate() {
@@ -288,8 +289,7 @@ var Signals;
                     if (box.checked) {
                         if (chosen.length === colors.length) {
                             box.checked = false;
-                            status.textContent =
-                                "한 그래프에 최대 8개까지 추가할 수 있습니다.";
+                            status.textContent = ui("Select up to 8 traces per chart.");
                             return;
                         }
                         chosen.push(c);
@@ -305,7 +305,7 @@ var Signals;
                 list.append(row);
             }
             if (!list.childElementCount)
-                list.append(el("small", "일치하는 신호가 없습니다."));
+                list.append(el("small", ui("No matching signals.")));
             counter();
         }
         search.oninput = selected.onchange = populate;
@@ -329,7 +329,7 @@ var Signals;
         ok.className = "apply";
         const row = el("div", undefined, "trace-actions");
         row.append(only, clear);
-        dialog.append(el("h2", "신호 비교 · 필터"), search, row, list, status, scale, ok, cancel);
+        dialog.append(el("h2", ui("Compare & filter signals")), search, row, list, status, scale, ok, cancel);
         dialog.onclose = () => dialog.remove();
         document.body.append(dialog);
         populate();
@@ -404,7 +404,7 @@ var Signals;
             else if (!spec.series.length ||
                 spec.series.length > colors.length ||
                 spec.series.every((s) => s.hidden))
-                throw Error("잘못된 신호 구성");
+                throw Error(ui("Invalid signal settings"));
             else if (JSON.stringify(spec) !== JSON.stringify(chart.spec) ||
                 chart.panel.querySelector("select").options.length !== keys.length) {
                 chart.configure(keys, index);
@@ -413,6 +413,11 @@ var Signals;
         });
     }
     Signals.restore = restore;
+    function recolor() {
+        for (const c of charts.values())
+            c.recolor();
+    }
+    Signals.recolor = recolor;
     function draw() {
         for (const c of charts.values())
             c.draw();

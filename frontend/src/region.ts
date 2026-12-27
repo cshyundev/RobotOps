@@ -38,8 +38,10 @@
       : "";
     $("roiGuide").textContent =
       box && !anchor
-        ? "사각형 안에서 물체의 중심을 누르면 주황색 원을 전경으로 고정합니다."
-        : "물체와 주변 배경을 함께 포함하도록 사각형을 그리세요.";
+        ? ui(
+            "Click inside the box to mark the object as foreground with an orange circle.",
+          )
+        : ui("Draw a box that includes the object and some background.");
   }
   function draw() {
     update();
@@ -84,7 +86,7 @@
     busy = true;
     overlay = null;
     draw();
-    message(region ? "GrabCut 계산 중…" : "원본 불러오는 중…");
+    message(region ? ui("Running GrabCut…") : ui("Loading original…"));
     const params = new URLSearchParams({
       id: step.id,
       cam: step.camera,
@@ -106,7 +108,9 @@
         const reason = await r.json();
         if (ticket !== version) return;
         stale = reason.stale === true;
-        throw Error(reason.error || "원본을 읽지 못했습니다.");
+        throw Error(
+          diagnostic(reason.error) || ui("Could not read the original."),
+        );
       }
       bitmap = await createImageBitmap(await r.blob());
       if (ticket !== version || !modal.open) return;
@@ -114,7 +118,7 @@
       if (region) {
         if (!image || width !== image.width || height !== image.height) {
           stale = true;
-          throw Error("원본 크기가 바뀌었습니다. 새로고침 후 다시 확인하세요.");
+          throw Error(ui("The original size changed. Refresh to check again."));
         }
         const mask = document.createElement("canvas");
         mask.width = width;
@@ -134,12 +138,12 @@
         const count = Number(r.headers.get("X-RobotOps-Pixels"));
         message(
           count
-            ? "민트색 마스크 · " +
+            ? ui("Mint mask · ") +
                 count.toLocaleString("ko-KR") +
-                " px · 화면의 " +
+                ui(" px · share of image ") +
                 ((100 * count) / (width * height)).toFixed(2) +
                 "%"
-            : "빈 마스크입니다. 사각형 안에서 물체를 눌러 전경점을 지정하세요.",
+            : ui("Empty mask. Click inside the object to mark foreground."),
           !!count,
         );
       } else {
@@ -149,18 +153,22 @@
         canvas.height = height;
         canvas.style.width = "min(100%, " + (48 * width) / height + "dvh)";
         canvas.style.height = "auto";
-        message("원본 " + width + " × " + height + " px");
+        message(ui("Original ") + width + " × " + height + " px");
       }
     } catch (error) {
       if (ticket !== version) return;
       const detail = controller.signal.aborted
-        ? "응답 시간이 초과됐습니다."
+        ? ui("Request timed out.")
         : error instanceof TypeError
-          ? "연결을 확인하고 다시 시도하세요."
+          ? ui("Check the connection and try again.")
           : error instanceof Error
             ? error.message
             : String(error);
-      message((region ? "마스크 확인 실패 · " : "원본 읽기 실패 · ") + detail);
+      message(
+        (region
+          ? ui("Mask preview failed · ")
+          : ui("Original image failed · ")) + detail,
+      );
     } finally {
       clearTimeout(timeout);
       bitmap?.close();
@@ -206,12 +214,12 @@
         b + h - y - 1,
       );
       if (radius < 1) {
-        message("사각형 테두리보다 안쪽을 눌러 주세요.");
+        message(ui("Click inside the rectangle."));
         return;
       }
       disk = [x, y, radius];
       overlay = null;
-      message("전경점을 바꿨습니다. 마스크를 다시 확인하세요.");
+      message(ui("Foreground updated. Preview the mask again."));
       draw();
     } else {
       anchor = [x, y];
@@ -234,7 +242,9 @@
       canvas.width * canvas.height - area < 5
     ) {
       reset();
-      message("너비와 높이를 3픽셀 이상으로 잡고 바깥 배경을 남겨 주세요.");
+      message(
+        ui("Use at least 3 pixels per side and leave some background outside."),
+      );
     } else draw();
   };
   canvas.onlostpointercapture = () => {

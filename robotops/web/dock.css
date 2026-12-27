@@ -23,7 +23,7 @@
 }
 .ws-pane[data-drop]:after {
   position: absolute;
-  content: "위치 교환";
+  content: var(--drop-0, "Swap");
   inset: 0;
   display: grid;
   place-items: center;
@@ -34,19 +34,19 @@
 }
 .ws-pane[data-drop="left"]:after {
   right: 50%;
-  content: "왼쪽 분할";
+  content: var(--drop-1, "Split left");
 }
 .ws-pane[data-drop="right"]:after {
   left: 50%;
-  content: "오른쪽 분할";
+  content: var(--drop-2, "Split right");
 }
 .ws-pane[data-drop="top"]:after {
   bottom: 50%;
-  content: "위 분할";
+  content: var(--drop-3, "Split above");
 }
 .ws-pane[data-drop="bottom"]:after {
   top: 50%;
-  content: "아래 분할";
+  content: var(--drop-4, "Split below");
 }
 .ws-grip {
   width: 10px;
@@ -391,4 +391,24 @@ main .deck {
   color: #102722;
   background: var(--mint);
   font-weight: 600;
+}
+
+:lang(ko):root {
+  --drop-0: "위치 교환";
+}
+
+:lang(ko):root {
+  --drop-1: "왼쪽 분할";
+}
+
+:lang(ko):root {
+  --drop-2: "오른쪽 분할";
+}
+
+:lang(ko):root {
+  --drop-3: "위 분할";
+}
+
+:lang(ko):root {
+  --drop-4: "아래 분할";
 }

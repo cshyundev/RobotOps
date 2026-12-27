@@ -53,6 +53,7 @@ def test_issue_filter_and_paging(tmp_path):
         report.summary([item], folder, 1, False)
 
     save(1)
+    write(tmp_path / "state/preferences.json", {"language": "ko"})
     env = {
         **os.environ,
         "PYTHONPATH": str(Path(__file__).resolve().parents[1]),

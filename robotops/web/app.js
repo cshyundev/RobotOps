@@ -16,7 +16,7 @@ function query(fields) {
 async function get(path) {
     const r = await fetch(path), j = await r.json();
     if (!r.ok)
-        throw Error(j.error || String(r.status));
+        throw Error(diagnostic(j.error || String(r.status)));
     return j;
 }
 let catalog = [], e = null, i = 0, n = 0, issues = [], photos = [], nextId = "", timer = 0, anim = 0, plots = [];
@@ -43,6 +43,22 @@ function labelFrame(ms) {
     return lo < n ? lo : -1;
 }
 const palette = ["#6be2bd", "#ffb060", "#84aaff", "#ff7799"];
+const styleScene = [];
+function upAxis(family) {
+    if (appearance.up !== "auto")
+        return appearance.up;
+    return family === "EgoDex" ? "y" : family === "Mobile UMI" ? "down" : "z";
+}
+const lineColor = (key) => appearance.line === "auto" ? pathColor(key) : appearance.line;
+const markerColor = (key) => appearance.point === "auto" ? pathColor(key) : appearance.point;
+function restyleScene() {
+    if (!e)
+        return;
+    for (const apply of styleScene)
+        apply();
+    redrawProjections();
+    render();
+}
 const remoteMachine = location.pathname.endsWith("/workspace")
     ? new URLSearchParams(location.search).get("machine") || ""
     : "";
@@ -93,7 +109,7 @@ async function choose(id, at = null, camName = null, reference = null) {
     nextId = id;
     list();
     $("error").textContent = "";
-    $("title").textContent = "불러오는 중…";
+    $("title").textContent = ui("Loading…");
     try {
         const path = uri("episode", id) + (reference ? "&" + query(reference) : "");
         let obj = await get(path);
@@ -101,9 +117,9 @@ async function choose(id, at = null, camName = null, reference = null) {
             return;
         if (at !== null &&
             (!Number.isSafeInteger(at) || at < 0 || at >= obj.t.length))
-            throw Error("요청한 위치가 현재 시연의 행 범위를 벗어납니다. 시연을 다시 선택하세요.");
+            throw Error(ui("This row is outside the recording. Select the recording again."));
         if (camName && camName !== "*" && !obj.cameras.includes(camName))
-            throw Error("현재 시연에 요청한 카메라가 없습니다. 시연을 다시 선택하세요.");
+            throw Error(ui("This camera is unavailable. Select the recording again."));
         if (obj.audit_warning)
             $("error").textContent = obj.audit_warning;
         e = obj;
@@ -114,8 +130,8 @@ async function choose(id, at = null, camName = null, reference = null) {
         labelFrames = e.labels.map((l) => labelFrame(l.start_ms));
         $("play").disabled = !clockOK || n < 2;
         $("play").title = clockOK
-            ? "재생 또는 정지"
-            : "시각 오류가 있어 행 단위로만 이동할 수 있습니다";
+            ? ui("Play or pause")
+            : ui("Invalid timestamps. Step through individual rows.");
         main.classList.remove("loading");
         main.setAttribute("aria-busy", "false");
         $("save").disabled = $("near").disabled = false;
@@ -130,7 +146,7 @@ async function choose(id, at = null, camName = null, reference = null) {
             .sort((a, b) => a - b);
         $("jump").disabled = !issues.length;
         opts("camera", [
-            ...(e.cameras.length > 1 ? [["*", "모든 카메라"]] : []),
+            ...(e.cameras.length > 1 ? [["*", ui("All cameras")]] : []),
             ...e.cameras.map((x) => [x, x]),
         ]);
         if (camName && e.cameras.includes(camName))
@@ -163,17 +179,17 @@ async function choose(id, at = null, camName = null, reference = null) {
                 return;
             if (d.warnings?.length || !d.parts.length) {
                 const msg = d.warnings?.length
-                    ? "로봇 형상 " +
+                    ? ui("Could not display ") +
                         d.warnings.length +
-                        "개를 표시하지 못했습니다. " +
+                        ui(" robot meshes. ") +
                         d.warnings.slice(0, 3).join(" / ")
-                    : "URDF에 표시할 외형이 없습니다.";
+                    : ui("No visual geometry in the URDF.");
                 $("error").textContent = [$("error").textContent, msg]
                     .filter(Boolean)
                     .join("　");
                 world.name = d.parts.length
-                    ? "로봇 자세 · 일부 형상 누락"
-                    : "3D 궤적 · 형상 없음";
+                    ? ui("Robot pose · Missing geometry")
+                    : ui("3D paths · No geometry");
                 if (!localLens)
                     $("sceneTitle").textContent = world.name;
             }
@@ -204,7 +220,7 @@ async function choose(id, at = null, camName = null, reference = null) {
                 e = null;
                 photos = [];
                 $("title").textContent = id;
-                $("crumb").textContent = "불러오기 실패";
+                $("crumb").textContent = ui("Load failed");
                 $("facts").replaceChildren();
             }
         }
@@ -245,7 +261,7 @@ function cameras() {
     });
     redrawProjections();
     if (!photos.length)
-        $("photos").textContent = "연결된 카메라 없음";
+        $("photos").textContent = ui("No cameras");
 }
 function cancelPhotos() {
     const job = photos.job;
@@ -323,7 +339,7 @@ function requestPhotos(index, replace = false, playback = false) {
     job.slow = setTimeout(() => {
         if (photos === group && group.job === job) {
             $("retryFrame").hidden = false;
-            $("cameraStatus").textContent = "행 " + index + " 불러오는 중";
+            $("cameraStatus").textContent = ui("Row ") + index + ui(" loading");
         }
     }, 1500);
     // Only complete camera groups can replace the currently visible row.
@@ -338,7 +354,8 @@ function requestPhotos(index, replace = false, playback = false) {
             if (missing && job.playback) {
                 // Don't place a stale image under another row's pose or label.
                 stop();
-                $("cameraStatus").textContent = "행 " + index + " 읽기 실패";
+                $("cameraStatus").textContent =
+                    ui("Row ") + index + ui(" failed to load");
                 $("retryFrame").hidden = false;
                 group.want = index;
                 return;
@@ -351,13 +368,13 @@ function requestPhotos(index, replace = false, playback = false) {
                 p.caption =
                     p.lab.title =
                         p.lab.textContent =
-                            p.name + "  ·  " + (images[k] ? "" : "읽기 실패 · ") + index;
+                            p.name + "  ·  " + (images[k] ? "" : ui("Load failed · ")) + index;
             });
             redrawProjections();
             $("photos").dataset.frame = String(index);
-            $("cameraStatus").textContent = missing ? missing + "개 읽기 실패" : "";
+            $("cameraStatus").textContent = missing ? missing + ui(" failed") : "";
             $("cameraStatus").title = missing
-                ? "원본이 바뀌었다면 새로고침하세요."
+                ? ui("Refresh if the source has changed.")
                 : "";
             $("retryFrame").hidden = !missing;
             if (job.playback)
@@ -387,7 +404,7 @@ function checklist() {
         .sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status))
         .map((c) => {
         let b = el("button"), s = el("span", c.key);
-        s.append(el("small", c.note));
+        s.append(el("small", diagnostic(c.note)));
         b.append(el("em", c.status, c.status), s);
         if (c.count) {
             b.append(el("strong", c.count + " ↗", c.status));
@@ -404,7 +421,7 @@ function checklist() {
 let lenses = [], world, worldFocus, worldRadius, localLens = null;
 function warnLens(notes) {
     $("lensWarning").hidden = !notes.length;
-    $("lensWarning").textContent = notes.join(" · ");
+    $("lensWarning").textContent = notes.map(lensDiagnostic).join(" · ");
 }
 function lensOptions() {
     const ep = current();
@@ -413,11 +430,11 @@ function lensOptions() {
     const spaces = [];
     const located = active.some((l) => l.spec.poses);
     if (ep.robot || dots.length || located)
-        spaces.push(["world", "월드 · 전체"]);
+        spaces.push(["world", ui("World · Overview")]);
     if (located)
-        spaces.push(["follow", "월드 · 시야 중심"]);
+        spaces.push(["follow", ui("World · Follow camera")]);
     for (const l of active)
-        spaces.push([String(l.index), "카메라 · " + l.spec.name]);
+        spaces.push([String(l.index), ui("Camera · ") + l.spec.name]);
     const previous = $("lensSpace").value;
     opts("lensSpace", spaces);
     if (active.length && !located)
@@ -430,7 +447,7 @@ function lensOptions() {
     $("lensSpace").disabled = spaces.length < 2;
     const notes = [...(ep.calibration?.warnings || [])];
     if (active.length < photos.length && lenses.length)
-        notes.push("보정 정보가 없는 영상은 시야에서 제외");
+        notes.push(ui("Cameras without calibration are omitted."));
     warnLens(notes);
     setSpace();
 }
@@ -438,7 +455,7 @@ function setSpace() {
     localLens = lenses.find((l) => String(l.index) === $("lensSpace").value);
     world.visible = !localLens;
     $("legend").hidden = !!localLens;
-    $("sceneTitle").textContent = localLens ? "카메라 기준" : world.name;
+    $("sceneTitle").textContent = localLens ? ui("Camera space") : world.name;
     if (localLens) {
         viewFocus = new THREE.Vector3();
         radius = 0.38;
@@ -475,7 +492,7 @@ function drawLenses() {
         }
         const title = (photos.length > 1 ? spec.name + " · " : "") + Frustum.label(spec);
         if (!pose || (!K && spec.K)) {
-            texts.push([title + " · 이 행의 보정값 없음", "#ffc17c"]);
+            texts.push([title + ui(" · No calibration for this row"), "#ffc17c"]);
             continue;
         }
         if (!l.obj || l.K !== K) {
@@ -518,18 +535,20 @@ function drawLenses() {
         }
         texts.push([
             title +
-                (localLens && !spec.poses ? " · 월드 자세 없음" : "") +
+                (localLens && !spec.poses ? ui(" · No world pose") : "") +
                 (mode === "image" && !matched
                     ? p.frame === i
-                        ? " · 영상 없음"
-                        : " · 영상 대기"
+                        ? ui(" · No image")
+                        : ui(" · Waiting for image")
                     : ""),
             l.color,
         ]);
     }
     if (unplaced.length)
         texts.push([
-            "자세 없음 " + unplaced.length + "대 · 카메라 기준 선택",
+            ui("Missing poses · ") +
+                unplaced.length +
+                ui(" cameras · Select camera space"),
             "#ffc17c",
         ]);
     if (viewBounds && !viewBounds.isEmpty()) {
@@ -574,6 +593,7 @@ function makeHands() {
         const lines = new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({ color }));
         lines.frustumCulled = false;
         world.add(lines);
+        styleScene.push(() => lines.material.color.set(lineColor(hand.root)));
         return { hand, lines };
     });
 }
@@ -606,16 +626,16 @@ function drawProjection(photo, lens) {
     canvas.hidden = true;
     delete canvas.dataset.frame;
     if (!lens)
-        return "보정 없음";
+        return ui("No calibration");
     if (!lens.poses)
-        return "자세 없음";
+        return ui("No pose");
     if (frame === undefined)
         return "";
     if (!im.naturalWidth)
-        return "영상 없음";
+        return ui("No image");
     const cameraView = Projection.camera(lens, frame);
     if (!cameraView)
-        return "이 행 보정 없음";
+        return ui("No calibration at this row");
     const view = cameraView;
     const w = im.naturalWidth, h = im.naturalHeight;
     if (canvas.width !== w)
@@ -634,7 +654,7 @@ function drawProjection(photo, lens) {
             return;
         const x = uv[0] * w, y = uv[1] * h;
         ctx.beginPath();
-        ctx.arc(x, y, r * scale, 0, 2 * Math.PI);
+        ctx.arc(x, y, (r * scale * appearance.markers) / 100, 0, 2 * Math.PI);
         ctx.fillStyle = weak ? "#08141b" : color;
         ctx.fill();
         ctx.strokeStyle = weak ? color : "#071117";
@@ -667,15 +687,15 @@ function drawProjection(photo, lens) {
             const pairs = [];
             for (let k = start + 1; k <= end; k++)
                 pairs.push([pts[k - 1], pts[k]]);
-            stroke(pairs, pathColor(name), 2.5, 0.85);
+            stroke(pairs, lineColor(name), 2.5, 0.85);
         }
     }
     if ($("skeletonOn").checked) {
         for (const hand of ep.hands) {
-            const color = pathColor(hand.root), joint = (key) => handJoint(hand, key, frame);
+            const color = lineColor(hand.root), joint = (key) => handJoint(hand, key, frame);
             stroke(hand.edges.map(([a, b]) => [joint(a), joint(b)]), color, 1.65, 0.94);
             for (const key of Object.keys(hand.points))
-                point(joint(key), color, 2.35);
+                point(joint(key), markerColor(hand.root), 2.35);
         }
         if (rig) {
             const joints = new Map();
@@ -684,16 +704,16 @@ function drawProjection(photo, lens) {
                 if (m)
                     joints.set(name, [m[3], m[7], m[11]]);
             }
-            stroke(rig.edges.map(([a, b]) => [joints.get(a), joints.get(b)]), "#8fdcff", 2.1, 0.95);
+            stroke(rig.edges.map(([a, b]) => [joints.get(a), joints.get(b)]), appearance.line === "auto" ? "#8fdcff" : appearance.line, 2.1, 0.95);
             for (const p of joints.values())
-                point(p, "#d2f4ff", 3.3);
+                point(p, appearance.point === "auto" ? "#d2f4ff" : appearance.point, 3.3);
         }
     }
     for (const [name, pts] of paths) {
         const confidence = ep.signals[name + "_confidence"]?.[frame]?.[0];
-        point(pts[frame], pathColor(name), 5, confidence !== undefined && !(confidence !== null && confidence >= 0.7));
+        point(pts[frame], markerColor(name), 5, confidence !== undefined && !(confidence !== null && confidence >= 0.7));
     }
-    return count ? "" : "화면 내 투영점 없음";
+    return count ? "" : ui("No projected points in view");
 }
 function redrawProjections() {
     if (!e)
@@ -717,7 +737,7 @@ function redrawProjections() {
         p.lab.textContent = p.caption + (reason ? " · " + reason : "");
         p.lab.title =
             !show && hasPoints
-                ? "재투영에 필요한 카메라 보정 정보가 없습니다."
+                ? ui("Reprojection requires camera calibration.")
                 : p.lab.textContent;
         if (reason)
             skipped.push(reason);
@@ -725,7 +745,7 @@ function redrawProjections() {
     $("projectStatus").textContent = !enabled
         ? ""
         : skipped.length
-            ? (photos.length > 1 ? skipped.length + "대 · " : "") +
+            ? (photos.length > 1 ? skipped.length + ui(" cameras · ") : "") +
                 [...new Set(skipped)].join(" / ")
             : "";
 }
@@ -733,6 +753,7 @@ for (const id of ["overlayOn", "skeletonOn", "trail"])
     $(id).onchange = redrawProjections;
 function sceneInit() {
     const ep = current();
+    styleScene.length = 0;
     if (scene)
         Frustum.dispose(scene);
     $("lensInfo").hidden = $("lensBar").hidden = true;
@@ -756,12 +777,12 @@ function sceneInit() {
     const validPoint = Projection.finite;
     let paths = Object.entries(ep.paths).filter(([, vals]) => vals.length === n && vals.some(validPoint));
     $("sceneTitle").textContent = ep.robot
-        ? "로봇 자세 · URDF"
+        ? ui("Robot pose · URDF")
         : paths.length
-            ? "3D 궤적"
+            ? ui("3D paths")
             : ep.labels.length
-                ? "작업 구간"
-                : "상태와 행동";
+                ? ui("Task intervals")
+                : ui("State and action");
     if (!paths.length && !lenses.length && !ep.cloud?.length) {
         $("reset").disabled = true;
         let box = el("div", undefined, "blank");
@@ -785,7 +806,7 @@ function sceneInit() {
         gl = gl || new THREE.WebGLRenderer({ alpha: true, antialias: true });
     }
     catch (err) {
-        target.append(el("div", "WebGL 사용 불가 · 신호 탭에서 좌표 확인", "blank"));
+        target.append(el("div", ui("WebGL unavailable. See Signals for coordinates."), "blank"));
         return;
     }
     gl.domElement.style.display = "block";
@@ -806,15 +827,17 @@ function sceneInit() {
     world = lenses.length ? new THREE.Group() : scene;
     if (world !== scene)
         scene.add(world);
-    world.name = paths.length ? $("sceneTitle").textContent : "카메라 시야";
+    world.name = paths.length
+        ? $("sceneTitle").textContent
+        : ui("Camera frustum");
     const bounds = new THREE.Box3();
     for (const { spec } of lenses) {
         for (const m of spec.poses || [])
             if (m)
                 bounds.expandByPoint(new THREE.Vector3(m[3], m[7], m[11]));
     }
-    paths.forEach(([name, vals], idx) => {
-        const pts = vals.map((v) => validPoint(v) ? new THREE.Vector3(...v) : null), color = palette[idx % 4], segments = [];
+    paths.forEach(([name, vals]) => {
+        const pts = vals.map((v) => validPoint(v) ? new THREE.Vector3(...v) : null), color = pathColor(name), segments = [];
         pts.forEach((p, k) => {
             if (!p)
                 return;
@@ -828,25 +851,35 @@ function sceneInit() {
         world.add(dot);
         dots.push([dot, pts]);
         let s = el("span", "● " + name + "  ");
-        s.style.color = color;
+        styleScene.push(() => {
+            line.material.color.set(lineColor(name));
+            dot.material.color.set(markerColor(name));
+            dot.scale.setScalar(((ep.cloud?.length || ep.family === "Scene"
+                ? Math.max(1, worldRadius * 0.55)
+                : 1) *
+                appearance.markers) /
+                100);
+            s.style.color = lineColor(name);
+        });
         $("legend").append(s);
     });
     if (ep.cloud?.length) {
         const cloud = ep.cloud.map((v) => new THREE.Vector3(...v));
         const geometry = new THREE.BufferGeometry().setFromPoints(cloud);
-        world.add(new THREE.Points(geometry, new THREE.PointsMaterial({
-            size: 3,
-            color: 0x88bfff,
-            sizeAttenuation: false,
-        })));
+        const material = new THREE.PointsMaterial({ sizeAttenuation: false });
+        world.add(new THREE.Points(geometry, material));
         // Follow the camera track even if a few distant landmarks dwarf it.
         if (bounds.isEmpty())
             bounds.setFromPoints(cloud);
         const entry = el("span", "● PLY " + cloud.length + " / " + ep.point_count);
-        entry.style.color = "#88bfff";
+        styleScene.push(() => {
+            material.size = appearance.size;
+            material.color.set(appearance.cloud);
+            entry.style.color = appearance.cloud;
+        });
         $("legend").append(entry);
         if (!paths.length)
-            world.name = "포인트 클라우드";
+            world.name = ui("Point cloud");
     }
     viewFocus = bounds.getCenter(new THREE.Vector3());
     radius = Math.max(0.16, bounds.getSize(new THREE.Vector3()).length() * 0.6);
@@ -868,23 +901,27 @@ function sceneInit() {
     }
     if (ep.cloud?.length || ep.family === "Scene") {
         cam.far = Math.max(200, radius * 100);
-        for (const [dot] of dots)
-            dot.scale.setScalar(Math.max(1, radius * 0.55));
     }
     makeHands();
     worldRadius = radius;
     worldFocus = viewFocus;
     let g = new THREE.GridHelper(radius * 4, 24, 0x537080, 0x3d505c);
-    g.position.copy(viewFocus);
-    if (ep.family === "EgoDex")
-        g.position.y = bounds.min.y - 0.03;
-    else if (ep.family === "Mobile UMI")
-        g.position.y = bounds.max.y + 0.03;
-    else {
-        g.rotation.x = Math.PI / 2;
-        g.position.z = floor;
-    }
-    world.add(g);
+    const axes = new THREE.AxesHelper(radius * 0.38);
+    axes.position.copy(worldFocus);
+    world.add(g, axes);
+    styleScene.push(() => {
+        axes.visible = appearance.axes;
+        g.visible = appearance.grid;
+        g.position.copy(worldFocus);
+        const up = upAxis(ep.family);
+        g.rotation.x = up === "z" ? Math.PI / 2 : 0;
+        if (up === "z")
+            g.position.z = floor;
+        else if (!bounds.isEmpty())
+            g.position.y = up === "y" ? bounds.min.y - 0.03 : bounds.max.y + 0.03;
+    });
+    for (const apply of styleScene)
+        apply();
     lensOptions();
 }
 function reset() {
@@ -910,11 +947,12 @@ function render() {
     let d = (radius * 3.2 * zoom) / Math.min(cam.aspect, 1);
     const direction = new THREE.Vector3(Math.cos(yaw) * Math.cos(pitch), Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch));
     cam.up.set(0, 0, 1);
-    if (!localLens && ep.family === "EgoDex") {
+    const up = localLens ? "z" : upAxis(ep.family);
+    if (up === "y") {
         direction.set(direction.x, direction.z, -direction.y);
         cam.up.set(0, 1, 0);
     }
-    if (!localLens && ep.family === "Mobile UMI") {
+    if (up === "down") {
         direction.set(direction.x, -direction.z, direction.y);
         cam.up.set(0, -1, 0);
     }
@@ -1039,7 +1077,9 @@ function presentFrame(index, scrubbing) {
                 " / " +
                 numberText(e.t[n - 1], 2) +
                 " s";
-    $("time").title = e.time_origin ? "첫 행 기준 · " + e.time_origin + " s" : "";
+    $("time").title = e.time_origin
+        ? ui("Relative to first row · ") + e.time_origin + " s"
+        : "";
     const ms = e.t[i] * 1000;
     let l = clockOK && e.clock !== "index"
         ? e.labels.find((x) => x.start_ms <= ms && x.end_ms > ms)
@@ -1057,7 +1097,7 @@ function presentFrame(index, scrubbing) {
             Object.entries(e.signals)
                 .slice(0, 8)
                 .map(([k]) => k + "\n" + rowText(k, i, 6))
-                .join("\n\n") || "연결된 상태 없음";
+                .join("\n\n") || ui("No associated state");
     if (location.pathname.endsWith("/workspace"))
         document.dispatchEvent(new Event("workspace-row"));
     render();
@@ -1186,6 +1226,7 @@ window.onresize = () => {
 };
 document.onkeydown = (ev) => {
     if (document.querySelector("dialog[open]") ||
+        ev.target.closest("#displayPanel") ||
         ["INPUT", "SELECT"].includes(ev.target.tagName))
         return;
     let b = { Space: "play", ArrowLeft: "prev", ArrowRight: "next" }[ev.code];
@@ -1207,30 +1248,34 @@ $("save").onclick = () => {
 };
 function sourceInfo(items) {
     $("sourceInfo").hidden = !items.length;
-    $("sourceSummary").textContent = "등록 상태 · " + items.length + "건 확인";
+    $("sourceSummary").textContent =
+        ui("Source status · ") + items.length + ui(" to review");
     const names = {
-        unavailable: "접근 불가",
-        inconsistent: "목록 불일치",
-        partial: "일부만 사용 가능",
+        unavailable: ui("Unavailable"),
+        inconsistent: ui("Catalog mismatch"),
+        partial: ui("Partially available"),
     };
     $("sourceStatus").replaceChildren(...items.map((item) => {
         const count = item.declared != null
-            ? item.episodes + " / " + item.declared + "편"
-            : item.episodes + "편";
+            ? item.episodes + " / " + item.declared + ui(" recordings")
+            : item.episodes + ui(" recordings");
         const types = {
-            file: "단일 데이터",
-            folder: "일반 폴더",
+            file: ui("Single recording"),
+            folder: ui("Folder"),
             lerobot: "LeRobot",
         };
         const details = [];
         if (item.expected_kind)
-            details.push("형식 변경 · " + types[item.expected_kind] + " → " + types[item.kind]);
+            details.push(ui("Format changed · ") +
+                types[item.expected_kind] +
+                " → " +
+                types[item.kind]);
         if (item.conflicts)
-            details.push("ID 충돌 " + item.conflicts + "건");
+            details.push(ui("ID conflicts · ") + item.conflicts + (isKorean ? "건" : ""));
         if (item.missing)
-            details.push("등록 파일 누락 " + item.missing + "건");
+            details.push(ui("Missing files · ") + item.missing + (isKorean ? "건" : ""));
         if (item.not_local)
-            details.push("로컬에 없는 시연 " + item.not_local + "편");
+            details.push(ui("Unavailable locally · ") + item.not_local + ui(" recordings"));
         const line = el("p");
         line.append(el("b", item.name), el("br"), document.createTextNode((names[item.status] || item.status) + " · " + count));
         if (details.length)
@@ -1263,7 +1308,7 @@ if (!location.pathname.endsWith("/workspace")) {
         catalog = rows;
         sourceInfo(sources);
         opts("family", [
-            ["", "전체 데이터셋"],
+            ["", ui("All datasets")],
             ...Array.from(new Set(rows.map((x) => x.family)), (f) => [
                 f,
                 f + "  ·  " + rows.filter((x) => x.family === f).length,
@@ -1271,9 +1316,9 @@ if (!location.pathname.endsWith("/workspace")) {
         ]);
         list();
         if (!rows.length) {
-            recovery("열 수 있는 시연이 없습니다", sources.length
-                ? "등록 상태를 확인하고 경로를 복구한 다음 목록을 다시 읽으세요."
-                : "터미널에서 데이터 경로를 등록한 다음 목록을 다시 읽으세요.", "", !sources.length);
+            recovery(ui("No recordings available"), sources.length
+                ? ui("Check the registered paths and reload the catalog.")
+                : ui("Register a data path in the terminal and reload the catalog."), "", !sources.length);
             return;
         }
         const [slug, args] = location.hash.slice(1).split("?"), params = new URLSearchParams(args);
@@ -1284,12 +1329,11 @@ if (!location.pathname.endsWith("/workspace")) {
         catch { }
         if (id && !rows.some((x) => x.id === id)) {
             document.querySelector("main").classList.add("loading");
-            $("error").textContent =
-                "등록되지 않은 에피소드입니다. 목록에서 다시 선택하세요.";
+            $("error").textContent = ui("This recording is not registered. Choose one from the list.");
             $("title").textContent = id;
             return;
         }
         choose(id || rows[0].id, params.has("frame") ? Number(params.get("frame").trim() || NaN) : null, params.get("cam"));
     })
-        .catch((err) => recovery("시연 목록을 읽지 못했습니다", "터미널에서 등록 오류를 확인하고 수정한 다음 목록을 다시 읽으세요.", String(err)));
+        .catch((err) => recovery(ui("Could not load the catalog"), ui("Check registration errors in the terminal and reload the catalog."), String(err)));
 }

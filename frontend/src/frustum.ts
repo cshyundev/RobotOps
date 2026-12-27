@@ -209,9 +209,9 @@ const Frustum = (() => {
       ? "Pinhole"
       : l.model === "fisheye"
         ? l.D.some((k) => k !== 0)
-          ? "어안 KB4"
-          : "어안 " + l.fov_deg + "°"
-        : "360° 등거리 원통";
+          ? ui("Fisheye KB4")
+          : ui("Fisheye ") + l.fov_deg + "°"
+        : ui("360° equirectangular");
   const localMatrix: Pose = [1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1];
   return { surface, at, radial, build, dispose, label, localMatrix };
 })();

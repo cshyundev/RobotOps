@@ -16,6 +16,7 @@ from robotops.util import write
 def test_empty_partial_and_recovered_catalog(tmp_path):
     sync = pytest.importorskip("playwright.sync_api")
     state = tmp_path / "state"
+    write(state / "preferences.json", {"language": "ko"})
     env = dict(
         os.environ,
         PYTHONPATH=str(Path(__file__).resolve().parents[1]),

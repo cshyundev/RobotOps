@@ -1,40 +1,40 @@
-<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>RobotOps · Viewer</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="dock.css"><link rel="icon" href="data:,"></head>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>RobotOps · Viewer</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="dock.css"><link rel="icon" href="data:,"><link rel="stylesheet" href="preferences.css"></head>
 <body><header><b class="logo"><svg viewBox="0 0 32 32"><path d="M5 25L13 9 25 15 23 25H5M13 9l1-5" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="13" cy="9" r="4"/><circle cx="25" cy="15" r="4"/></svg>RobotOps</b><span class="sep"></span><span class="subtitle">Viewer</span><span class="space"></span><nav>
-<button id="review">검토 목록</button><button id="near">비슷한 장면</button><button id="jobs">실험 기록</button></nav><button id="save">↓ 검증 JSON</button></header>
-<div class="frame"><aside><div class="asideHead"><b>데이터셋</b><small id="total"></small></div><details id="sourceInfo" hidden><summary id="sourceSummary"></summary><div id="sourceStatus"></div><p>터미널에서 <code>robotctl sources</code>로 경로와 원인을 확인하세요.</p></details><select id="family" aria-label="데이터셋"></select><input id="filter" placeholder="시연 검색" aria-label="시연 검색"><button id="clearFilters" hidden>결과 없음 · 검색 초기화</button><div id="list"></div></aside>
-<main><section class="title"><div><div class="eyebrow" id="crumb">WORKSPACE</div><h1 id="title">에피소드 불러오는 중…</h1></div><div id="facts"></div></section>
+<button id="review">Review</button><button id="near">Similar frames</button><button id="jobs">Job history</button></nav><button id="save">↓ Checks JSON</button></header>
+<div class="frame"><aside><div class="asideHead"><b>Datasets</b><small id="total"></small></div><details id="sourceInfo" hidden><summary id="sourceSummary"></summary><div id="sourceStatus"></div><p>Run <code>robotctl sources</code>to inspect source paths and status.</p></details><select id="family" aria-label="Datasets"></select><input id="filter" placeholder="Search recordings" aria-label="Search recordings"><button id="clearFilters" hidden>No matches · Clear filters</button><div id="list"></div></aside>
+<main><section class="title"><div><div class="eyebrow" id="crumb">WORKSPACE</div><h1 id="title">Loading recording…</h1></div><div id="facts"></div></section>
 <div id="error" role="alert"></div>
-<section id="recovery" hidden><p id="guide"></p><code>robotctl add sample /path/to/data</code><button id="reloadCatalog">목록 다시 읽기</button></section>
-<div class="stage"><section class="panel cameraPanel" id="imagePanel"><div class="bar"><b>카메라</b><button id="region" hidden>분할</button><small id="cameraStatus"></small><button id="retryFrame" title="현재 행의 카메라 다시 읽기" hidden>재시도</button><select id="camera" aria-label="카메라"></select></div><div id="photos" class="screen"></div>
+<section id="recovery" hidden><p id="guide"></p><code>robotctl add sample /path/to/data</code><button id="reloadCatalog">Reload catalog</button></section>
+<div class="stage"><section class="panel cameraPanel" id="imagePanel"><div class="bar"><b>Camera</b><button id="region" hidden>Segment</button><small id="cameraStatus"></small><button id="retryFrame" title="Reload cameras at this row" hidden>Retry</button><select id="camera" aria-label="Camera"></select></div><div id="photos" class="screen"></div>
 <div id="projectionBar" hidden>
- <label><input type="checkbox" id="overlayOn" checked> 재투영</label>
- <label><input type="checkbox" id="skeletonOn" checked> 관절</label>
- <label>궤적 <select id="trail" aria-label="재투영 궤적"><option value="0">끄기</option><option value="30" selected>최근 30행</option><option value="90">최근 90행</option><option value="all">전체</option></select></label>
+ <label><input type="checkbox" id="overlayOn" checked> Reproject</label>
+ <label><input type="checkbox" id="skeletonOn" checked> Joints</label>
+ <label>Trail <select id="trail" aria-label="Projected trail"><option value="0">Off</option><option value="30" selected>Last 30 rows</option><option value="90">Last 90 rows</option><option value="all">All</option></select></label>
  <small id="projectStatus"></small>
 </div></section>
-<section class="panel" id="three"><div class="bar"><b id="sceneTitle">3D 궤적</b><button id="reset">시점 초기화</button></div><div class="screen" id="scene"><div id="lensInfo" hidden></div><div id="legend"></div></div>
+<section class="panel" id="three"><div class="bar"><b id="sceneTitle">3D paths</b><button id="reset">Reset view</button></div><div class="screen" id="scene"><div id="lensInfo" hidden></div><div id="legend"></div></div>
 <div id="lensBar" hidden>
- <label>시야 <select id="lensMode" aria-label="카메라 시야"><option value="image">영상 + 윤곽</option><option value="wire">윤곽만</option><option value="off">숨기기</option></select></label>
- <select id="lensSpace" aria-label="시야 좌표계"></select>
- <label id="lensScale">크기 <input type="range" id="lensDepth" aria-label="시야 표시 거리" min="5" max="100" step="5" value="25"><output id="lensMeters" for="lensDepth">25 cm</output></label>
+ <label>Frustum <select id="lensMode" aria-label="Camera frustum"><option value="image">Image + outline</option><option value="wire">Outline only</option><option value="off">Hide</option></select></label>
+ <select id="lensSpace" aria-label="Frustum space"></select>
+ <label id="lensScale">Size <input type="range" id="lensDepth" aria-label="Frustum distance" min="5" max="100" step="5" value="25"><output id="lensMeters" for="lensDepth">25 cm</output></label>
 </div>
 <div id="lensWarning" hidden></div></section></div>
-<section class="panel deck"><div class="controls"><button id="prev" title="이전 프레임">◀Ⅰ</button><button id="play" title="재생 또는 정지">▶</button><button id="next" title="다음 프레임">Ⅰ▶</button><select id="speed" aria-label="재생 배속"><option value=".25">¼×</option><option value=".5">½×</option><option selected value="1">1×</option><option value="2">2×</option></select><label class="loopToggle"><input type="checkbox" id="loop"> Loop</label><span class="time" id="time"></span><span class="space"></span><button id="jump">다음 이상 구간 ↗</button><input type="number" id="idx" min="0" aria-label="프레임 번호"><span id="end"></span></div>
-<div id="scrub"><canvas id="strip"></canvas><input type="range" id="range" aria-label="시간 탐색" min="0" value="0"></div><div id="sub"></div></section>
-<div class="stage bottom"><section class="panel signal-panel" id="signalPanel"><div class="bar"><b>신호</b><select id="channel" class="channel" aria-label="신호 선택"></select><select id="dim" class="dim" aria-label="신호 축"></select><button class="compare">비교 · 필터</button></div><div class="trace-legend" hidden></div><div id="value" class="signal-value"></div><canvas id="plot" class="plot"></canvas><div id="readout" class="readout"></div></section>
-<section class="panel" id="checksPanel"><div class="bar"><b>검증 결과</b><div id="counts"></div></div><div id="checks"></div></section></div>
-<footer>제목을 끌어 패널 교환 · 가장자리에 놓아 분할 · 더블클릭으로 확대　|　← → 이동　 Space 재생　·　주황색 표시는 확인이 필요한 후보입니다. 회색은 검사에 필요한 정보가 없는 항목입니다.</footer></main></div>
-<dialog id="drawer" aria-labelledby="drawerName"><div class="bar"><b id="drawerName"></b><button id="again">새로고침</button><button id="close">닫기 ×</button></div><div id="drawerBody"></div></dialog>
+<section class="panel deck"><div class="controls"><button id="prev" title="Previous frame">◀Ⅰ</button><button id="play" title="Play or pause">▶</button><button id="next" title="Next frame">Ⅰ▶</button><select id="speed" aria-label="Playback speed"><option value=".25">¼×</option><option value=".5">½×</option><option selected value="1">1×</option><option value="2">2×</option></select><label class="loopToggle"><input type="checkbox" id="loop"> Loop</label><span class="time" id="time"></span><span class="space"></span><button id="jump">Next issue ↗</button><input type="number" id="idx" min="0" aria-label="Frame number"><span id="end"></span></div>
+<div id="scrub"><canvas id="strip"></canvas><input type="range" id="range" aria-label="Seek" min="0" value="0"></div><div id="sub"></div></section>
+<div class="stage bottom"><section class="panel signal-panel" id="signalPanel"><div class="bar"><b>Signals</b><select id="channel" class="channel" aria-label="Select a signal"></select><select id="dim" class="dim" aria-label="Signal axis"></select><button class="compare">Compare & filter</button></div><div class="trace-legend" hidden></div><div id="value" class="signal-value"></div><canvas id="plot" class="plot"></canvas><div id="readout" class="readout"></div></section>
+<section class="panel" id="checksPanel"><div class="bar"><b>Validation</b><div id="counts"></div></div><div id="checks"></div></section></div>
+<footer>Drag a title to swap panels, drop on an edge to split, or double-click to expand.　← → Step　Space Play　·　Orange marks a possible issue. Gray indicates missing inputs.</footer></main></div>
+<dialog id="drawer" aria-labelledby="drawerName"><div class="bar"><b id="drawerName"></b><button id="again">Refresh</button><button id="close">Close ×</button></div><div id="drawerBody"></div></dialog>
 <dialog id="roi" aria-labelledby="roiTitle">
- <div class="bar"><b id="roiTitle">물체 분할</b><button id="roiClose">닫기 ×</button></div>
+ <div class="bar"><b id="roiTitle">Object segmentation</b><button id="roiClose">Close ×</button></div>
  <div class="roiBody">
-  <div class="roiLine"><strong id="roiFrame"></strong><select id="roiCamera" aria-label="분할 카메라"></select></div>
-  <p id="roiGuide">물체와 주변 배경을 함께 포함하도록 사각형을 그리세요.</p>
-  <div class="roiStage"><canvas id="roiCanvas" width="1" height="1" aria-label="원본 위에 영역과 전경점 지정"></canvas></div>
-  <div class="roiLine"><button id="roiReset">다시 그리기</button><button id="roiClear">전경점 지우기</button><code id="roiCoords"></code></div>
+  <div class="roiLine"><strong id="roiFrame"></strong><select id="roiCamera" aria-label="Segmentation camera"></select></div>
+  <p id="roiGuide">Draw a box that includes the object and some background.</p>
+  <div class="roiStage"><canvas id="roiCanvas" width="1" height="1" aria-label="Mark a region and foreground points on the source image"></canvas></div>
+  <div class="roiLine"><button id="roiReset">Redraw</button><button id="roiClear">Clear points</button><code id="roiCoords"></code></div>
   <div id="roiStatus" role="status"></div>
-  <div class="roiLine"><button id="roiRetry" hidden>원본 다시 읽기</button><button id="roiRun">마스크 확인</button><button id="roiSave">작업 JSON 저장 ↓</button></div>
-  <small>현재 한 행만 CPU로 미리 봅니다. 저장한 설정은 robotctl submit으로 실행할 수 있습니다.</small>
+  <div class="roiLine"><button id="roiRetry" hidden>Reload original</button><button id="roiRun">Preview mask</button><button id="roiSave">Save job JSON ↓</button></div>
+  <small>CPU preview uses the current row only. Run the saved job with robotctl submit.</small>
  </div>
 </dialog>
-<script src="three.min.js"></script><script src="frustum.js"></script><script src="projection.js"></script><script src="dock.js"></script><script src="signals.js"></script><script src="app.js"></script><script src="review.js"></script><script src="region.js"></script></body></html>
+<script src="locale.js"></script><script src="three.min.js"></script><script src="frustum.js"></script><script src="projection.js"></script><script src="dock.js"></script><script src="signals.js"></script><script src="app.js"></script><script src="review.js"></script><script src="region.js"></script><script src="preferences.js"></script></body></html>

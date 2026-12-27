@@ -19,6 +19,7 @@ def test_workspace_browser(tmp_path, monkeypatch):
     monkeypatch.setenv("ROBOTOPS_HOME", str(util.STATE))
     for key in ("WORKSPACE", "BENCH", "REPORTS"):
         monkeypatch.setenv("ROBOTOPS_" + key, str(tmp_path / "empty"))
+    util.write(util.STATE / "preferences.json", {"language": "ko"})
     src = tmp_path / "test.npz"
     np.savez(
         src,
@@ -70,6 +71,17 @@ def test_workspace_browser(tmp_path, monkeypatch):
                         data=dict(dataset="x", title="test", path=str(src)),
                     ).status
                     == 422
+                )
+            local = url.removesuffix("workspace") + "preferences"
+            for patch, auth, status in [
+                ({"language": "en"}, {}, 403),
+                ({"grid": False}, dict(headers, Origin="null"), 403),
+                ({"grid": False}, {**headers, "X-RobotOps-Machine": "remote"}, 403),
+                ({"text": "changed"}, headers, 422),
+                ({"line": "bad"}, headers, 422),
+            ]:
+                assert (
+                    page.request.post(local, headers=auth, data=patch).status == status
                 )
             page.goto(url)
             page.click(".ws-item")
@@ -147,10 +159,25 @@ def test_workspace_browser(tmp_path, monkeypatch):
                 page.select_option("#nt", kind)
                 page.fill("#begin", "1")
                 page.fill("#last", "3")
-                page.fill("#words", kind + " <test>")
+                page.fill("#words", kind + " <test> Camera 설정")
                 page.click("#confirm")
                 page.wait_for_selector(".ws-entry." + kind)
             page.wait_for_selector(".ws-caption:text('caption <test>')")
+            original = execute("inspect", sel)
+            page.click(".ws-top .display-toggle")
+            for lang in ("en", "ko"):
+                page.select_option("#pref-language", lang)
+                page.wait_for_selector(f'html[lang="{lang}"] #jump1')
+                page.wait_for_selector("#displayPanel")
+                assert "Camera 설정" in page.locator("#jump1").inner_text()
+                assert page.locator("#pref-language").input_value() == lang
+                assert page.locator("#past").inner_text() == (
+                    "History v12" if lang == "en" else "이력 v12"
+                )
+                after = execute("inspect", sel)
+                assert after["draft"] == original["draft"]
+                assert after["layouts"] == original["layouts"]
+            page.keyboard.press("Escape")
             page.click("#publish")
             page.fill("#ds", "train")
             page.fill("#name", "Training")

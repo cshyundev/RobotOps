@@ -15,6 +15,7 @@ from robotops.util import write
 def test_real_browser(tmp_path):
     sync = pytest.importorskip("playwright.sync_api")
     root = Path(__file__).resolve().parents[1]
+    write(tmp_path / "state/preferences.json", {"language": "ko"})
     env = {
         **os.environ,
         "PYTHONPATH": str(root),

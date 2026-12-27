@@ -179,10 +179,10 @@ namespace Workspace {
     title: string,
     body: string,
     submit?: () => unknown,
-    action = "저장",
+    action = ui("Save"),
   ) {
     stop();
-    dialog.innerHTML = `<div class="ws-row"><h2>${html(title)}</h2>${btn("dismiss", "닫기")}</div>${body}<div class="ws-problem" role="alert"></div>${submit ? btn("confirm", action, "go") : ""}`;
+    dialog.innerHTML = `<div class="ws-row"><h2>${html(title)}</h2>${btn("dismiss", ui("Close"))}</div>${body}<div class="ws-problem" role="alert"></div>${submit ? btn("confirm", action, "go") : ""}`;
     click("dismiss", () => dialog.close());
     if (submit) click("confirm", submit);
     if (!dialog.open) dialog.showModal();
@@ -202,33 +202,33 @@ namespace Workspace {
             : "datasets";
     app.innerHTML = `<div class="ws-side"><a class="ws-brand" href="#datasets"><span>◈</span> RobotOps</a>
  <small>${remoteMachine ? "REMOTE · " + html(remoteMachine) : "WORKSPACE"}</small>${link("projects", "▤　Projects", section === "projects" ? "chosen" : "")}${link("datasets", "▱　Datasets", section === "datasets" ? "chosen" : "")}
- ${link("artifacts", "◫　Artifacts", section === "artifacts" ? "chosen" : "")} <a href="workspace#machines" class="${section === "machines" ? "chosen" : ""}">▣　Machines</a> <small>공용 데이터셋</small><div class="ws-shortcuts">${index.dataset.map((d) => link("data/" + d.release, d.title, d.release === release?.release ? "chosen" : "")).join("")}</div>
- <div class="ws-foot">${link("settings", "⚙　Settings")}${remoteMachine ? '<a href="workspace">←　Local workspace</a>' : '<a href="./">↗　Viewer</a>'}<small>●　${remoteMachine ? "SSH · " + html(remoteMachine) : "LOCAL WORKSPACE"}</small></div></div>
- <div class="ws-body"><div class="ws-top"><strong>${remoteMachine ? chip("SSH · " + remoteMachine) + "　" : ""}${html(title)}</strong>${tabs}</div><div class="${wide ? "ws-wide" : "ws-content"}">${content}</div></div>`;
+ ${link("artifacts", "◫　Artifacts", section === "artifacts" ? "chosen" : "")} <a href="workspace#machines" class="${section === "machines" ? "chosen" : ""}">▣　Machines</a> <small>${ui("Shared datasets")}</small><div class="ws-shortcuts">${index.dataset.map((d) => link("data/" + d.release, d.title, d.release === release?.release ? "chosen" : "")).join("")}</div>
+ <div class="ws-foot">${link("settings", "⚙　" + ui("Settings"))}${remoteMachine ? '<a href="workspace">←　Local workspace</a>' : '<a href="./">↗　Viewer</a>'}<small>●　${remoteMachine ? "SSH · " + html(remoteMachine) : "LOCAL WORKSPACE"}</small></div></div>
+ <div class="ws-body"><div class="ws-top"><strong>${remoteMachine ? chip("SSH · " + remoteMachine) + "　" : ""}${html(title)}</strong>${tabs}${Preferences.button}</div><div class="${wide ? "ws-wide" : "ws-content"}">${content}</div></div>`;
   }
   function datasetRow(r: Release) {
-    return `<a class="ws-item" href="#data/${r.release}"><div><b>${html(r.title)}</b><small>${html([...new Set(Object.values(r.episodes).map((v) => v.family))].join(" · "))}　·　시연 ${Object.keys(r.episodes).length}개</small></div>${chip(r.release)}<span>뷰어 열기　›</span></a>`;
+    return `<a class="ws-item" href="#data/${r.release}"><div><b>${html(r.title)}</b><small>${html([...new Set(Object.values(r.episodes).map((v) => v.family))].join(" · "))}　${ui("·　Recordings")} ${Object.keys(r.episodes).length}${isKorean ? "개" : ""}</small></div>${chip(r.release)}<span>${ui("Open viewer　›")}</span></a>`;
   }
   function rel(ref: string) {
     const r = index.release.find((x) => x.release === ref);
-    if (!r) throw Error("릴리스를 찾을 수 없습니다.");
+    if (!r) throw Error(ui("Release not found."));
     return r;
   }
   function datasets() {
     shell(
       "Datasets",
-      `<div class="ws-row"><h1>공용 데이터셋</h1>${btn("catalogAdd", "카탈로그에서 등록")}${btn("compose", "＋ 릴리스 만들기", "go")}</div>
- ${index.dataset.length ? index.dataset.map((d) => datasetRow(rel(d.release))).join("") : '<div class="ws-box"><h2>첫 데이터셋을 등록하세요.</h2><p>기존 카탈로그의 시연을 선택하거나 CLI에서 로컬 경로를 지정합니다. 원본은 변경하지 않습니다.</p><code>robotctl workspace register --file dataset.json</code></div>'}`,
+      `<div class="ws-row"><h1>${ui("Shared datasets")}</h1>${btn("catalogAdd", ui("Register from catalog"))}${btn("compose", ui("＋ Create release"), "go")}</div>
+ ${index.dataset.length ? index.dataset.map((d) => datasetRow(rel(d.release))).join("") : `<div class="ws-box"><h2>${ui("Register your first dataset")}</h2><p>${ui("Select catalog recordings or provide a local path via the CLI. Sources stay unchanged.")}</p><code>robotctl workspace register --file dataset.json</code></div>`}`,
     );
     click("catalogAdd", async () => {
       const { episodes } = await get<{ episodes: EpisodeInfo[] }>(
         ownerPath("catalog?details=1"),
       );
       modal(
-        "카탈로그에서 첫 릴리스 발행",
-        input("ds", "데이터셋 ID (영문, 숫자, _ 또는 -)") +
-          input("name", "이름") +
-          `<label>시연 선택 · 복수 선택 가능<select multiple id="sources">${episodes.map((d) => opt(d.id, d.title + " / " + d.id)).join("")}</select></label><p>선택한 자료와 보정 파일의 전체 해시를 계산합니다. 새 파일은 해당 머신에서 add로 등록할 수 있습니다.</p>`,
+        ui("Publish first release from catalog"),
+        input("ds", ui("Dataset ID (letters, numbers, _ or -)")) +
+          input("name", ui("Name")) +
+          `<label>${ui("Select one or more recordings")}<select multiple id="sources">${episodes.map((d) => opt(d.id, d.title + " / " + d.id)).join("")}</select></label><p>${ui("Calculates full hashes for the selection and calibration files. Register new files with add on their host.")}</p>`,
         async () => {
           const r = await api<Release>("register", {
             dataset: value("ds"),
@@ -239,7 +239,7 @@ namespace Workspace {
           });
           go("data/" + r.release);
         },
-        "등록 및 발행",
+        ui("Register and publish"),
       );
     });
     click("compose", () => compose());
@@ -360,29 +360,29 @@ namespace Workspace {
         .join("")}</select>`;
     shell(
       "Artifacts",
-      `<h1>전체 결과물</h1><div class="ws-box asset-usage">${[
-        ["아티팩트", items.length],
-        ["논리 용량", bytes(usage.logical_bytes)],
-        ["고유 파일 용량", bytes(usage.unique_bytes)],
-        ["중복 제거", bytes(usage.deduplicated_bytes)],
+      `<h1>${ui("All artifacts")}</h1><div class="ws-box asset-usage">${[
+        [ui("Artifacts"), items.length],
+        [ui("Logical size"), bytes(usage.logical_bytes)],
+        [ui("Unique bytes"), bytes(usage.unique_bytes)],
+        [ui("Deduplicated"), bytes(usage.deduplicated_bytes)],
       ]
         .map(([l, n]) => `<div><small>${l}</small><b>${n}</b></div>`)
         .join("")}</div>
-    <div class="ws-tools asset-filters"><input id="artifactQuery" placeholder="이름, 실행 ID, 태그, 메타데이터 검색">${filter(
+    <div class="ws-tools asset-filters"><input id="artifactQuery" placeholder="${ui("Search names, runs, tags and metadata")}">${filter(
       "assetProject",
-      "모든 프로젝트",
+      ui("All projects"),
       items.flatMap((a) => a.projects),
     )}${filter(
       "assetKind",
-      "모든 유형",
+      ui("All types"),
       items.map((a) => a.type),
     )}${filter(
       "assetRepo",
-      "모든 저장소",
+      ui("All repositories"),
       items.flatMap((a) => Object.keys(a.repositories)),
     )}</div>
     <p id="assetCount"></p><div id="results"></div>
-    <details class="ws-box"><summary>정리 후보　${gc.candidates.length}개 · ${bytes(gc.reclaimable_bytes)}</summary><p>참조되지 않은 임시·캐시 항목만 계산합니다. 파일은 삭제하지 않습니다.</p>${badgeList(gc.candidates, items)}</details>`,
+    <details class="ws-box"><summary>${ui("Cleanup candidates")}　${gc.candidates.length}${ui(" ·")} ${bytes(gc.reclaimable_bytes)}</summary><p>${ui("Only unreferenced temporary and cache entries are counted. No files are deleted.")}</p>${badgeList(gc.candidates, items)}</details>`,
     );
     const refresh = () => {
       const project = value("assetProject"),
@@ -396,10 +396,11 @@ namespace Workspace {
           (!repo || Object.hasOwn(a.repositories, repo)) &&
           JSON.stringify(a).toLowerCase().includes(q),
       );
-      node("#assetCount").textContent = "결과 " + selected.length + "개";
+      node("#assetCount").textContent =
+        ui("Results · ") + selected.length + (isKorean ? "개" : "");
       node("#results").innerHTML =
         assetRows(selected, project) ||
-        "<p>일치하는 결과물이 없습니다. 프로젝트에서 실행을 기록한 후 robotctl artifact begin으로 결과를 추가하세요.</p>";
+        `<p>${ui("No matching artifacts. Record a project run and add results with robotctl artifact begin.")}</p>`;
     };
     for (const key of [
       "assetProject",
@@ -412,7 +413,7 @@ namespace Workspace {
   }
   function plotCloud(box: HTMLElement, rows: Vec3[]) {
     if (!rows.length) {
-      box.textContent = "점이 없습니다.";
+      box.textContent = ui("No points available.");
       return;
     }
     const cloud = new THREE.Scene(),
@@ -428,19 +429,19 @@ namespace Workspace {
     g.computeBoundingSphere();
     const radius = g.boundingSphere?.radius || 1;
     g.scale(1 / radius, 1 / radius, 1 / radius);
-    const dots = new THREE.Points(
-      g,
-      new THREE.PointsMaterial({ color: 0x70ddcb, size: 0.014 }),
-    );
+    const dots = new THREE.Points(g, new THREE.PointsMaterial());
     cloud.add(dots);
     const canvas = renderer.domElement;
     camera.position.z = 2.8;
     box.replaceChildren(canvas);
     function draw() {
+      dots.material.color.set(appearance.cloud);
+      dots.material.size = (0.014 * appearance.size) / 3;
       renderer.render(cloud, camera);
     }
     const obs = new ResizeObserver(() => {
       if (!canvas.isConnected) {
+        document.removeEventListener("cloud-style", draw);
         obs.disconnect();
         g.dispose();
         dots.material.dispose();
@@ -455,6 +456,7 @@ namespace Workspace {
       camera.updateProjectionMatrix();
       draw();
     });
+    document.addEventListener("cloud-style", draw);
     obs.observe(canvas);
     canvas.onpointerdown = (ev) => canvas.setPointerCapture(ev.pointerId);
     canvas.onpointermove = (ev) => {
@@ -475,10 +477,10 @@ namespace Workspace {
   }
   function projectTabs(project: string, tab: string) {
     return [
-      ["home", "개요"],
-      ["inputs", "릴리스"],
-      ["runs", "실험 · 실행"],
-      ["artifacts", "결과물"],
+      ["home", ui("Overview")],
+      ["inputs", ui("Releases")],
+      ["runs", ui("Experiments & runs")],
+      ["artifacts", ui("Outputs")],
       ["reports", "Reports"],
     ]
       .map(([k, s]) =>
@@ -505,15 +507,15 @@ namespace Workspace {
     const files = Object.entries(a.manifest);
     shell(
       index.project.find((p) => p.project === project)?.title || project,
-      `<div class="ws-row"><h1>${html(a.name)} ${chip("v" + a.version)}</h1>${btn("shareAsset", "프로젝트에 공유")}${btn("checkAsset", "무결성 검사")}</div>
+      `<div class="ws-row"><h1>${html(a.name)} ${chip("v" + a.version)}</h1>${btn("shareAsset", ui("Share with project"))}${btn("checkAsset", ui("Verify integrity"))}</div>
     <p>${html(a.type)}　·　${bytes(a.bytes)}　·　${html(a.retention)}　·　${html(a.created)}　<span id="assetStatus"></span></p>
-    <div class="ws-box"><h2>생성 경로</h2><p>${trace.producer ? runLink(trace.producer) : link("project/" + a.project + "/artifacts", a.project)}　${html(trace.producer?.summary || "")}</p>
-    <p>입력 릴리스　${refs(Object.keys(a.datasets))}</p><p>입력 결과물　${badgeList(Object.keys(trace.parents), all, project)}</p>
-    <p>사용 실행　${trace.consumers.map(runLink).join(" · ") || "—"}</p><p>사용 릴리스　${refs(trace.releases)}</p><p>파생 결과물　${badgeList(trace.children, all, project)}</p>
-    <p>공유 프로젝트　${trace.shared.map((p) => link("project/" + p + "/artifacts", p)).join(" · ") || "—"}</p></div>
-    <div class="ws-box"><div class="ws-row"><h2>파일 ${a.files}개</h2><select id="filePick">${files.map(([name, info]) => opt(name, name + " · " + bytes(info.size))).join("")}</select></div><div id="assetPreview"></div><code id="fileSha"></code></div>
-    <details class="ws-box"><summary>메타데이터 · 코드 · SHA-256</summary>${pre({ id, digest: a.digest, tags: a.tags, metadata: a.metadata, repositories: a.repositories, inputs: a.inputs, datasets: a.datasets })}</details>
-    <div class="ws-box"><h2>버전 이력</h2>${badgeList(a.versions, all, project)}</div>`,
+    <div class="ws-box"><h2>${ui("Origin")}</h2><p>${trace.producer ? runLink(trace.producer) : link("project/" + a.project + "/artifacts", a.project)}　${html(trace.producer?.summary || "")}</p>
+    <p>${ui("Input releases")}　${refs(Object.keys(a.datasets))}</p><p>${ui("Input artifacts")}　${badgeList(Object.keys(trace.parents), all, project)}</p>
+    <p>${ui("Used by runs")}　${trace.consumers.map(runLink).join(" · ") || "—"}</p><p>${ui("Used by releases")}　${refs(trace.releases)}</p><p>${ui("Derived artifacts")}　${badgeList(trace.children, all, project)}</p>
+    <p>${ui("Shared with")}　${trace.shared.map((p) => link("project/" + p + "/artifacts", p)).join(" · ") || "—"}</p></div>
+    <div class="ws-box"><div class="ws-row"><h2>${ui("Files")} ${a.files}${isKorean ? "개" : ""}</h2><select id="filePick">${files.map(([name, info]) => opt(name, name + " · " + bytes(info.size))).join("")}</select></div><div id="assetPreview"></div><code id="fileSha"></code></div>
+    <details class="ws-box"><summary>${ui("Metadata · Code · SHA-256")}</summary>${pre({ id, digest: a.digest, tags: a.tags, metadata: a.metadata, repositories: a.repositories, inputs: a.inputs, datasets: a.datasets })}</details>
+    <div class="ws-box"><h2>${ui("Version history")}</h2>${badgeList(a.versions, all, project)}</div>`,
       projectTabs(project, "artifacts"),
     );
     click("shareAsset", () => {
@@ -521,18 +523,18 @@ namespace Workspace {
         (p) => p.project !== a.project && !trace.shared.includes(p.project),
       );
       if (!targets.length) {
-        toast("추가로 공유할 프로젝트가 없습니다.");
+        toast(ui("No other projects available."));
         return;
       }
       modal(
-        "결과물 공유",
-        `<p>${html(a.name)} v${a.version}을 참조로 연결합니다. 생성 실행과 파일은 유지됩니다.</p><select id="shareTarget">${targets.map((p) => opt(p.project, p.title)).join("")}</select>`,
+        ui("Share artifact"),
+        `<p>${html(a.name)} v${a.version}${ui(" will be linked by reference. Files and the producing run stay unchanged.")}</p><select id="shareTarget">${targets.map((p) => opt(p.project, p.title)).join("")}</select>`,
         async () => {
           const target = value("shareTarget");
           await assetApi("share", { artifact: id, project: target });
           go("project/" + target + "/artifacts/" + id);
         },
-        "검증 후 공유",
+        ui("Verify and share"),
       );
     });
     click("checkAsset", async () => {
@@ -541,15 +543,15 @@ namespace Workspace {
       });
       node("#assetStatus").textContent =
         v.status === "match"
-          ? "✓ 전체 파일 일치"
-          : "불일치 · " + v.failed.join(", ");
+          ? ui("✓ All files match")
+          : ui("Mismatch · ") + v.failed.join(", ");
     });
     const select = node<HTMLSelectElement>("#filePick"),
       box = node("#assetPreview");
     async function preview() {
       const file = select.value;
       node("#fileSha").textContent = "SHA-256  " + a.manifest[file].sha256;
-      box.textContent = "확인 중…";
+      box.textContent = ui("Checking…");
       try {
         const v = await assetApi<Preview>("preview", { artifact: id, file });
         if (select.value !== file) return;
@@ -563,7 +565,7 @@ namespace Workspace {
           box.replaceChildren(
             el("pre", (v.text || "") + (v.truncated ? "\n…" : "")),
           );
-        else box.textContent = v.message || "미리보기 없음";
+        else box.textContent = v.message || ui("No preview");
       } catch (err) {
         if (select.value === file) box.textContent = String(err);
       }
@@ -577,15 +579,15 @@ namespace Workspace {
     if (!p) {
       shell(
         "Projects",
-        `<div class="ws-row"><h1>프로젝트</h1>${btn("create", "＋ 프로젝트", "go")}</div>${index.project.map((v) => `<a class="ws-item" href="#project/${v.project}"><div><b>${html(v.title)}</b><small>${html(v.goal)}</small></div>${chip(index.run.filter((x) => x.project === v.project).length + " runs")}　›</a>`).join("") || "<p>이름과 연구 목표로 시작하세요.</p>"}`,
+        `<div class="ws-row"><h1>${ui("Projects")}</h1>${btn("create", ui("＋ Project"), "go")}</div>${index.project.map((v) => `<a class="ws-item" href="#project/${v.project}"><div><b>${html(v.title)}</b><small>${html(v.goal)}</small></div>${chip(index.run.filter((x) => x.project === v.project).length + " runs")}　›</a>`).join("") || `<p>${ui("Start with a name and a research goal.")}</p>`}`,
       );
       click("create", () =>
         modal(
-          "프로젝트 만들기",
+          ui("Create project"),
           input("pid", "ID") +
-            input("name", "이름") +
-            input("goal", "연구 목표") +
-            input("repos", "저장소 경로 또는 URL (쉼표로 구분)"),
+            input("name", ui("Name")) +
+            input("goal", ui("Research goal")) +
+            input("repos", ui("Repository paths or URLs (comma-separated)")),
           async () => {
             let project = value("pid");
             await api("project", {
@@ -619,26 +621,26 @@ namespace Workspace {
     const records = runs
       .map(
         (x) =>
-          `<details class="ws-box run-evidence" id="run-${x.run}" ${x.run === focus ? "open" : ""}><summary>${html(x.experiment)}　${chip(x.run)} <span class="run-count">결과물 ${results.filter((a) => a.project === project && a.run === x.run).length}개</span></summary><p>${html(x.summary)}</p>${x.inputs.map((ref) => link("data/" + ref, ref) + "　" + link("lineage/" + ref, "리니지")).join("　")}<p>등록 시 확인 · ${html(x.registered)}</p><p>입력 결과물　${badgeList(Object.keys(x.artifact_pins || {}), results, project)}</p>${assetRows(
+          `<details class="ws-box run-evidence" id="run-${x.run}" ${x.run === focus ? "open" : ""}><summary>${html(x.experiment)}　${chip(x.run)} <span class="run-count">${ui("Outputs")} ${results.filter((a) => a.project === project && a.run === x.run).length}${isKorean ? "개" : ""}</span></summary><p>${html(x.summary)}</p>${x.inputs.map((ref) => link("data/" + ref, ref) + "　" + link("lineage/" + ref, ui("Lineage"))).join("　")}<p>${ui("Verified at registration ·")} ${html(x.registered)}</p><p>${ui("Input artifacts")}　${badgeList(Object.keys(x.artifact_pins || {}), results, project)}</p>${assetRows(
             results.filter((a) => a.project === project && a.run === x.run),
             project,
-          )}${x.job ? btn("receipt-" + x.run, "작업 이력 검증 · " + x.job) : ""}<details><summary>코드와 설정</summary>${pre({ code: x.code, revisions: x.revisions, settings: x.settings, job: x.job, manifests: x.manifests })}</details></details>`,
+          )}${x.job ? btn("receipt-" + x.run, ui("Verify job history · ") + x.job) : ""}<details><summary>${ui("Code and settings")}</summary>${pre({ code: x.code, revisions: x.revisions, settings: x.settings, job: x.job, manifests: x.manifests })}</details></details>`,
       )
       .join("");
     const inputs = links.map((x) => datasetRow(rel(x.release))).join("");
     const reportCards = reports
       .map(
         (x) =>
-          `<details class="ws-box"><summary>${html(x.title)}</summary><p>${html(x.method)}　·　${x.runs.map((r) => link("project/" + project + "/runs/" + r, r)).join(", ")}</p><p>연결 실행의 입출력　${badgeList([...new Set([...results.filter((a) => a.project === project && a.run && x.runs.includes(a.run)).map((a) => a.artifact), ...runs.filter((r) => x.runs.includes(r.run)).flatMap((r) => Object.keys(r.artifact_pins || {}))])], results, project)}</p><code>SHA-256　${html(x.digest)}</code>
- <p>${[...new Set(runs.filter((r) => x.runs.includes(r.run)).flatMap((r) => r.inputs))].map((ref) => link("data/" + ref, ref) + "　" + link("lineage/" + ref, "리니지") + ` <span data-evidence="${ref}">검증 전</span>`).join("　")}</p><iframe loading="lazy" sandbox="allow-scripts" title="Report" src="${html(ownerPath("workspace-report?project=" + project + "&report=" + x.report))}"></iframe></details>`,
+          `<details class="ws-box"><summary>${html(x.title)}</summary><p>${html(x.method)}　·　${x.runs.map((r) => link("project/" + project + "/runs/" + r, r)).join(", ")}</p><p>${ui("Linked inputs and outputs")}　${badgeList([...new Set([...results.filter((a) => a.project === project && a.run && x.runs.includes(a.run)).map((a) => a.artifact), ...runs.filter((r) => x.runs.includes(r.run)).flatMap((r) => Object.keys(r.artifact_pins || {}))])], results, project)}</p><code>SHA-256　${html(x.digest)}</code>
+ <p>${[...new Set(runs.filter((r) => x.runs.includes(r.run)).flatMap((r) => r.inputs))].map((ref) => link("data/" + ref, ref) + "　" + link("lineage/" + ref, ui("Lineage")) + ` <span data-evidence="${ref}">${ui("Unverified")}</span>`).join("　")}</p><iframe loading="lazy" sandbox="allow-scripts" title="Report" src="${html(ownerPath("workspace-report?project=" + project + "&report=" + x.report))}"></iframe></details>`,
       )
       .join("");
     shell(
       p.title,
-      `<p>${html(p.goal)}</p>${repos.map(chip).join("")}${p.repositories?.map((r) => `<code>${html(r)}</code>`).join(" ") || ""}${tab === "home" || tab === "inputs" ? '<div class="ws-row"><h2>연결된 릴리스</h2>' + btn("link", "연결 관리") + "</div>" + inputs : ""}
- ${tab === "home" || tab === "runs" ? '<div class="ws-row"><h2>실험 기록</h2>' + btn("addRun", "기존 실행 등록") + "</div>" + (records || "<p>외부 실행을 입력 릴리스에 연결하세요.</p>") : ""}
- ${tab === "home" || tab === "artifacts" ? `<div class="ws-row"><h2>${tab === "home" ? "최근 결과물" : "프로젝트 결과물"} · ${results.length}</h2>${tab === "home" ? link("project/" + project + "/artifacts", "전체 보기 ›") : ""}</div>${assetRows(tab === "home" ? results.slice(0, 4) : results, project) || "<p>등록된 결과물이 없습니다. Operations의 artifact 도구에서 새 결과를 등록하세요.</p>"}` : ""}
- ${tab === "home" || tab === "reports" ? "<h2>프로젝트 리포트</h2>" + (reportCards || "<p>robotctl workspace report로 HTML을 등록하세요.</p>") : ""}`,
+      `<p>${html(p.goal)}</p>${repos.map(chip).join("")}${p.repositories?.map((r) => `<code>${html(r)}</code>`).join(" ") || ""}${tab === "home" || tab === "inputs" ? `<div class="ws-row"><h2>${ui("Linked releases")}</h2>` + btn("link", ui("Manage links")) + "</div>" + inputs : ""}
+ ${tab === "home" || tab === "runs" ? `<div class="ws-row"><h2>${ui("Job history")}</h2>` + btn("addRun", ui("Register existing run")) + "</div>" + (records || `<p>${ui("Connect an external run to input releases.")}</p>`) : ""}
+ ${tab === "home" || tab === "artifacts" ? `<div class="ws-row"><h2>${tab === "home" ? ui("Recent artifacts") : ui("Project artifacts")} · ${results.length}</h2>${tab === "home" ? link("project/" + project + "/artifacts", ui("View all ›")) : ""}</div>${assetRows(tab === "home" ? results.slice(0, 4) : results, project) || `<p>${ui("No artifacts yet. Register an output using the artifact tool in Operations.")}</p>`}` : ""}
+ ${tab === "home" || tab === "reports" ? `<h2>${ui("Project reports")}</h2>` + (reportCards || `<p>${ui("Register HTML with robotctl workspace report.")}</p>`) : ""}`,
       tabs,
     );
     if (focus)
@@ -659,8 +661,8 @@ namespace Workspace {
             (r) => r.project === project && r.run === run.run,
           );
           modal(
-            "작업 이력 · " + run.job,
-            `<p>${pin?.pinned ? "등록 시점의 영수증과 일치" : "현재 작업 검증 완료 · 등록 시점의 영수증 없음"} · ${proof.files}개 파일 · ${bytes(proof.bytes)}</p>${pre(proof)}`,
+            ui("Job history · ") + run.job,
+            `<p>${pin?.pinned ? ui("Matches the registration receipt") : ui("Current job verified · No original receipt")} · ${proof.files}${ui(" files ·")} ${bytes(proof.bytes)}</p>${pre(proof)}`,
           );
         });
       }
@@ -669,7 +671,7 @@ namespace Workspace {
       const ref = item.dataset.evidence!;
       item.closest("details")!.addEventListener("toggle", async () => {
         if (!item.closest("details")!.open) return;
-        item.textContent = "원본 확인 중…";
+        item.textContent = ui("Checking sources…");
         try {
           if (!evidence.has(ref))
             evidence.set(
@@ -680,17 +682,19 @@ namespace Workspace {
             );
           const v = await evidence.get(ref)!;
           item.textContent =
-            v.status === "match" ? "✓ 원본 일치" : "⚠ 과거 기록 · " + v.status;
+            v.status === "match"
+              ? ui("✓ Sources match")
+              : ui("⚠ Historical record · ") + v.status;
         } catch {
-          item.textContent = "⚠ 원본 미확인";
+          item.textContent = ui("⚠ Unverified sources");
         }
       });
     }
     if (tab === "inputs" || tab === "home")
       click("link", () =>
         modal(
-          "입력 릴리스 연결",
-          `<select id="pick">${index.release.map((x) => opt(x.release, x.title + " · " + x.release)).join("")}</select><p>같은 데이터셋의 기본 연결만 바뀝니다. 이미 등록한 실행의 입력은 유지합니다.</p>`,
+          ui("Link input releases"),
+          `<select id="pick">${index.release.map((x) => opt(x.release, x.title + " · " + x.release)).join("")}</select><p>${ui("This updates the default link for the dataset. Existing run inputs stay unchanged.")}</p>`,
           async () => {
             const r = rel(value("pick"));
             await api("link", {
@@ -700,20 +704,20 @@ namespace Workspace {
             });
             location.reload();
           },
-          "연결 확인",
+          ui("Confirm links"),
         ),
       );
     if (tab === "runs" || tab === "home")
       click("addRun", () =>
         modal(
-          "실행 기록 등록",
-          input("study", "실험") +
-            input("run", "실행 ID") +
-            input("runJob", "연결할 작업 ID (선택)") +
-            input("code", "코드 버전") +
-            input("summary", "결과 요약") +
-            input("params", "설정 JSON", "{}") +
-            `<label>입력 결과물<select multiple id="runAssets">${assetOptions(results)}</select></label><label>저장소 상태<select multiple id="runSnapshots">${snapshots.map((s) => opt(s.snapshot, s.repository + " · " + s.commit.slice(0, 9) + (s.dirty ? " · dirty" : ""))).join("")}</select></label><label>사용한 입력<select multiple id="inputs">${links.map((l) => opt(l.release, l.release, true)).join("")}</select></label><p>등록 시점의 원본을 검사합니다. 실험 실행은 요청하지 않습니다.</p>`,
+          ui("Register run"),
+          input("study", ui("Experiment")) +
+            input("run", ui("Run ID")) +
+            input("runJob", ui("Related job ID (optional)")) +
+            input("code", ui("Code version")) +
+            input("summary", ui("Result summary")) +
+            input("params", ui("Configuration JSON"), "{}") +
+            `<label>${ui("Input artifacts")}<select multiple id="runAssets">${assetOptions(results)}</select></label><label>${ui("Repository state")}<select multiple id="runSnapshots">${snapshots.map((s) => opt(s.snapshot, s.repository + " · " + s.commit.slice(0, 9) + (s.dirty ? " · dirty" : ""))).join("")}</select></label><label>${ui("Inputs used")}<select multiple id="inputs">${links.map((l) => opt(l.release, l.release, true)).join("")}</select></label><p>${ui("Registration checks sources without starting a new experiment.")}</p>`,
           async () => {
             await api("run", {
               project,
@@ -740,16 +744,20 @@ namespace Workspace {
   }
   const selection = () => ({ release: release.release, episode: eid });
   const tabs = (l: boolean) =>
-    link("data/" + release.release + "/" + eid, "뷰어", l ? "" : "selected") +
+    link(
+      "data/" + release.release + "/" + eid,
+      ui("Viewer"),
+      l ? "" : "selected",
+    ) +
     link(
       "lineage/" + release.release + "/" + eid,
-      "리니지",
+      ui("Lineage"),
       l ? "selected" : "",
     );
   async function lineage() {
     const r = release,
       ref = r.release;
-    shell(r.title, "<p>파일별 해시 확인 중…</p>", tabs(true));
+    shell(r.title, `<p>${ui("Checking file hashes…")}</p>`, tabs(true));
     const m = await api<Manifest>("manifest", { release: ref });
     const parents = Object.keys(r.parents);
     const children = index.release.filter((x) => Object.hasOwn(x.parents, ref));
@@ -765,18 +773,21 @@ namespace Workspace {
         .join(" ") || "—";
     shell(
       r.title,
-      `<div class="ws-row"><h1>${ref}</h1>${btn("compose", "＋ 조합 · 주석 발행", "go")}${m.spec ? btn("refresh", "원본 새 버전 발행") : ""}</div>
- <div class="ws-box"><h2>${verifier.status === "match" ? "✓ 원본 일치" : "원본 확인 필요 · " + verifier.status}</h2><p>${html(m.spec?.path || m.spec?.catalog_ids.join(", ") || "파생 릴리스")} </p><code>SHA-256　${r.digest}</code>
+      `<div class="ws-row"><h1>${ref}</h1>${btn("compose", ui("＋ Combine or annotate"), "go")}${m.spec ? btn("refresh", ui("Publish new source version")) : ""}</div>
+ <div class="ws-box"><h2>${verifier.status === "match" ? ui("✓ Sources match") : ui("Check sources · ") + verifier.status}</h2><p>${html(m.spec?.path || m.spec?.catalog_ids.join(", ") || ui("Derived release"))} </p><code>SHA-256　${r.digest}</code>
  ${verifier.status === "match" ? "" : pre(verifier)}
- ${m.total ? `<details><summary>경로별 SHA-256 · ${m.total}개</summary><div id="hashes">${pre(m.files)}</div>${m.total > 100 ? btn("more", "다음 100개") : ""}</details>` : ""}</div>
- <div class="ws-box"><h2>리니지</h2><p>결과물　${pins}</p><p>입력　${refs(parents.map(rel))}</p><p>파생　${refs(children)}</p><p>전체 버전　${refs(siblings)}</p>
- <p>사용 프로젝트　${linked.map((l) => link("project/" + l.project, l.project)).join(" · ") || "—"}</p>
- <p>기존 실행　${used.map((x) => link("project/" + x.project + "/runs", x.project + " / " + x.run)).join(" · ") || "—"}</p></div>
- <h2>에피소드</h2>${Object.entries(r.episodes)
+ ${m.total ? `<details><summary>${ui("SHA-256 by path ·")} ${m.total}${isKorean ? "개" : ""}</summary><div id="hashes">${pre(m.files)}</div>${m.total > 100 ? btn("more", ui("Next 100")) : ""}</details>` : ""}</div>
+ <div class="ws-box"><h2>${ui("Lineage")}</h2><p>${ui("Outputs")}　${pins}</p><p>${ui("Inputs")}　${refs(parents.map(rel))}</p><p>${ui("Derived")}　${refs(children)}</p><p>${ui("All versions")}　${refs(siblings)}</p>
+ <p>${ui("Used by projects")}　${linked.map((l) => link("project/" + l.project, l.project)).join(" · ") || "—"}</p>
+ <p>${ui("Existing runs")}　${used.map((x) => link("project/" + x.project + "/runs", x.project + " / " + x.run)).join(" · ") || "—"}</p></div>
+ <h2>${ui("Episode")}</h2>${Object.entries(r.episodes)
    .map(([id, d]) =>
      link(
        "data/" + ref + "/" + id,
-       d.title + "　·　주석 " + d.annotations + "개",
+       d.title +
+         ui("　·　Annotations ") +
+         d.annotations +
+         (isKorean ? "개" : ""),
        "ws-item",
      ),
    )
@@ -795,8 +806,8 @@ namespace Workspace {
     if (m.spec)
       click("refresh", () =>
         modal(
-          "원본 전체 재검사",
-          "<p>새 버전을 발행합니다. 프로젝트 연결은 바뀌지 않습니다.</p>",
+          ui("Recheck all sources"),
+          `<p>${ui("Publish a new version. Project links stay unchanged.")}</p>`,
           async () => {
             const next = await api<Release>("refresh", {
               dataset: r.dataset,
@@ -804,7 +815,7 @@ namespace Workspace {
             });
             go("lineage/" + next.release);
           },
-          "발행",
+          ui("Publish"),
         ),
       );
     click("compose", () => compose(r));
@@ -815,16 +826,16 @@ namespace Workspace {
     const available = await assets();
     const derived = from && Object.keys(from.parents).length > 0;
     modal(
-      "릴리스 만들기",
-      input("ds", "대상 데이터셋 ID", derived ? from.dataset : "") +
-        input("name", "제목", derived ? from.title : "") +
-        `<label>참조할 결과물 (선택)<select multiple id="releaseAssets">${assetOptions(available)}</select></label><p>입력 버전을 선택하세요. 체크한 초안은 발행 후 기존 화면에서 닫힙니다. 원본과 과거 버전은 유지됩니다.</p>${fresh.release
+      ui("Create release"),
+      input("ds", ui("Target dataset ID"), derived ? from.dataset : "") +
+        input("name", ui("Title"), derived ? from.title : "") +
+        `<label>${ui("Referenced artifacts (optional)")}<select multiple id="releaseAssets">${assetOptions(available)}</select></label><p>${ui("Select input versions. Publishing closes selected drafts in the original view. Sources and previous versions stay intact.")}</p>${fresh.release
           .map((r) => {
             const drafts = Object.keys(r.episodes).filter(
               (id) => fresh.drafts[r.release + "/" + id],
             );
             return `<div class="ws-box"><label class="inline"><input type="checkbox" name="parent" value="${r.release}" ${from?.release === r.release ? "checked" : ""}>${html(r.title)} · ${r.release}</label>
- ${drafts.map((id) => `<label class="inline"><input type="checkbox" name="draft" value="${r.release}/${id}" ${from?.release === r.release ? "checked" : ""}>초안 v${fresh.drafts[r.release + "/" + id]} · ${html(r.episodes[id].title)}</label>`).join("")}</div>`;
+ ${drafts.map((id) => `<label class="inline"><input type="checkbox" name="draft" value="${r.release}/${id}" ${from?.release === r.release ? "checked" : ""}>${ui("Draft v")}${fresh.drafts[r.release + "/" + id]} · ${html(r.episodes[id].title)}</label>`).join("")}</div>`;
           })
           .join("")}`,
       async () => {
@@ -835,17 +846,19 @@ namespace Workspace {
           );
         const parents = checked("parent"),
           dataset = value("ds");
-        if (!parents.length) throw Error("입력을 선택하세요.");
+        if (!parents.length) throw Error(ui("Select an input."));
         const drafts: Record<string, number> = {};
         for (const chosen of checked("draft")) {
           const [ref, id] = chosen.split("/");
           if (!parents.includes(ref))
-            throw Error("초안이 속한 입력 버전을 선택하세요.");
+            throw Error(ui("Select the input version for this draft."));
           drafts[id] = fresh.drafts[chosen];
         }
         const old = fresh.dataset.find((d) => d.dataset === dataset);
         if (old && old.dataset !== from?.dataset)
-          throw Error("기존 조합은 해당 데이터셋에서 새 버전을 발행하세요.");
+          throw Error(
+            ui("Publish another version from the original combined dataset."),
+          );
         const result = await api<Release>("derive", {
           dataset,
           title: value("name"),
@@ -858,13 +871,13 @@ namespace Workspace {
         });
         go("data/" + result.release);
       },
-      "릴리스 발행",
+      ui("Publish release"),
     );
   }
   function notes() {
     return info.draft.notes ?? info.annotations;
   }
-  const kind = (v: string) => (v === "caption" ? "캡션" : "서브태스크");
+  const kind = (v: string) => (v === "caption" ? ui("Caption") : ui("Subtask"));
   let filter = "all";
   async function saveNotes(list: Note[] | null) {
     info.draft = await api<Draft>("draft", {
@@ -880,11 +893,11 @@ namespace Workspace {
   function editNote(id = -1) {
     const n = notes()[id] ?? { start: i, end: i, type: "subtask", text: "" };
     modal(
-      id < 0 ? "주석 추가" : "주석 편집",
-      `<label>유형<select id="nt">${opt("subtask", "서브태스크") + opt("caption", "캡션", n.type === "caption")}</select></label>${input("begin", "시작 행", String(n.start)) + input("last", "마지막 행 (포함)", String(n.end))}<label>내용<textarea id="words" maxlength="4096">${html(n.text)}</textarea></label>${id < 0 ? "" : btn("deleteNote", "초안에서 삭제")}`,
+      id < 0 ? ui("Add annotation") : ui("Edit annotation"),
+      `<label>${ui("Type")}<select id="nt">${opt("subtask", ui("Subtask")) + opt("caption", ui("Caption"), n.type === "caption")}</select></label>${input("begin", ui("First row"), String(n.start)) + input("last", ui("Last row (inclusive)"), String(n.end))}<label>${ui("Text")}<textarea id="words" maxlength="4096">${html(n.text)}</textarea></label>${id < 0 ? "" : btn("deleteNote", ui("Delete from draft"))}`,
       async () => {
         if (!/^\d+$/.test(value("begin")) || !/^\d+$/.test(value("last")))
-          throw Error("행 번호는 0 이상의 정수입니다.");
+          throw Error(ui("Row numbers must be nonnegative integers."));
         const note: Note = {
           type: value("nt") === "caption" ? "caption" : "subtask",
           start: +value("begin"),
@@ -898,7 +911,7 @@ namespace Workspace {
         await saveNotes(next);
         setFrame(note.start);
       },
-      "초안에 저장",
+      ui("Save draft"),
     );
     if (id >= 0)
       click("deleteNote", () => saveNotes(notes().filter((_, j) => j !== id)));
@@ -908,9 +921,9 @@ namespace Workspace {
       .map((item, id) => ({ item, id }))
       .sort((a, b) => a.item.start - b.item.start)
       .filter((x) => filter === "all" || x.item.type === filter);
-    panels.notes.innerHTML = `<div class="ws-tools"><select id="noteType">${opt("all", "전체 주석") + opt("subtask", "서브태스크") + opt("caption", "캡션")}</select>${btn("addNote", "＋ 추가")}</div>
- <div class="ws-lines">${visible.map(({ item, id }) => `<div class="ws-entry ${item.type}" data-note="${id}"><button id="jump${id}"><small>${kind(item.type)}　#${item.start} – ${item.end}</small>${html(item.text)}</button>${btn("edit" + id, "편집")}</div>`).join("") || "<p>이 구간에 필요한 주석을 추가하세요.</p>"}</div>
- <div class="ws-tools"><small>${info.draft.notes ? "초안 v" + info.draft.revision : "발행본"}</small>${info.draft.notes ? btn("discard", "폐기") : ""}${btn("publish", "릴리스 만들기")}</div>`;
+    panels.notes.innerHTML = `<div class="ws-tools"><select id="noteType">${opt("all", ui("All annotations")) + opt("subtask", ui("Subtask")) + opt("caption", ui("Caption"))}</select>${btn("addNote", ui("＋ Add"))}</div>
+ <div class="ws-lines">${visible.map(({ item, id }) => `<div class="ws-entry ${item.type}" data-note="${id}"><button id="jump${id}"><small>${kind(item.type)}　#${item.start} – ${item.end}</small>${html(item.text)}</button>${btn("edit" + id, ui("Edit"))}</div>`).join("") || `<p>${ui("Add annotations for this interval.")}</p>`}</div>
+ <div class="ws-tools"><small>${info.draft.notes ? ui("Draft v") + info.draft.revision : ui("Published")}</small>${info.draft.notes ? btn("discard", ui("Discard")) : ""}${btn("publish", ui("Create release"))}</div>`;
     const selector = node<HTMLSelectElement>("#noteType");
     selector.value = filter;
     selector.onchange = () => {
@@ -929,10 +942,10 @@ namespace Workspace {
     if (info.draft.notes)
       click("discard", () =>
         modal(
-          "초안을 폐기할까요?",
-          "<p>발행 당시의 주석으로 돌아갑니다.</p>",
+          ui("Discard this draft?"),
+          `<p>${ui("This restores the published annotations.")}</p>`,
           () => saveNotes(null),
-          "폐기",
+          ui("Discard"),
         ),
       );
     click("publish", () => compose(release));
@@ -998,13 +1011,14 @@ namespace Workspace {
     return {
       tree: split(left, right, "x", 0.59),
       revision: 0,
-      name: "기본 보기",
+      name: "Default view",
       axis: 0,
       author: "RobotOps",
       created: "",
     };
   }
   let writing = false;
+  Preferences.canReload = () => !writing && !pendingSettings;
   // Coalesce picker changes during a slow SSH save, retaining the new
   // revision as the optimistic lock for the final selection.
   let pendingSettings: Layout | null = null;
@@ -1025,7 +1039,7 @@ namespace Workspace {
         pendingSettings = settings;
         return;
       }
-      toast("저장 중입니다. 완료 후 다시 시도하세요.");
+      toast(ui("Saving. Try again when complete."));
       return;
     }
     const revision = name === active.name ? active.revision : 0;
@@ -1033,14 +1047,14 @@ namespace Workspace {
       name === active.name &&
       revision !== info.layouts[active.name].at(-1)!.revision
     ) {
-      toast("과거 구성은 새 이름으로 저장하세요.");
+      toast(ui("Save historical layouts under a new name."));
       paint();
       return;
     }
     writing = true;
     node<HTMLSelectElement>("#layoutPick").disabled = true;
     const status = node("#saved");
-    status.textContent = "저장 중…";
+    status.textContent = ui("Saving…");
     try {
       const next = await api<Layout>("layout", {
         ...selection(),
@@ -1068,7 +1082,7 @@ namespace Workspace {
       }
     } catch (err) {
       pendingSettings = null;
-      status.textContent = "저장 실패";
+      status.textContent = ui("Save failed");
       paint();
       fail(err);
     } finally {
@@ -1100,36 +1114,44 @@ namespace Workspace {
   }
   function controls() {
     const toolbar = node("#workspaceTools");
-    toolbar.innerHTML = `<select id="episodePick" aria-label="에피소드">${Object.entries(
+    toolbar.innerHTML = `<select id="episodePick" aria-label="${ui("Episode")}">${Object.entries(
       release.episodes,
     )
       .map(([id, v]) => opt(id, v.title, id === eid))
       .join("")}</select>
- <select id="layoutPick" aria-label="화면 구성">${Object.keys(info.layouts)
-   .map((k) => opt(k, k, k === active.name))
+ <select id="layoutPick" aria-label="${ui("View layout")}">${Object.keys(
+   info.layouts,
+ )
+   .map((k) =>
+     opt(
+       k,
+       info.layouts[k].at(-1)?.revision === 0 ? ui("Default view") : k,
+       k === active.name,
+     ),
+   )
    .join(
      "",
-   )}</select>${btn("clone", "＋ 새 구성")}${btn("past", "이력 v" + active.revision)}
- <span id="saved">${active.revision ? "✓ 저장됨" : "자동 배치"}</span><span class="space"></span>${btn("derive", "릴리스 만들기")}${btn("addPanel", "＋ 패널 추가", "go")}`;
+   )}</select>${btn("clone", ui("＋ New layout"))}${btn("past", ui("History v") + active.revision)}
+ <span id="saved">${active.revision ? ui("✓ Saved") : ui("Auto layout")}</span><span class="space"></span>${btn("derive", ui("Create release"))}${btn("addPanel", ui("＋ Add panel"), "go")}`;
     node("#episodePick").onchange = () =>
       go("data/" + release.release + "/" + value("episodePick"));
     node("#layoutPick").onchange = () =>
       use(info.layouts[value("layoutPick")].at(-1)!);
     click("clone", () =>
-      modal("새 화면 구성", input("viewName", "이름"), () =>
+      modal(ui("New layout"), input("viewName", ui("Name")), () =>
         commit(active.tree, value("viewName")),
       ),
     );
     click("past", () => {
       const versions = info.layouts[active.name];
       modal(
-        "화면 구성 이력",
+        ui("Layout history"),
         versions
           .slice()
           .reverse()
           .map(
             (l) =>
-              `<div class="ws-row">${chip("v" + l.revision)} ${html(l.author)} ${html(l.created.slice(0, 16))}${btn("restore" + l.revision, "이 배치로 복원")}</div>`,
+              `<div class="ws-row">${chip("v" + l.revision)} ${html(l.author)} ${html(l.created.slice(0, 16))}${btn("restore" + l.revision, ui("Restore this layout"))}</div>`,
           )
           .join("") + pre(active),
       );
@@ -1142,12 +1164,12 @@ namespace Workspace {
       const shown = leaves(active.tree),
         unused = paneKeys.filter((p) => !shown.includes(p));
       if (!unused.length) {
-        toast("모든 패널이 열려 있습니다.");
+        toast(ui("All panels are open."));
         return;
       }
       modal(
-        "패널 추가",
-        `<label>추가할 패널<select id="newPanel">${unused.map((p) => opt(p, names[p])).join("")}</select></label><label>기준 패널<select id="anchor">${shown.map((p) => opt(p, names[p])).join("")}</select></label><select id="dir">${opt("x", "오른쪽") + opt("y", "아래")}</select>`,
+        ui("Add panel"),
+        `<label>${ui("Panel")}<select id="newPanel">${unused.map((p) => opt(p, names[p])).join("")}</select></label><label>${ui("Relative to")}<select id="anchor">${shown.map((p) => opt(p, names[p])).join("")}</select></label><select id="dir">${opt("x", ui("Right")) + opt("y", ui("Below"))}</select>`,
         () => {
           const anchor = value("anchor") as Panel;
           return commit(
@@ -1162,7 +1184,7 @@ namespace Workspace {
             )!,
           );
         },
-        "추가",
+        ui("Add"),
       );
     });
   }
@@ -1182,7 +1204,7 @@ namespace Workspace {
     const r = release;
     shell(
       r.title,
-      `<div id="workspaceTools" class="ws-tools"></div><div id="board"><p>릴리스와 원본 대조 중…</p></div>`,
+      `<div id="workspaceTools" class="ws-tools"></div><div id="board"><p>${ui("Verifying release against sources…")}</p></div>`,
       tabs(false),
       true,
     );
@@ -1197,14 +1219,14 @@ namespace Workspace {
     );
     await choose(id, previous);
     if (!e || e.id !== id)
-      throw Error($("error").textContent || "시연을 열 수 없습니다.");
+      throw Error($("error").textContent || ui("Could not open recording."));
     if (!e.workspace) throw Error("No pinned selection");
     info = { ...e.workspace, frames: e.t.length };
     if (
       query.has("row") &&
       (!Number.isInteger(previous) || previous < 0 || previous >= info.frames)
     )
-      throw Error("행 범위를 확인하세요.");
+      throw Error(ui("Check the row range."));
     $("region").hidden = true;
     panels.image.append(caption);
     const defaults = defaultLayout();
@@ -1219,16 +1241,15 @@ namespace Workspace {
       requested ??
       (recent?.episode === eid ? (recent.name ?? defaults.name) : null);
     const picked = versions.find((v) => v.name === label);
-    if (requested && !picked)
-      throw Error("요청한 화면 구성을 찾을 수 없습니다.");
+    if (requested && !picked) throw Error(ui("Layout not found."));
     const version = query.get("revision");
     if (version) {
       const entry =
         picked &&
         info.layouts[picked.name].find((v) => v.revision === Number(version));
-      if (!requested || !entry) throw Error("요청한 화면 이력이 없습니다.");
+      if (!requested || !entry) throw Error(ui("Layout revision not found."));
       use(entry);
-      toast("과거 구성입니다. 새 구성으로 저장할 수 있습니다.");
+      toast(ui("Historical layout. Save a copy to edit it."));
     }
     renderNotes();
     if (!version) use(picked ?? versions[0]);
@@ -1300,7 +1321,7 @@ namespace Workspace {
           `${html(g.name)} · ${g.percent ?? "—"}% · VRAM ${g.used_mib} / ${g.total_mib} MiB`,
       )
       .join("<br>");
-    return `<div class="machine-stats"><div>CPU<b>${m.cpu_percent}% · ${m.cores} cores</b></div><div>RAM 여유<b>${bytes(m.ram.available)} / ${bytes(m.ram.total)}</b></div><div>아티팩트 공간 여유<b>${bytes(m.disk.artifacts.free)}</b></div><div>GPU<b>${gpu || "정보 없음"}</b></div></div>`;
+    return `<div class="machine-stats"><div>CPU<b>${m.cpu_percent}% · ${m.cores} cores</b></div><div>${ui("Free RAM")}<b>${bytes(m.ram.available)} / ${bytes(m.ram.total)}</b></div><div>${ui("Free artifact space")}<b>${bytes(m.disk.artifacts.free)}</b></div><div>GPU<b>${gpu || ui("Unavailable details")}</b></div></div>`;
   }
   async function machineJobs(machine: string, focus = "") {
     type Job = { id: string; status: string; title?: string };
@@ -1308,8 +1329,8 @@ namespace Workspace {
       api<Job[]>("machine/jobs", { machine, request: { limit: 50 } });
     const jobs = await read();
     modal(
-      machine + " · 작업 큐",
-      `<div class="ws-row"><select id="remoteJob">${jobs.map((j) => opt(j.id, [j.status, j.title === j.id ? "" : j.title, j.id].filter(Boolean).join(" · "), j.id === focus)).join("") || opt("", "작업 없음")}</select>${btn("remoteSubmit", "＋ 작업 제출", "go")}</div><p id="jobState"></p><pre id="jobTail"></pre>`,
+      machine + ui(" · Job queue"),
+      `<div class="ws-row"><select id="remoteJob">${jobs.map((j) => opt(j.id, [j.status, j.title === j.id ? "" : j.title, j.id].filter(Boolean).join(" · "), j.id === focus)).join("") || opt("", ui("No jobs"))}</select>${btn("remoteSubmit", ui("＋ Submit job"), "go")}</div><p id="jobState"></p><pre id="jobTail"></pre>`,
     );
     const select = node<HTMLSelectElement>("#remoteJob"),
       output = node("#jobTail"),
@@ -1324,7 +1345,7 @@ namespace Workspace {
           { machine, request: { id: select.value, lines: 80 } },
         );
         if (seq !== rev) return;
-        state.textContent = log.status + " · 최근 80줄";
+        state.textContent = log.status + ui(" · Last 80 lines");
         output.textContent = log.text;
         if (["queued", "running"].includes(log.status))
           window.setTimeout(() => void refresh(seq), 1800);
@@ -1339,10 +1360,11 @@ namespace Workspace {
         "machine/catalog",
         { machine },
       );
-      if (!items.length) throw Error("해당 머신에 등록된 시연이 없습니다.");
+      if (!items.length)
+        throw Error(ui("No recordings registered on this machine."));
       modal(
-        machine + " · 원격 작업 제출",
-        `<label>시연<select id="jobSource">${items.map((x) => opt(x.id, x.title + " / " + x.id)).join("")}</select></label><label>작업<select id="jobKind">${opt("audit", "데이터 검사")}${opt("flow", "광류 추론 · 프레임 0, 1")}</select></label><label>실행<select id="jobMode">${opt("queue", "큐에만 추가")}${opt("launch", "추가하고 즉시 실행 시도")}</select></label><p>${html(machine)}에 작업 한 건을 생성합니다. 연결을 닫아도 작업은 취소되지 않습니다.</p>`,
+        machine + ui(" · Submit remote job"),
+        `<label>${ui("Recording")}<select id="jobSource">${items.map((x) => opt(x.id, x.title + " / " + x.id)).join("")}</select></label><label>${ui("Job")}<select id="jobKind">${opt("audit", ui("Data audit"))}${opt("flow", ui("Optical flow · Frames 0 and 1"))}</select></label><label>${ui("Execution")}<select id="jobMode">${opt("queue", ui("Queue only"))}${opt("launch", ui("Queue and try to start now"))}</select></label><p>${html(machine)}${ui(" will receive one job. Disconnecting does not cancel it.")}</p>`,
         async () => {
           const id = value("jobSource"),
             step =
@@ -1358,10 +1380,10 @@ namespace Workspace {
             },
           );
           dialog.close();
-          toast(result.warning || "제출됨 · " + result.id);
+          toast(result.warning || ui("Submitted · ") + result.id);
           await machineJobs(machine, result.id);
         },
-        "제출",
+        ui("Submit"),
       );
     });
   }
@@ -1376,33 +1398,33 @@ namespace Workspace {
         : "workspace?machine=" + encodeURIComponent(name);
     const local = {
       machine: "local",
-      host: "이 컴퓨터",
+      host: ui("This computer"),
       enabled: true,
       connected: true,
     };
     const all = [local, ...profiles];
     shell(
       "Machines",
-      `<div class="ws-row"><h1>머신</h1>${btn("machineAdd", "＋ SSH 머신 등록", "go")}</div>
+      `<div class="ws-row"><h1>${ui("Machines")}</h1>${btn("machineAdd", ui("＋ Add SSH machine"), "go")}</div>
     <div class="machine-grid">${all
       .map(({ machine: name, host, connected, enabled }, i) => {
         const d = scopes.find((s) => s.machine === name);
-        return `<div class="ws-box"><div class="ws-row"><h2>${html(name)}</h2>${chip(!i ? "LOCAL" : connected ? "SSH 연결됨" : enabled ? "요청 시 연결" : "연결 해제")}</div>
+        return `<div class="ws-box"><div class="ws-row"><h2>${html(name)}</h2>${chip(!i ? "LOCAL" : connected ? ui("SSH connected") : enabled ? ui("Connect on demand") : ui("Disconnect"))}</div>
       <small>${html(host)}${d ? "　·　" + html(d.metrics.system) + "　·　v" + html(d.metrics.version) : ""}</small>
-      ${d ? resources(d) : "<p>연결하면 메타데이터를 가져옵니다.</p>"}
-      <small>${d ? (i ? "캐시 · " : "조회 · ") + html(new Date(d.synced).toLocaleString()) : "동기화 전"}</small>
-      <div class="ws-row">${enabled ? `<a href="${base(name)}">워크스페이스 열기 ↗</a>` : "<span></span>"}${i && enabled ? btn("jobs" + i, "작업 큐") + btn("off" + i, "연결 해제") : ""}${btn("sync" + i, enabled ? "새로 고침" : "연결", enabled ? "" : "go")}</div></div>`;
+      ${d ? resources(d) : `<p>${ui("Connect to fetch metadata.")}</p>`}
+      <small>${d ? (i ? ui("Cached · ") : ui("Fetched · ")) + html(new Date(d.synced).toLocaleString()) : ui("Not synced")}</small>
+      <div class="ws-row">${enabled ? `<a href="${base(name)}">${ui("Open workspace ↗")}</a>` : "<span></span>"}${i && enabled ? btn("jobs" + i, ui("Job queue")) + btn("off" + i, ui("Disconnect")) : ""}${btn("sync" + i, enabled ? ui("Refresh status") : ui("Connect"), enabled ? "" : "go")}</div></div>`;
       })
       .join("")}</div>
-    <div class="ws-row"><h2>통합 검색</h2><select id="machineFilter">${opt("", "모든 유형")}${["Project", "Release", "Run", "Artifact"].map((t) => opt(t, t)).join("")}</select><input type="search" id="machineSearch" placeholder="머신, ID, 이름, 태그" aria-label="통합 검색"></div>
-    <p>원격 목록은 마지막 동기화 기준입니다. 원본 확인과 편집은 해당 머신에서 진행됩니다.</p><div id="machineRows"></div>`,
+    <div class="ws-row"><h2>${ui("Search across machines")}</h2><select id="machineFilter">${opt("", ui("All types"))}${["Project", "Release", "Run", "Artifact"].map((t) => opt(t, t)).join("")}</select><input type="search" id="machineSearch" placeholder="${ui("Machine, ID, name or tag")}" aria-label="${ui("Search across machines")}"></div>
+    <p>${ui("Remote results reflect the last sync. Verification and editing run on the owning machine.")}</p><div id="machineRows"></div>`,
     );
     click("machineAdd", () =>
       modal(
-        "SSH 머신 등록",
-        input("machineName", "머신 ID") +
-          input("machineHost", "기존 SSH 별칭") +
-          `<p>신뢰할 수 있는 호스트 키와 비대화형 SSH 로그인이 필요합니다. 원격 PATH에 같은 버전의 robotctl을 설치하세요. 사용자 지정 경로는 Operations의 machine add에서 설정하세요.</p>`,
+        ui("Add SSH machine"),
+        input("machineName", ui("Machine ID")) +
+          input("machineHost", ui("Existing SSH alias")) +
+          `<p>${ui("Requires a trusted host key and noninteractive SSH login. Install the same robotctl version on the remote PATH. Set custom paths in Operations using machine add.")}</p>`,
         async () => {
           await api("machine/add", {
             machine: value("machineName"),
@@ -1410,13 +1432,13 @@ namespace Workspace {
           });
           location.reload();
         },
-        "등록",
+        ui("Register"),
       ),
     );
     all.forEach(({ machine, enabled }, i) => {
       const act = async (action: string) => {
         if (i) {
-          toast(machine + " · 요청 중…");
+          toast(machine + ui(" · Requesting…"));
           await api("machine/" + action, { machine });
         }
         location.reload();
@@ -1447,8 +1469,8 @@ namespace Workspace {
           const body = `${chip(s.machine)}<div><b>${html(title)}</b><small>${kind}　·　${html(desc)}</small></div>`;
           rows.push(
             live
-              ? `<a class="ws-item" href="${html(base(s.machine) + "#" + path)}">${body}<span>열기　›</span></a>`
-              : `<div class="ws-box ws-item">${body}<span>캐시</span></div>`,
+              ? `<a class="ws-item" href="${html(base(s.machine) + "#" + path)}">${body}<span>${ui("Open　›")}</span></a>`
+              : `<div class="ws-box ws-item">${body}<span>${ui("Cache")}</span></div>`,
           );
         };
         s.project.forEach((p) =>
@@ -1477,7 +1499,7 @@ namespace Workspace {
         );
       }
       node("#machineRows").innerHTML =
-        rows.join("") || "<p>표시할 항목이 없습니다.</p>";
+        rows.join("") || `<p>${ui("Nothing to display.")}</p>`;
     }
     node("#machineSearch").oninput = draw;
     node("#machineFilter").onchange = draw;
@@ -1503,11 +1525,11 @@ namespace Workspace {
     if (route === "settings") {
       const paths = await api<Record<string, string>>("settings");
       shell(
-        "Settings",
-        `<h1>${remoteMachine ? html(remoteMachine) : "로컬"} 작업 공간</h1><div class="ws-box"><h2>저장 위치</h2>${pre(paths)}<p>원본은 외부 경로에서 읽습니다. 프로젝트, 릴리스, 초안과 화면 구성은 해당 머신의 SQLite에 저장합니다.</p></div>
-        <div class="ws-box"><h2>CLI 및 AI 연결</h2><p>동일한 ROBOTOPS_HOME을 사용하세요. 경로를 바꾸려면 실행 환경을 설정한 뒤 다시 시작하세요.</p><pre>robotctl workspace settings
+        ui("Settings"),
+        `<h1>${remoteMachine ? html(remoteMachine) : ui("Local")} ${ui("workspace")}</h1><div class="ws-box"><h2>${ui("Language and appearance")}</h2>${Preferences.button}</div><div class="ws-box"><h2>${ui("Storage")}</h2>${pre(paths)}<p>${ui("RobotOps reads external sources and stores projects, releases, drafts and layouts in SQLite on their host.")}</p></div>
+        <div class="ws-box"><h2>${ui("CLI and AI tools")}</h2><p>${ui("Use the same ROBOTOPS_HOME. Restart after changing paths in the environment.")}</p><pre>robotctl workspace settings
 robotctl workspace schema
-robotctl mcp --probe</pre><a href="./">Viewer 열기 ↗</a></div>`,
+robotctl mcp --probe</pre><a href="./">${ui("Open Viewer ↗")}</a></div>`,
       );
       return;
     }
@@ -1518,14 +1540,15 @@ robotctl mcp --probe</pre><a href="./">Viewer 열기 ↗</a></div>`,
     if (route !== "data" && route !== "lineage") return datasets();
     release = rel(id);
     eid = ep || index.recent[id]?.episode || Object.keys(release.episodes)[0];
-    if (!Object.hasOwn(release.episodes, eid)) throw Error("잘못된 에피소드");
+    if (!Object.hasOwn(release.episodes, eid))
+      throw Error(ui("Invalid episode"));
     if (route === "lineage") return lineage();
     try {
       await viewer();
     } catch (error) {
       shell(
         release.title,
-        `<div class="ws-box"><h2>시연을 열 수 없습니다.</h2><p>${html(error)}</p>${link("lineage/" + id + "/" + eid, "리니지에서 원본 확인")}</div>`,
+        `<div class="ws-box"><h2>${ui("Could not open recording.")}</h2><p>${html(error)}</p>${link("lineage/" + id + "/" + eid, ui("Check sources in Lineage"))}</div>`,
         tabs(false),
       );
     }

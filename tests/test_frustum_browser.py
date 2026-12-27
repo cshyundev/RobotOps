@@ -128,7 +128,46 @@ def test_projection_switch_and_frame_alignment(browser, tmp_path):
             "lenses.length===3 && lenses.filter(l=>l.obj?.image.visible).length===2 && !gl.getContext().getError()"
         )
         assert page.evaluate("photos.map(p=>p.canvas.hidden)") == [False, True, False]
-        assert "자세 없음" in page.locator("#photos span").nth(1).inner_text()
+        assert "No pose" in page.locator("#photos span").nth(1).inner_text()
+        assert page.locator("html").get_attribute("lang") == "en"
+        assert page.locator("#review").inner_text() == "Review"
+        scene_data = "JSON.stringify([e.paths,e.calibration,e.labels,e.signals])"
+        original = page.evaluate(scene_data)
+        page.click(".display-toggle")
+        page.check("#pref-axes")
+        page.uncheck("#pref-grid")
+        for up, vector in [("y", [0, 1, 0]), ("down", [0, -1, 0]), ("z", [0, 0, 1])]:
+            page.select_option("#pref-up", up)
+            assert page.evaluate("cam.up.toArray()") == vector
+        assert page.evaluate(
+            "world.children.some(x=>x instanceof THREE.AxesHelper && x.visible)"
+        )
+        assert page.evaluate(
+            "world.children.some(x=>x instanceof THREE.GridHelper && !x.visible)"
+        )
+        for key in ("line", "point", "trace-0"):
+            page.locator("#pref-" + key).evaluate("""el=>{
+              el.value='#fa2288';
+              for(const type of ['input','change'])el.dispatchEvent(new Event(type));
+            }""")
+        page.wait_for_selector(".pref-status:text('Saved locally')")
+        assert page.evaluate("dots[0][0].material.color.getHexString()") == "fa2288"
+        assert page.evaluate(
+            "world.children.some(x=>x.type==='LineSegments' && x.material.color.getHexString()==='fa2288')"
+        )
+        assert page.evaluate("appearance.traces[0]") == "#fa2288"
+        assert page.evaluate(scene_data) == original
+        page.reload()
+        page.wait_for_selector('#photos[data-frame="1"]')
+        assert page.evaluate("dots[0][0].material.color.getHexString()") == "fa2288"
+        page.click(".display-toggle")
+        page.click(".pref-reset")
+        page.wait_for_selector(".pref-status:text('Saved locally')")
+        assert page.evaluate(
+            "appearance.up==='auto' && appearance.grid && !appearance.axes"
+        )
+        assert page.evaluate(scene_data) == original
+        page.keyboard.press("Escape")
         assert (
             page.evaluate(
                 "photos[0].canvas.getContext('2d').getImageData(64,32,1,1).data[3]"

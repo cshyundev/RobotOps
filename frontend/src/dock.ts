@@ -13,14 +13,14 @@ namespace Dock {
     | Panel
     | { direction: "x" | "y"; ratio: number; first: Tree; second: Tree };
   export const names: Record<Panel, string> = {
-    image: "카메라",
-    scene: "3D 장면",
-    signal: "신호",
-    signal2: "신호 2",
-    signal3: "신호 3",
-    checks: "검증 결과",
-    notes: "텍스트 주석",
-    values: "관측값",
+    image: ui("Camera"),
+    scene: ui("3D scene"),
+    signal: ui("Signals"),
+    signal2: ui("Signals 2"),
+    signal3: ui("Signals 3"),
+    checks: ui("Validation"),
+    notes: ui("Text annotations"),
+    values: ui("Values"),
   };
   export const leaves = (t: Tree): Panel[] =>
     typeof t === "string" ? [t] : [...leaves(t.first), ...leaves(t.second)];
@@ -88,7 +88,7 @@ namespace Dock {
           card.dataset.panel = t;
           card.style.minWidth = "260px";
           card.style.minHeight = "176px";
-          bar.title = "제목을 끌어 중앙에서 교환하거나 가장자리에서 분할";
+          bar.title = ui("Drag to the center to swap or to an edge to split");
           bar.ondblclick = (ev) => {
             if (!(ev.target instanceof HTMLButtonElement)) zoom.click();
           };
@@ -96,8 +96,8 @@ namespace Dock {
             el("strong", "⠿　" + names[t]),
             el("span", undefined, "space"),
           );
-          const zoom = el("button", expanded ? "복귀" : "⛶");
-          zoom.title = expanded ? "배치로 돌아가기" : "패널 확대";
+          const zoom = el("button", expanded ? ui("Restore") : "⛶");
+          zoom.title = expanded ? ui("Restore layout") : ui("Expand panel");
           zoom.onclick = () => {
             expanded = expanded ? null : t;
             paint();
@@ -105,7 +105,7 @@ namespace Dock {
           bar.append(zoom);
           if (pieces.length > 1) {
             const close = el("button", "×");
-            close.title = "패널 닫기";
+            close.title = ui("Close panel");
             close.onclick = () => void commit(substitute(tree, t, null)!);
             bar.append(close);
           }
@@ -164,7 +164,7 @@ namespace Dock {
         };
         set(t.ratio);
         group.append(a, grip, b);
-        grip.title = "끌어서 크기 조절";
+        grip.title = ui("Drag to resize");
         grip.onpointerdown = (ev) => {
           ev.preventDefault();
           grip.setPointerCapture(ev.pointerId);
@@ -262,7 +262,7 @@ namespace Dock {
     main.querySelector(".title")!.append(tools);
     const presets = new Map<string, Tree>([
       [
-        "기본 배치",
+        ui("Default layout"),
         split(
           split("image", "scene"),
           split("signal", "checks", "x", 0.61),
@@ -271,30 +271,33 @@ namespace Dock {
         ),
       ],
       [
-        "카메라 중심",
+        ui("Camera focus"),
         split("image", split("scene", "signal", "y", 0.58), "x", 0.64),
       ],
       [
-        "3D 중심",
+        ui("3D focus"),
         split("scene", split("image", "checks", "y", 0.6), "x", 0.68),
       ],
-      ["신호 중심", split("signal", split("image", "checks"), "y", 0.62)],
+      [
+        ui("Signal focus"),
+        split("signal", split("image", "checks"), "y", 0.62),
+      ],
     ]);
     const layout = el("select"),
-      add = el("button", "＋ 패널 추가"),
+      add = el("button", ui("＋ Add panel")),
       reset = el("button", "↺");
     layout.id = "layoutPick";
-    layout.ariaLabel = "화면 배치";
+    layout.ariaLabel = ui("Layout");
     add.id = "addPanel";
     reset.id = "resetLayout";
-    reset.title = "기본 배치로 초기화";
+    reset.title = ui("Reset layout");
     for (const name of presets.keys()) layout.add(new Option(name, name));
-    const custom = new Option("사용자 배치", "custom");
+    const custom = new Option(ui("Custom layout"), "custom");
     custom.disabled = true;
     layout.add(custom);
     tools.append(layout, reset, add);
     const key = "robotops.viewer.dock.v1";
-    let tree = presets.get("기본 배치")!;
+    let tree = presets.get(ui("Default layout"))!;
     try {
       const stored: unknown = JSON.parse(sessionStorage.getItem(key) ?? "null");
       if (valid(stored)) tree = stored;
@@ -314,20 +317,22 @@ namespace Dock {
         /* tab only */
       }
     }
-    reset.onclick = () => update(presets.get("기본 배치")!);
+    reset.onclick = () => update(presets.get(ui("Default layout"))!);
     layout.onchange = () => update(presets.get(layout.value)!);
     add.onclick = () => {
       const visible = leaves(tree);
       const unused = direct.filter((p) => !visible.includes(p));
       const dialog = el("dialog", undefined, "dock-dialog");
-      const close = el("button", "닫기");
+      const close = el("button", ui("Close"));
       close.onclick = () => dialog.close();
-      dialog.append(el("h2", "패널 추가"));
+      dialog.append(el("h2", ui("Add panel")));
       if (!unused.length) {
         dialog.append(
           el(
             "p",
-            "모든 패널이 열려 있습니다. 제목을 끌어 위치를 바꾸거나 신호 패널의 비교에서 그래프를 겹쳐 보세요.",
+            ui(
+              "All panels are open. Drag a title to move a panel or use Compare & filter to overlay signals.",
+            ),
           ),
           close,
         );
@@ -347,21 +352,21 @@ namespace Dock {
         }
         const item = select(
           "newPanel",
-          "추가할 패널",
+          ui("Panel"),
           unused.map((k) => [k, names[k]]),
         );
         const target = select(
           "anchor",
-          "기준 패널",
+          ui("Relative to"),
           visible.map((k) => [k, names[k]]),
         );
-        const dir = select("dir", "위치", [
-          ["x", "오른쪽"],
-          ["y", "아래"],
-          ["left", "왼쪽"],
-          ["top", "위"],
+        const dir = select("dir", ui("Position"), [
+          ["x", ui("Right")],
+          ["y", ui("Below")],
+          ["left", ui("Left")],
+          ["top", ui("Above")],
         ]);
-        const confirm = el("button", "추가");
+        const confirm = el("button", ui("Add"));
         confirm.id = "confirm";
         confirm.onclick = () => {
           const a = target.value as Panel,

@@ -22,7 +22,7 @@ function frameLinks(box, report, issue) {
         ? { report, key: issue.key, result: issue.revision }
         : null;
     if (!issue.count) {
-        const open = el("button", "시연 열기");
+        const open = el("button", ui("Open recording"));
         open.disabled = !issue.available;
         open.onclick = () => goToFrame(issue.id, null, null, reference);
         box.append(open);
@@ -49,7 +49,7 @@ function frameLinks(box, report, issue) {
             b.onclick = async () => {
                 for (const btn of pager.querySelectorAll("button"))
                     btn.disabled = true;
-                info.textContent = "조회 중…";
+                info.textContent = ui("Checking…");
                 const params = query({ ...reference, id: page.id, offset });
                 try {
                     const next = await get("issue-frames?" + params);
@@ -58,12 +58,12 @@ function frameLinks(box, report, issue) {
                 }
                 catch (err) {
                     if (pager.isConnected)
-                        box.replaceChildren(el("p", String(err) + " · 목록을 새로고침하세요.", "WARN"));
+                        box.replaceChildren(el("p", String(err) + ui(" · Refresh the list."), "WARN"));
                 }
             };
             return b;
         }
-        pager.append(control("처음", 0), control("이전", start - size), info, control("다음", start + size), control("마지막", Math.floor((page.count - 1) / size) * size));
+        pager.append(control(ui("First"), 0), control(ui("Previous"), start - size), info, control(ui("Next"), start + size), control(ui("Last"), Math.floor((page.count - 1) / size) * size));
         box.append(pager);
     }
     draw(issue);
@@ -72,14 +72,14 @@ function findingList(area, chosen, items) {
     const tools = el("div", undefined, "issueTools"), q = el("input"), status = el("select"), count = el("small");
     q.id = "issueQuery";
     q.type = "search";
-    q.placeholder = "시연 ID·제목·검사명 검색";
-    q.setAttribute("aria-label", "검토 목록 검색");
+    q.placeholder = ui("Search by ID, title or check");
+    q.setAttribute("aria-label", ui("Search review list"));
     status.id = "issueStatus";
-    status.setAttribute("aria-label", "검사 상태");
+    status.setAttribute("aria-label", ui("Check status"));
     for (const [value, name] of [
-        ["", "모든 상태"],
-        ["FAIL", "실패"],
-        ["WARN", "경고"],
+        ["", ui("All statuses")],
+        ["FAIL", ui("Failed")],
+        ["WARN", ui("Warnings")],
     ])
         status.add(new Option(name, value));
     count.setAttribute("aria-live", "polite");
@@ -87,16 +87,21 @@ function findingList(area, chosen, items) {
     area.append(tools);
     const entries = items.map((r) => {
         const row = el("div", undefined, "result"), detail = el("div"), buttons = el("div", undefined, "chips");
-        detail.append(el("em", r.status, r.status), el("strong", " " + r.title), el("p", r.key + " · " + r.note), el("small", r.id + (r.count ? "　·　문제 " + r.count.toLocaleString() + "행" : "")));
+        detail.append(el("em", r.status, r.status), el("strong", " " + r.title), el("p", r.key + " · " + diagnostic(r.note)), el("small", r.id +
+            (r.count
+                ? ui("　·　Issues · ") + r.count.toLocaleString() + ui(" rows")
+                : "")));
         row.append(detail, buttons);
         area.append(row);
         if (!r.available)
-            detail.append(el("p", "현재 목록에 없음", "WARN"));
+            detail.append(el("p", ui("Missing from catalog"), "WARN"));
         frameLinks(buttons, chosen, r);
         return {
             row,
             status: r.status,
-            text: [r.id, r.title, r.key, r.note].join(" ").toLowerCase(),
+            text: [r.id, r.title, r.key, r.note, diagnostic(r.note)]
+                .join(" ")
+                .toLowerCase(),
         };
     });
     function filter() {
@@ -109,30 +114,30 @@ function findingList(area, chosen, items) {
             if (!entry.row.hidden)
                 found++;
         }
-        count.textContent = found + " / " + entries.length + "건";
+        count.textContent = found + " / " + entries.length + (isKorean ? "건" : "");
     }
     q.oninput = filter;
     status.onchange = filter;
     filter();
 }
 function sourceCheck(area, report, item) {
-    const section = el("div", undefined, "auditSources"), button = el("button", "원본 대조"), status = el("small", "저장된 입력 정보와 현재 파일·검사 코드 비교");
+    const section = el("div", undefined, "auditSources"), button = el("button", ui("Verify sources")), status = el("small", ui("Compare files and validation code with saved inputs"));
     status.setAttribute("aria-live", "polite");
     const detail = el("div", undefined, "auditDifferences");
     const labels = {
-        unavailable: "현재 목록에 없음",
-        changed_source: "원본 변경",
-        changed_rules: "검사 코드 변경",
-        changed_source_and_rules: "원본과 검사 코드 변경",
-        unreadable: "접근 실패",
-        legacy_fingerprint: "이전 형식이라 구분 불가",
-        no_fingerprint: "저장된 지문 없음",
+        unavailable: ui("Missing from catalog"),
+        changed_source: ui("Source changed"),
+        changed_rules: ui("Checks changed"),
+        changed_source_and_rules: ui("Source and checks changed"),
+        unreadable: ui("Inaccessible"),
+        legacy_fingerprint: ui("Unknown in legacy format"),
+        no_fingerprint: ui("No stored fingerprint"),
     };
     section.append(button, status, detail);
     area.append(section);
     button.onclick = async () => {
         button.disabled = true;
-        status.textContent = "원본 대조 중…";
+        status.textContent = ui("Verifying sources…");
         detail.replaceChildren();
         try {
             const data = await get("audit-sources?" + new URLSearchParams({ report, rev: item.revision }));
@@ -142,13 +147,15 @@ function sourceCheck(area, report, item) {
             const unknown = differences.filter((d) => !d.reason.startsWith("changed_")).length;
             status.textContent =
                 unknown === item.total
-                    ? item.total + "편 대조 불가"
+                    ? item.total + ui(" unverified")
                     : matched +
                         " / " +
                         item.total +
-                        "편 일치" +
+                        ui(" matched") +
                         (differences.length
-                            ? " · 확인 필요 " + differences.length + "편"
+                            ? ui(" · Review needed · ") +
+                                differences.length +
+                                ui(" recordings")
                             : "");
             if (!differences.length)
                 return;
@@ -159,7 +166,7 @@ function sourceCheck(area, report, item) {
                 groups.get(d.reason).push(d.id);
             }
             for (const [reason, ids] of groups) {
-                const row = el("details"), summary = el("summary", (labels[reason] || reason) + " · " + ids.length + "편");
+                const row = el("details"), summary = el("summary", (labels[reason] || reason) + " · " + ids.length + ui(" recordings"));
                 row.open = differences.length <= 6;
                 row.append(summary, el("p", ids.join(", ")));
                 detail.append(row);
@@ -177,7 +184,7 @@ function sourceCheck(area, report, item) {
 function renderReview(obj) {
     const entries = Object.entries(obj.reports);
     if (!entries.length) {
-        block("저장된 검사가 없습니다.", "Validation 폴더에 audit 결과를 저장한 다음 새로고침하세요.");
+        block(ui("No saved checks."), ui("Save audit results to the Validation folder and refresh."));
         return;
     }
     const bar = el("div", undefined, "switch");
@@ -189,10 +196,10 @@ function renderReview(obj) {
         [...bar.querySelectorAll("button")].forEach((b) => b.classList.toggle("current", b.dataset.key === chosen));
         const item = obj.reports[chosen], stats = el("div", undefined, "stats");
         for (const [label, num] of [
-            ["검사한 시연", item.completed + " / " + (item.total ?? "…")],
-            ["검사한 행", item.rows.toLocaleString()],
-            ["실패 항목", item.checks.FAIL || 0],
-            ["경고 항목", item.checks.WARN || 0],
+            [ui("Recordings checked"), item.completed + " / " + (item.total ?? "…")],
+            [ui("Rows checked"), item.rows.toLocaleString()],
+            [ui("Failed checks"), item.checks.FAIL || 0],
+            [ui("Warning count"), item.checks.WARN || 0],
         ]) {
             let tile = el("div");
             tile.append(el("small", label), el("b", num));
@@ -201,45 +208,47 @@ function renderReview(obj) {
         area.append(stats);
         const busy = item.state === "running" || item.state === "changed";
         if (item.state === "running")
-            area.append(el("p", "검사 진행 중 · 마지막으로 저장된 수치입니다. 검사가 끝난 뒤 새로고침하세요.", "WARN"));
+            area.append(el("p", ui("Audit running. These are the last saved counts. Refresh when complete."), "WARN"));
         if (item.state === "changed")
-            area.append(el("p", "조회 중 검사 결과가 바뀌었습니다. 새로고침하세요.", "WARN"));
+            area.append(el("p", ui("Results changed during this request. Refresh to continue."), "WARN"));
         if (item.state === "incomplete")
-            area.append(el("p", "미완료 · 현재 실행 중인 검사가 없습니다. 같은 폴더와 검사 모드로 --resume을 지정하면 이어 갈 수 있습니다.", "WARN"));
+            area.append(el("p", ui("Incomplete. No audit is running. Use --resume with the same folder and mode."), "WARN"));
         if (item.updated === null) {
-            area.append(el("p", "첫 요약이 아직 저장되지 않았습니다."));
+            area.append(el("p", ui("Waiting for the first summary.")));
             return;
         }
-        area.append(el("p", "저장된 결과 · " +
+        area.append(el("p", ui("Saved checks · ") +
             new Date(item.updated * 1000).toLocaleString("ko-KR") +
-            (busy ? "" : "　 문제 행을 누르면 해당 시연으로 이동합니다.")));
+            (busy ? "" : ui("　Select a flagged row to open the recording."))));
         if (busy)
             return;
         area.append(el("p", item.presentation_episodes == null
-            ? "이전 검사 기록입니다. 영상 표시 시각 검사가 추가되기 전 결과일 수 있습니다."
-            : "영상 표시 시각으로 검사한 시연 " +
+            ? ui("Older results may predate video timestamp checks.")
+            : ui("Recordings checked for video timing · ") +
                 item.presentation_episodes +
-                "편"));
+                ui(" recordings")));
         if (item.unreadable)
-            area.append(el("p", "읽기 실패 " + item.unreadable + "편", "FAIL"));
+            area.append(el("p", ui("Read errors · ") + item.unreadable + ui(" recordings"), "FAIL"));
         if (item.consistent === false)
-            area.append(el("p", "세부 결과와 요약이 일치하지 않습니다. 검사 진행 상태와 결과 파일을 확인하세요.", "FAIL"));
+            area.append(el("p", ui("Details and summary disagree. Check audit status and results."), "FAIL"));
         if (item.html_changed)
-            area.append(el("p", "저장된 HTML이 없거나 바뀌었습니다. 화면은 JSON에서 읽은 결과입니다.", "FAIL"));
+            area.append(el("p", ui("The saved HTML changed or is missing. Showing the JSON results."), "FAIL"));
         if (item.without_digest)
-            area.append(el("p", "저장된 결과 해시가 없는 시연 " + item.without_digest + "편", "WARN"));
+            area.append(el("p", ui("Recordings missing a result hash · ") +
+                item.without_digest +
+                ui(" recordings"), "WARN"));
         if (item.complete && item.revision)
             sourceCheck(area, chosen, item);
         if (!item.issues.length &&
             item.complete !== false &&
             item.consistent !== false &&
             item.completed === item.total)
-            area.append(el("p", "현재 기록에 실패나 경고가 없습니다."));
+            area.append(el("p", ui("No failures or warnings in this report.")));
         if (item.issues.length)
             findingList(area, chosen, item.issues);
     }
     for (const [key, r] of entries) {
-        const b = el("button", r.deep ? "전체 디코딩" : "기본 검사");
+        const b = el("button", r.deep ? ui("Full decode") : ui("Basic checks"));
         b.dataset.key = key;
         b.onclick = () => draw(key);
         bar.append(b);
@@ -247,13 +256,13 @@ function renderReview(obj) {
     draw(entries[0][0]);
 }
 const jobNames = {
-    running: "실행 중",
-    queued: "대기",
-    failed: "실패",
-    interrupted: "중단",
-    cancelled: "취소",
-    completed: "완료",
-    unreadable: "읽기 실패",
+    running: ui("Running"),
+    queued: ui("Queued"),
+    failed: ui("Failed"),
+    interrupted: ui("Interrupted"),
+    cancelled: ui("Cancel"),
+    completed: ui("Complete"),
+    unreadable: ui("Read error"),
 };
 let jobFilter = { state: "", q: "", offset: 0 };
 function jobPage(next) {
@@ -262,15 +271,15 @@ function jobPage(next) {
 }
 function jobTools(obj) {
     jobFilter.offset = obj.offset;
-    const form = el("form", undefined, "jobTools"), q = el("input"), status = el("select"), submit = el("button", "검색"), reset = el("button", "초기화");
+    const form = el("form", undefined, "jobTools"), q = el("input"), status = el("select"), submit = el("button", ui("Search")), reset = el("button", ui("Reset"));
     q.type = "search";
     q.id = "jobQuery";
     q.value = jobFilter.q;
-    q.placeholder = "작업 ID 또는 제목";
-    q.setAttribute("aria-label", "작업 ID 또는 제목");
+    q.placeholder = ui("Job ID or title");
+    q.setAttribute("aria-label", ui("Job ID or title"));
     status.id = "jobState";
-    status.setAttribute("aria-label", "작업 상태");
-    status.add(new Option("전체 상태 · " + obj.total, ""));
+    status.setAttribute("aria-label", ui("Job status"));
+    status.add(new Option(ui("All states · ") + obj.total, ""));
     for (const [k, v] of Object.entries(jobNames))
         status.add(new Option(v + " · " + (obj.states[k] || 0), k));
     status.value = jobFilter.state;
@@ -293,7 +302,7 @@ function jobTools(obj) {
         b.onclick = () => jobPage({ offset });
         return b;
     }
-    bar.append(pageButton("이전 작업", from - obj.limit), info, pageButton("다음 작업", from + obj.limit));
+    bar.append(pageButton(ui("Previous jobs"), from - obj.limit), info, pageButton(ui("Next jobs"), from + obj.limit));
     const area = el("div", undefined, "jobSummary");
     const counts = obj.states;
     for (const key of [
@@ -307,22 +316,22 @@ function jobTools(obj) {
             continue;
         const b = el("button", jobNames[key] + " " + counts[key], key === status.value ? "current" : "");
         b.onclick = () => jobPage({ q: "", state: key, offset: 0 });
-        b.title = "전체 작업에서 " + jobNames[key] + "만 보기";
+        b.title = ui("Show ") + jobNames[key] + ui(" only");
         area.append(b);
     }
     $("drawerBody").append(area, form, bar);
 }
 function renderJobs(obj) {
     if (!obj.total) {
-        block("아직 실행한 작업이 없습니다.", "robotctl submit으로 작업을 시작할 수 있습니다.");
+        block(ui("No jobs yet."), ui("Start a job with robotctl submit."));
         return;
     }
     jobTools(obj);
     if (!obj.jobs.length)
-        block("검색 결과가 없습니다.", "상태나 검색어를 바꾸거나 초기화를 누르세요.");
+        block(ui("No results."), ui("Change the filters or reset the search."));
     for (const j of obj.jobs) {
         if (j.status === "unreadable") {
-            block(j.id, "작업 상태를 읽을 수 없습니다. state.json 파일을 확인하세요.");
+            block(j.id, ui("Cannot read job status. Check state.json."));
             continue;
         }
         const s = block(j.title || j.id, j.id +
@@ -330,14 +339,14 @@ function renderJobs(obj) {
             j.step +
             " / " +
             j.total +
-            " 단계 · " +
+            ui(" steps · ") +
             new Date(j.created).toLocaleString("ko-KR"));
         s.className = "jobCard";
         s.querySelector("h2").prepend(el("span", jobNames[j.status], "jobBadge " + j.status));
         if (j.waiting_for_models)
-            s.append(el("p", "이 뷰어 환경에는 " +
+            s.append(el("p", ui("Missing packages · ") +
                 obj.missing_model_packages.join(", ") +
-                " 패키지가 없습니다. 모델 환경에서 같은 ROBOTOPS_HOME으로 robotctl worker를 실행하세요.", "WARN"));
+                ui(". Run robotctl worker in the model environment using the same ROBOTOPS_HOME."), "WARN"));
         if (j.error)
             s.append(el("p", j.error, "FAIL"));
         let lastStep;
@@ -347,19 +356,19 @@ function renderJobs(obj) {
                 lastStep = m.step;
                 s.append(el("small", m.step +
                     1 +
-                    "단계 · " +
+                    ui(" steps · ") +
                     m.episode +
                     " · " +
-                    (m.camera || "기본 카메라") +
+                    (m.camera || ui("Default camera")) +
                     " · #" +
                     m.frames[0] +
-                    " 열기 · 입력 " +
+                    ui(" open · inputs ") +
                     m.frames.length +
-                    "개", "jobInput"));
+                    (isKorean ? "개" : ""), "jobInput"));
                 if (!available)
-                    s.append(el("p", "현재 목록에 없는 시연입니다.", "WARN"));
+                    s.append(el("p", ui("Recording missing from this catalog."), "WARN"));
                 if (!m.sealed)
-                    s.append(el("p", "완료된 단계의 검증 기록이 없습니다.", "WARN"));
+                    s.append(el("p", ui("No verification record for completed steps."), "WARN"));
             }
             const jump = (frame) => goToFrame(m.episode, frame, m.camera, {
                 job: j.id,
@@ -368,7 +377,7 @@ function renderJobs(obj) {
                 result: m.result,
                 frame,
             });
-            const b = el("button", m.task + " · " + m.device + (m.cache_hit ? " · 캐시" : "") + " ↗");
+            const b = el("button", m.task + " · " + m.device + (m.cache_hit ? ui(" · Cache") : "") + " ↗");
             b.title = m.episode + " #" + m.frames[0];
             b.onclick = () => jump(m.frames[0]);
             b.disabled = !available;
@@ -377,7 +386,7 @@ function renderJobs(obj) {
                 const pixels = m.foreground_pixels;
                 const empty = m.frames.filter((_, k) => pixels[k] === 0);
                 if (empty.length) {
-                    const open = el("button", "빈 마스크 " +
+                    const open = el("button", ui("Empty masks · ") +
                         empty.length +
                         " / " +
                         m.frames.length +
@@ -394,8 +403,8 @@ function renderJobs(obj) {
 }
 function renderNear(obj) {
     const ref = obj.reference;
-    const s = block("기준 프레임 #" + ref.frame, ref.cam +
-        " · 현재 위치에서 가장 가까운 색인 프레임을 사용합니다. 점수는 DINOv2 코사인 유사도입니다.");
+    const s = block(ui("Reference frame #") + ref.frame, ref.cam +
+        ui(" · Using the nearest indexed frame. Scores use DINOv2 cosine similarity."));
     for (const note of obj.warnings || [])
         s.append(el("p", note, "WARN"));
     const cards = el("div", undefined, "similar");
@@ -406,7 +415,7 @@ function renderNear(obj) {
         im.loading = "lazy";
         im.onerror = () => {
             b.disabled = true;
-            b.replaceChildren(el("strong", "영상 읽기 실패", "WARN"), el("div", r.title), el("small", r.cam + " · #" + r.frame), el("p", "결과를 새로고침하세요."));
+            b.replaceChildren(el("strong", ui("Video read failed"), "WARN"), el("div", r.title), el("small", r.cam + " · #" + r.frame), el("p", ui("Refresh results.")));
         };
         im.src =
             uri("frame", r.id) +
@@ -428,11 +437,11 @@ async function panel(which) {
     tabName = which;
     const seq = ++panelRequest;
     $("drawerName").textContent = {
-        near: "비슷한 장면",
-        review: "검토 목록",
-        jobs: "실험 기록",
+        near: ui("Similar frames"),
+        review: ui("Review"),
+        jobs: ui("Job history"),
     }[which];
-    $("drawerBody").replaceChildren(el("p", "불러오는 중…"));
+    $("drawerBody").replaceChildren(el("p", ui("Loading…")));
     if (!$("drawer").open)
         $("drawer").showModal();
     try {
@@ -460,7 +469,7 @@ async function panel(which) {
             return;
         $("drawerBody").replaceChildren(el("p", String(err), "WARN"));
         if (which === "jobs") {
-            const reset = el("button", "전체 작업 다시 불러오기");
+            const reset = el("button", ui("Reload all jobs"));
             reset.onclick = () => jobPage({ q: "", state: "", offset: 0 });
             $("drawerBody").append(reset);
         }
