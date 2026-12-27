@@ -108,11 +108,12 @@ def _series(e, *, packed=False):
     times = capture_difference(e.t, origin) if origin else e.t
     # The clock also drives playback and the lookup of label boundaries.
     axis = times.astype(float, copy=False)
-    timeline = (
-        axis.tolist()
-        if np.isfinite(axis).all()
-        else np.where(np.isfinite(axis), axis, None).tolist()
-    )
+    if packed and wire.numeric is not None and wire.supported(axis):
+        timeline = axis
+    elif np.isfinite(axis).all():
+        timeline = axis.tolist()
+    else:
+        timeline = np.where(np.isfinite(axis), axis, None).tolist()
     for k, v in e.arrays.items():
         if (
             not v.ndim

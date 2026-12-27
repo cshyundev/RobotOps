@@ -29,3 +29,26 @@ def test_native_array_json():
         wire.numeric(b"abc", 1)
     with pytest.raises(ValueError):
         wire.arrays({"unhandled": [np.inf]})
+
+
+@pytest.mark.parametrize(
+    "clock",
+    [
+        np.linspace(-0.003456789123, 9.876543211, 2048),
+        np.repeat([np.nan, np.inf, -np.inf, -0.0, 1e-22], 50),
+        np.arange(2048, dtype=np.uint64) + 2**63,
+    ],
+)
+def test_unrounded_clock_wire_parity(monkeypatch, clock):
+    from types import SimpleNamespace
+
+    from robotops.viewer import _series
+
+    episode = SimpleNamespace(t=clock, arrays={}, paths={}, robot={})
+    expected = _series(episode)
+    packed = _series(episode, packed=True)
+    if wire.numeric is not None:
+        assert isinstance(packed["t"], np.ndarray)
+    assert json.loads(wire.arrays(packed)) == expected
+    monkeypatch.setattr(wire, "numeric", None)
+    assert json.loads(wire.arrays(_series(episode, packed=True))) == expected
