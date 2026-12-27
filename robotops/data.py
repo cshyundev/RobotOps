@@ -656,9 +656,13 @@ def load(src):
         return Episode(src, np.arange(n) / rate, "nominal")
 
     if fam in {"Table", "Scene"}:
-        from .workspace_inputs import scene, table
+        from . import workspace_inputs
 
-        return scene(src) if fam == "Scene" else table(src)
+        return (
+            workspace_inputs.scene(src)
+            if fam == "Scene"
+            else workspace_inputs.table(src)
+        )
     if fam == "UMI":
         with np.load(p, allow_pickle=False) as d:
             rgb = d["camera0_rgb"]

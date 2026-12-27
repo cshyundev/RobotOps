@@ -123,9 +123,16 @@ class ViewRef(Selection):
     revision: Row = 0
 
 
+class Preference(Selection):
+    """Remember an episode and named view across browser sessions."""
+
+    name: Title | None = None
+
+
 class Project(Request):
     project: Id
     title: Title
+    repositories: list[Title] = Field(default_factory=list, max_length=64)
     goal: str = Field(default="", max_length=4096)
 
 
@@ -200,6 +207,8 @@ ACTIONS = {
     "draft": Draft,
     "layout": Layout,
     "restore": ViewRef,
+    "select": Preference,
+    "settings": Overview,
     "project": Project,
     "link": Link,
     "run": Run,

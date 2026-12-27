@@ -52,7 +52,7 @@ def test_mcp(tmp_path, monkeypatch):
         dict(rows=[dict(id=k, frame=1) for k in ("one", "two")]),
     )
     np.save(tmp_path / "Search/embeddings.npy", np.eye(2))
-    from robotops import workspace, util
+    from robotops import util, workspace
 
     monkeypatch.setattr(util, "STATE", tmp_path)
     item = workspace.execute(

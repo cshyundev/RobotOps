@@ -48,9 +48,15 @@ namespace Workspace {
   }
   interface Index {
     drafts: Record<string, number>;
+    recent: Record<string, { episode: string; name: string | null }>;
     dataset: Dataset[];
     release: Release[];
-    project: { project: string; title: string; goal: string }[];
+    project: {
+      project: string;
+      title: string;
+      goal: string;
+      repositories?: string[];
+    }[];
     link: { release: string; project: string; dataset: string }[];
     run: {
       run: string;
@@ -61,6 +67,8 @@ namespace Workspace {
       project: string;
       code: string;
       job: string | null;
+      registered: string;
+      manifests: Record<string, string>;
     }[];
     report: {
       title: string;
@@ -68,6 +76,7 @@ namespace Workspace {
       project: string;
       runs: string[];
       method: string;
+      digest: string;
     }[];
   }
   interface CheckResult {
@@ -183,7 +192,7 @@ namespace Workspace {
     app.innerHTML = `<div class="ws-side"><a class="ws-brand" href="#datasets"><span>◈</span> RobotOps</a>
  <small>WORKSPACE</small>${link("projects", "▤　Projects", section === "projects" ? "chosen" : "")}${link("datasets", "▱　Datasets", section === "datasets" ? "chosen" : "")}
  <small>공용 데이터셋</small><div class="ws-shortcuts">${index.dataset.map((d) => link("data/" + d.release, d.title, d.release === release?.release ? "chosen" : "")).join("")}</div>
- <div class="ws-foot"><a href="/">↗　Episode Inspector</a><small>●　LOCAL WORKSPACE</small></div></div>
+ <div class="ws-foot">${link("settings", "⚙　Settings")}<a href="/">↗　Episode Inspector</a><small>●　LOCAL WORKSPACE</small></div></div>
  <div class="ws-body"><div class="ws-top"><strong>${html(title)}</strong>${tabs}</div><div class="${wide ? "ws-wide" : "ws-content"}">${content}</div></div>`;
   }
   function datasetRow(r: Release) {
@@ -236,13 +245,18 @@ namespace Workspace {
           "프로젝트 만들기",
           input("pid", "ID") +
             input("name", "이름") +
-            input("goal", "연구 목표"),
+            input("goal", "연구 목표") +
+            input("repos", "저장소 경로 또는 URL (쉼표로 구분)"),
           async () => {
             let project = value("pid");
             await api("project", {
               project,
               title: value("name"),
               goal: value("goal"),
+              repositories: value("repos")
+                .split(",")
+                .map((v) => v.trim())
+                .filter(Boolean),
             });
             go("project/" + project);
           },
@@ -267,23 +281,46 @@ namespace Workspace {
     const records = runs
       .map(
         (x) =>
-          `<details class="ws-box"><summary>${html(x.experiment)}　${chip(x.run)}</summary><p>${html(x.summary)}</p>${x.inputs.map((ref) => link("lineage/" + ref, ref)).join("　")}${pre({ code: x.code, settings: x.settings, job: x.job })}</details>`,
+          `<details class="ws-box"><summary>${html(x.experiment)}　${chip(x.run)}</summary><p>${html(x.summary)}</p>${x.inputs.map((ref) => link("data/" + ref, ref) + "　" + link("lineage/" + ref, "리니지")).join("　")}<p>등록 시 확인 · ${html(x.registered)}</p>${pre({ code: x.code, settings: x.settings, job: x.job, manifests: x.manifests })}</details>`,
       )
       .join("");
     const inputs = links.map((x) => datasetRow(rel(x.release))).join("");
     const reportCards = reports
       .map(
         (x) =>
-          `<details class="ws-box"><summary>${html(x.title)}</summary><p>${html(x.method)}　·　${html(x.runs.join(", "))}</p><iframe loading="lazy" sandbox="allow-scripts" title="Report" src="/workspace-report?project=${project}&amp;report=${x.report}"></iframe></details>`,
+          `<details class="ws-box"><summary>${html(x.title)}</summary><p>${html(x.method)}　·　${link("project/" + project + "/runs", x.runs.join(", "))}</p><code>SHA-256　${html(x.digest)}</code>
+ <p>${[...new Set(runs.filter((r) => x.runs.includes(r.run)).flatMap((r) => r.inputs))].map((ref) => link("data/" + ref, ref) + "　" + link("lineage/" + ref, "리니지") + ` <span data-evidence="${ref}">검증 전</span>`).join("　")}</p><iframe loading="lazy" sandbox="allow-scripts" title="Report" src="/workspace-report?project=${project}&amp;report=${x.report}"></iframe></details>`,
       )
       .join("");
     shell(
       p.title,
-      `<p>${html(p.goal)}</p>${tab === "home" || tab === "inputs" ? '<div class="ws-row"><h2>연결된 릴리스</h2>' + btn("link", "연결 관리") + "</div>" + inputs : ""}
+      `<p>${html(p.goal)}</p>${p.repositories?.map((r) => `<code>${html(r)}</code>`).join(" ") || ""}${tab === "home" || tab === "inputs" ? '<div class="ws-row"><h2>연결된 릴리스</h2>' + btn("link", "연결 관리") + "</div>" + inputs : ""}
  ${tab === "home" || tab === "runs" ? '<div class="ws-row"><h2>실험 기록</h2>' + btn("addRun", "기존 실행 등록") + "</div>" + (records || "<p>외부 실행을 입력 릴리스에 연결하세요.</p>") : ""}
  ${tab === "home" || tab === "reports" ? "<h2>프로젝트 리포트</h2>" + (reportCards || "<p>robotctl workspace report로 HTML을 등록하세요.</p>") : ""}`,
       tabs,
     );
+    const evidence = new Map<string, Promise<CheckResult>>();
+    for (const item of app.querySelectorAll<HTMLElement>("[data-evidence]")) {
+      const ref = item.dataset.evidence!;
+      item.closest("details")!.addEventListener("toggle", async () => {
+        if (!item.closest("details")!.open) return;
+        item.textContent = "원본 확인 중…";
+        try {
+          if (!evidence.has(ref))
+            evidence.set(
+              ref,
+              api<CheckResult>("verify", { release: ref }).finally(() =>
+                evidence.delete(ref),
+              ),
+            );
+          const v = await evidence.get(ref)!;
+          item.textContent =
+            v.status === "match" ? "✓ 원본 일치" : "⚠ 과거 기록 · " + v.status;
+        } catch {
+          item.textContent = "⚠ 원본 미확인";
+        }
+      });
+    }
     if (tab === "inputs" || tab === "home")
       click("link", () =>
         modal(
@@ -535,12 +572,23 @@ namespace Workspace {
   }
   function follow() {
     if (!e || !info) return;
+    const sub = notes()
+      .filter((x) => x.type === "subtask" && x.start <= i && i <= x.end)
+      .map((x) => x.text);
+    $("sub").textContent =
+      [
+        ...sub,
+        ...e.checks
+          .filter((x) => x.frames.includes(i))
+          .map((x) => "⚠ " + x.key),
+      ].join(" · ") || "Frame " + i + " / " + e.clock;
     const hit = (x: Note) => x.start <= i && x.end >= i;
-    panels.notes
-      .querySelectorAll<HTMLElement>("[data-note]")
-      .forEach((row) =>
-        row.classList.toggle("live", hit(notes()[Number(row.dataset.note)])),
-      );
+    panels.notes.querySelectorAll<HTMLElement>("[data-note]").forEach((row) => {
+      const on = hit(notes()[Number(row.dataset.note)]);
+      if (on && !row.classList.contains("live") && row.offsetHeight)
+        row.scrollIntoView({ block: "nearest" });
+      row.classList.toggle("live", on);
+    });
     const row = Number($("photos").dataset.frame);
     caption.textContent = notes()
       .filter((x) => x.type === "caption" && x.start <= row && x.end >= row)
@@ -620,6 +668,14 @@ namespace Workspace {
       return;
     }
     const revision = name === active.name ? active.revision : 0;
+    if (
+      name === active.name &&
+      revision !== info.layouts[active.name].at(-1)!.revision
+    ) {
+      toast("과거 구성은 새 이름으로 저장하세요.");
+      paint();
+      return;
+    }
     writing = true;
     const status = node("#saved");
     status.textContent = "저장 중…";
@@ -653,14 +709,24 @@ namespace Workspace {
   function use(l: Layout) {
     active = l;
     expanded = null;
-    sessionStorage.setItem(pref(), l.name);
+    const recent = index.recent[release.release],
+      name = l.revision ? l.name : null;
+    if (recent?.episode !== eid || recent.name !== name) {
+      index.recent[release.release] = { episode: eid, name };
+      void api("select", { ...selection(), name }).catch(fail);
+    }
     if (current().cameras.length) {
       $("camera").value = l.camera || $("camera").options[0].value;
       cameras();
       if (scene && lenses.length) lensOptions();
     }
     if ($("channel").options.length) {
-      $("channel").value = l.signal || $("channel").options[0].value;
+      const signal = l.signal?.startsWith("capture_ts_ns.")
+        ? l.signal + " Δs"
+        : l.signal;
+      if (signal && !Object.hasOwn(current().signals, signal))
+        throw Error("요청한 신호가 없습니다.");
+      $("channel").value = signal || $("channel").options[0].value;
       dims();
       $("dim").value = String(l.axis);
       plotData();
@@ -870,12 +936,20 @@ namespace Workspace {
     deck.insertBefore(el("div"), $("scrub")).id = "noteTrack";
 
     const id = "ws:" + r.release + ":" + eid;
-    const previous = Number(sessionStorage.getItem(pref() + ":row") || 0);
+    const query = new URLSearchParams(location.hash.split("?")[1] || "");
+    const previous = Number(
+      query.get("row") ?? sessionStorage.getItem(pref() + ":row") ?? 0,
+    );
     await choose(id, previous);
     if (!e || e.id !== id)
       throw Error($("error").textContent || "시연을 열 수 없습니다.");
     if (!e.workspace) throw Error("No pinned selection");
     info = { ...e.workspace, frames: e.t.length };
+    if (
+      query.has("row") &&
+      (!Number.isInteger(previous) || previous < 0 || previous >= info.frames)
+    )
+      throw Error("행 범위를 확인하세요.");
     $("region").hidden = true;
     panels.image.append(caption);
     const defaults = defaultLayout();
@@ -884,19 +958,31 @@ namespace Workspace {
     const versions = Object.values(info.layouts)
       .map((arr) => arr.at(-1)!)
       .sort((a, b) => b.created.localeCompare(a.created));
-    const picked =
-      versions.find((v) => v.name === sessionStorage.getItem(pref())) ||
-      versions[0];
+    const recent = index.recent[r.release];
+    const requested = query.get("view");
+    const label =
+      requested ??
+      (recent?.episode === eid ? (recent.name ?? defaults.name) : null);
+    const picked = versions.find((v) => v.name === label);
+    if (requested && !picked)
+      throw Error("요청한 화면 구성을 찾을 수 없습니다.");
+    const version = query.get("revision");
+    if (version) {
+      const entry =
+        picked &&
+        info.layouts[picked.name].find((v) => v.revision === Number(version));
+      if (!requested || !entry) throw Error("요청한 화면 이력이 없습니다.");
+      use(entry);
+      toast("과거 구성입니다. 새 구성으로 저장할 수 있습니다.");
+    }
     renderNotes();
-    use(picked);
+    if (!version) use(picked ?? versions[0]);
     for (const id of ["camera", "channel", "dim"] as const)
       $(id).addEventListener("change", () => {
         const signal = $("channel").value;
-        const original =
-          Object.keys(current().signals).includes(signal) &&
-          !signal.endsWith(" Δs")
-            ? signal
-            : null;
+        const original = Object.hasOwn(current().signals, signal)
+          ? signal.replace(/^(capture_ts_ns\..*) Δs$/, "$1")
+          : null;
         void commit(active.tree, active.name, {
           ...active,
           camera: $("camera").value || null,
@@ -922,12 +1008,23 @@ namespace Workspace {
     node("header").style.display = "none";
     document.body.append(app, stash, dialog, notice);
     stash.append(...Object.values(panels));
-    const [route, id, ep] = location.hash.slice(1).split("/");
+    const [route, id, ep] = location.hash.slice(1).split("?")[0].split("/");
     index = await api<Index>("list");
+    if (route === "settings") {
+      const paths = await api<Record<string, string>>("settings");
+      shell(
+        "Settings",
+        `<h1>로컬 작업 공간</h1><div class="ws-box"><h2>저장 위치</h2>${pre(paths)}<p>원본은 외부 경로에서 읽습니다. 프로젝트, 릴리스, 초안과 화면 구성은 로컬 SQLite에 저장합니다.</p></div>
+        <div class="ws-box"><h2>CLI 및 AI 연결</h2><p>동일한 ROBOTOPS_HOME을 사용하세요. 경로를 바꾸려면 실행 환경을 설정한 뒤 다시 시작하세요.</p><pre>robotctl workspace settings
+robotctl workspace schema
+robotctl mcp --probe</pre><a href="/">Episode Inspector 열기 ↗</a></div>`,
+      );
+      return;
+    }
     if (route === "projects" || route === "project") return projectPage(id, ep);
     if (route !== "data" && route !== "lineage") return datasets();
     release = rel(id);
-    eid = ep || Object.keys(release.episodes)[0];
+    eid = ep || index.recent[id]?.episode || Object.keys(release.episodes)[0];
     if (!Object.hasOwn(release.episodes, eid)) throw Error("잘못된 에피소드");
     if (route === "lineage") return lineage();
     try {

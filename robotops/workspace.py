@@ -7,7 +7,15 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from . import data, util
-from .workspace_inputs import boundary, digest, encode, recordings, scan, stamps
+from .workspace_inputs import (
+    boundary,
+    digest,
+    encode,
+    recordings,
+    scan,
+    source_notes,
+    stamps,
+)
 from .workspace_schema import ACTIONS, WEB
 
 
@@ -59,7 +67,10 @@ class Store:
             d = json.loads(raw)
             if d["notes"] is not None:
                 drafts[ident] = d["revision"]
-        return {"drafts": drafts} | {
+        return {
+            "drafts": drafts,
+            "recent": {r["release"]: r for r in self.all("recent")},
+        } | {
             key: self.all(key)
             for key in ("dataset", "release", "project", "link", "run", "report")
         }
@@ -110,10 +121,13 @@ class Store:
         return self.source_release(spec, 0)
 
     def source_release(self, spec, previous):
-        body, _ = scan(spec)
+        body, snapshot = scan(spec)
         body["spec"] = spec
+        rows = {s.id: s for s in recordings(spec)}
         for entry in body["episodes"].values():
-            entry["notes"] = []
+            entry["notes"] = source_notes(rows[entry["source"]])
+        if stamps(boundary(spec, rows.values())) != snapshot:
+            raise ValueError("Source changed while reading its annotations")
         return self.publish(spec["dataset"], spec["title"], previous, body)
 
     def refresh(self, q):
@@ -251,6 +265,9 @@ class Store:
             if d["revision"] != version or d["notes"] is None:
                 raise ValueError("Draft changed. Reload.")
             entries[eid]["notes"] = d["notes"]
+            entries[eid]["annotation_revision"] = dict(
+                release=sources[eid], draft=version
+            )
             self.write(
                 "draft", ident, dict(revision=version + 1, notes=None), update=True
             )
@@ -293,7 +310,12 @@ class Store:
         )
 
     def sample(self, q):
-        from .viewer import clean
+        import numpy as np
+
+        def values(a):
+            if a.dtype.kind in "iub" or np.isfinite(a).all():
+                return a.tolist()
+            return np.where(np.isfinite(a), a, None).tolist()
 
         e, _ = self.open(q.release, q.episode)
         if q.start >= len(e):
@@ -303,11 +325,13 @@ class Store:
         for name in q.channels or e.arrays:
             a = e.arrays[name]
             if not a.ndim or len(a) != len(e) or a[sl].size > 12800:
+                if q.channels:
+                    raise ValueError(
+                        f"Select a smaller sample or a row-aligned signal: {name}"
+                    )
                 continue
-            rows[name] = (
-                a[sl].tolist() if a.dtype.kind in "iu" else clean(a[sl], precision=12)
-            )
-        return dict(clock=e.clock, start=q.start, t=e.t[sl].tolist(), channels=rows)
+            rows[name] = values(a[sl])
+        return dict(clock=e.clock, start=q.start, t=values(e.t[sl]), channels=rows)
 
     def draft(self, q):
         current = self.saved(q.release, q.episode)["draft"]
@@ -354,6 +378,20 @@ class Store:
     def restore(self, q):
         versions = self.saved(q.release, q.episode)["layouts"][q.name]
         return versions[q.revision - 1]
+
+    def settings(self, q):
+        return dict(
+            home=str(util.STATE),
+            workspace=str(util.STATE / "workspace" / "catalog.sqlite"),
+            sources=str(data.W),
+            bench=str(data.BENCH),
+        )
+
+    def select(self, q):
+        stored = self.saved(q.release, q.episode)
+        if q.name and q.name not in stored["layouts"]:
+            raise ValueError("Unknown view")
+        return self.write("recent", q.release, q.model_dump(), update=True)
 
     def project(self, q):
         return self.write("project", q.project, q.model_dump())
@@ -459,6 +497,7 @@ def execute(action, request, *, web=False):
         action
         in {
             "project",
+            "select",
             "link",
             "run",
             "report",

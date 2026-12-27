@@ -165,3 +165,65 @@ def test_scene(tmp_path, monkeypatch):
     r = execute("register", dict(dataset="vio", title="scene", path=str(folder)))
     e, _ = transact(lambda s: s.open("vio@r1", next(iter(r["episodes"]))))
     assert e.meta["point_count"] == 2 and e.paths["Camera"][1].tolist() == [1, 2, 3]
+
+
+def test_samples_preference_and_revisions(tmp_path, monkeypatch):
+    monkeypatch.setattr(util, "STATE", tmp_path / "state")
+    csv = tmp_path / "a.csv"
+    csv.write_text("time_s,reward\n1.2846166666666667,1.5438922378591855\n2,nan\n")
+    src = execute("register", dict(dataset="a", title="trial", path=str(csv)))
+    eid = next(iter(src["episodes"]))
+    sel = dict(release="a@r1", episode=eid)
+    sample = execute("sample", dict(**sel, count=2))
+    assert sample["t"][0] == 1.2846166666666667
+    assert sample["channels"]["reward"] == [1.5438922378591855, None]
+    for name in ["inspect", "draft"]:
+        execute(
+            "layout", dict(**sel, tree="signal", signal="reward", name=name, previous=0)
+        )
+    execute("select", dict(**sel, name="inspect"))
+    assert execute("list", {})["recent"][sel["release"]]["name"] == "inspect"
+    with pytest.raises(ValueError):
+        execute("select", dict(**sel, name="unknown"))
+    for i in [1, 2]:
+        execute(
+            "draft",
+            dict(
+                **sel,
+                notes=[dict(type="caption", start=1, end=1, text=f"v{i}")],
+                previous=0,
+            ),
+        )
+        r = execute(
+            "derive",
+            dict(
+                dataset="combined",
+                title="combined",
+                parents=[sel["release"]],
+                previous=i - 1,
+                drafts={eid: 1},
+            ),
+        )
+        sel["release"] = r["release"]
+    for i in [1, 2]:
+        assert (
+            execute("search", dict(release=f"combined@r{i}"))["items"][0]["text"]
+            == f"v{i}"
+        )
+
+
+def test_source_labels_use_half_open_native_clock(monkeypatch, tmp_path):
+    from robotops import data, workspace_inputs
+
+    src = data.Source("s", "G1", "G1", tmp_path / "traj.parquet")
+    ep = data.Episode(src, np.array([0.0, 0.1, 0.2, 0.3]), "measured")
+    ep.labels = [
+        dict(start_ms=100, end_ms=300, label="take"),
+        dict(start_ms=0, end_ms=100, label="view", type="caption"),
+    ]
+    monkeypatch.setattr(data, "load", lambda _: ep)
+    rows = workspace_inputs.source_notes(src)
+    assert [(n["type"], n["start"], n["end"]) for n in rows] == [
+        ("subtask", 1, 2),
+        ("caption", 0, 0),
+    ]

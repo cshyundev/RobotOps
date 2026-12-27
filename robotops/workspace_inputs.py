@@ -51,7 +51,18 @@ def boundary(spec, rows):
     if spec.get("path"):
         roots.add(Path(spec["path"]))
     for src in rows:
-        roots.update(dependencies(src))
+        deps = dependencies(src)
+        roots.update(deps)
+        for dep in deps:
+            if dep.suffix == ".urdf" and dep.is_file():
+                from .geometry import ET, _mesh_path
+
+                for mesh in ET.fromstring(dep.read_bytes()).findall(
+                    "link/visual/geometry/mesh"
+                ):
+                    path = _mesh_path(dep.parent, mesh)
+                    if path is not None:
+                        roots.add(path)
         roots.add(src.path.with_suffix(".cameras.json"))
         if re.fullmatch(r"[\w.-]+", src.id):
             roots.add(util.STATE / "cameras" / (src.id + ".json"))
@@ -116,6 +127,44 @@ def scan(spec):
     if before != stamps(roots) or rows != recordings(spec):
         raise ValueError("Source changed while scanning. Retry with a stable source.")
     return dict(files=files, episodes=episodes), before
+
+
+def source_notes(src):
+    """Map native half-open times to inclusive episode rows, retaining source bytes."""
+    if src.family != "G1" and not (
+        src.path.suffix.lower() == ".mp4"
+        and src.options.get("annotation", src.path.with_suffix(".json")).is_file()
+    ):
+        return []
+    from .checks import label_spans, wide_integer
+    from .data import capture_difference
+    from .workspace_schema import Note
+
+    ep = data.load(src)
+    if not len(ep) or ep.clock == "index" or not ep.labels:
+        return []
+    origin = int(ep.t[0]) if wide_integer(ep.t) else 0
+    times = (capture_difference(ep.t, origin) if origin else ep.t.astype(float)) * 1000
+    if not np.isfinite(times).all() or not np.all(np.diff(times) > 0):
+        return []
+    spans, invalid = label_spans(ep.labels, origin * 1000)
+    notes = []
+    for i, entry in enumerate(ep.labels):
+        if i in invalid:
+            continue
+        a, b = map(int, np.searchsorted(times, spans[i]))
+        label = entry.get("label")
+        if a < b and isinstance(label, str) and label.strip():
+            notes.append(
+                Note(
+                    start=a,
+                    end=b - 1,
+                    text=label,
+                    type="caption" if entry.get("type") == "caption" else "subtask",
+                    author="source",
+                ).model_dump()
+            )
+    return notes
 
 
 def table(src):
