@@ -1,42 +1,24 @@
 # RobotOps installation and first launch for agents
 
-Use this runbook for an initial installation, a first launch, or a restart of RobotOps 0.36.0. Follow the matching host section only. Use the same Git revision on all hosts when possible. The setup guide lives on `main` after the original `v0.36.0` tag. The package version is unchanged.
+Use this runbook for an initial installation, a first launch, or a restart of RobotOps 0.36.0. This runbook covers Linux workstations and Linux GPU servers. Windows setup is deferred. For macOS, use the [desktop guide](../macos/README.md). Use the same Git revision on all hosts when possible. The setup guide lives on `main` after the original `v0.36.0` tag. The package version is unchanged.
 
 ## 1. Identify the role before installing
 
 | Host | Execution environment | UI | Default install |
 | --- | --- | --- | --- |
 | Linux workstation | Local Bash and OpenSSH | Local browser | Base |
-| Windows workstation with approved WSL 2 | Bash and OpenSSH inside one Linux distribution | Windows browser via localhost | Base inside WSL |
-| Windows workstation without WSL | Windows OpenSSH client, RobotOps on Linux | Windows browser via an approved SSH forward | No Windows Python install |
 | Linux GPU server | Noninteractive Linux SSH account | Headless peer started on demand | Base for viewing, optional models for neural jobs |
+
+Run sections 2 and 3 on each Linux host. On the server, go directly to section 6 after validation. On the workstation, start the viewer in section 4 and use section 5 only if a remote server is needed.
 
 Collect the intended role, approved repository URL or existing checkout, trusted SSH alias, Python environment policy, and any existing state or dataset locations from the task or deployment environment. Use placeholders below only after resolving them. Never infer an SSH destination from an unrelated Git remote. Skip the remote steps for a local-only installation.
 
 - Work as the intended user. Keep the repository, per-user state and recordings in separate directories. Never share one SQLite database between hosts. Keep an existing state location stable.
-- Respect company policy for software distribution, package mirrors, SSH, WSL and dataset access. Do not change firewall, VPN, SSH host verification or OS security settings. No public listener, phone access, persistent service or external upload is needed.
+- Respect company policy for software distribution, package mirrors, SSH and dataset access. Do not change firewall, VPN, SSH host verification or OS security settings. No public listener, phone access, persistent service or external upload is needed.
 - Use approved Git, uv, Python 3.12 and OpenSSH installations. The Python wheel and committed viewer assets work without Node.js, Swift or a Rust toolchain. Rust is optional. Stop and report the missing prerequisite if company controls prevent installation. Keep credentials out of command arguments, logs and Git.
 - Preserve existing changes and jobs. Never run a general worker, submit an experiment, publish a release, import artifacts or download weights as part of setup. The CPU self-test creates its own disposable queue.
 
-## 2. Windows decision
-
-In PowerShell, discover the installed distributions using [Microsoft's WSL commands](https://learn.microsoft.com/en-us/windows/wsl/basic-commands).
-
-```powershell
-wsl.exe --list --verbose
-```
-
-If an approved version 2 distribution exists, substitute its exact name and enter it.
-
-```powershell
-wsl.exe --distribution Ubuntu --exec bash -l
-```
-
-Run sections 3–6 **inside that distribution**. Use a Linux checkout such as `~/src/robotops`. Use SSH identities, host verification and aliases available to the WSL account. Windows SSH configuration and WSL SSH configuration are separate. Do not copy private keys. Use Linux paths for datasets, such as an existing permitted mount under `/mnt/d/`. Keep the virtual environment, queue and SQLite on the Linux filesystem. Open the printed URL in the Windows browser using [WSL localhost networking](https://learn.microsoft.com/en-us/windows/wsl/networking). If this fails, check the URL from inside WSL first, then check the same URL on Windows. Do not broaden the bind address.
-
-The 0.36.0 runtime uses POSIX `fcntl` locks and Unix-domain socket forwarding. Native Windows Python is unsupported. If WSL is absent or disallowed, use section 7 if SSH forwarding is permitted. Do not install or enable WSL without authorization.
-
-## 3. Linux and WSL installation
+## 2. Install RobotOps on Linux
 
 Use Bash. Start in the existing checkout if present. Confirm `pyproject.toml` declares `robotops-local` and the checkout contains `robotops/cli.py`. The separate [Robot Lineage](https://github.com/cshyundev/robot-lineage) repository provides the optional `robot-release` SDK. It is not the RobotOps application.
 
@@ -86,7 +68,7 @@ ctl="$PWD/.venv/bin/robotctl"
 
 Require `RobotOps 0.36.0` on each side for this release. If a newer revision was supplied, follow its setup guide. Check the reported paths before opening a viewer. Preserve any deployment overrides for `ROBOTOPS_WORKSPACE` and `ROBOTOPS_BENCH` (discovery roots), `ROBOTOPS_REPORTS` and `ROBOTOPS_ARTIFACTS`. Only `ROBOTOPS_HOME` can be set directly by a registered peer profile. Other remote overrides must be present in the noninteractive server environment. Use a pre-approved fixed launcher if necessary. Never use a dataset folder as state.
 
-## 4. First-run validation
+## 3. First-run validation
 
 Run on each Linux installation. In an empty environment, `doctor` can return 2 with only `No episodes`. Check the JSON issues individually. Missing input data alone does not invalidate the installation. Do not attach real datasets to silence that diagnostic.
 
@@ -119,9 +101,9 @@ print(torch.cuda.get_device_name(x.device))
 PY
 ```
 
-Report any missing driver, runtime, allocation or model snapshots. Do not change drivers, install unpinned Torch packages or claim inference readiness from the device probe. For a headless server, record the absolute `ctl` and home paths for the client, then stop here. No server process needs to be started by hand for section 6.
+Report any missing driver, runtime, allocation or model snapshots. Do not change drivers, install unpinned Torch packages or claim inference readiness from the device probe. For a headless server, record the absolute `ctl` and home paths for the workstation in the handoff. The workstation starts the peer on demand over SSH.
 
-## 5. Start a controller on Linux or WSL
+## 4. Start the viewer on the Linux workstation
 
 Use a supervised terminal or an agent-managed long-running process. Preserve its PID and stdout for the session. Use port 0 to avoid occupying another application's port.
 
@@ -137,7 +119,7 @@ curl --fail --silent --show-error "${ROBOTOPS_URL:?Use the printed loopback URL}
 
 Verify that **Datasets** and **Machines** open. Leave the requested viewer alive. On restart reuse the same home and executable, inspect any existing viewer before creating another, and return its current URL. To stop, use Ctrl+C in the owning terminal or terminate only the viewer PID started by this session.
 
-## 6. Connect the controller to a Linux server
+## 5. Connect the workstation to the Linux GPU server
 
 Use the client's **existing trusted SSH alias**. Check login, host key, noninteractive PATH and the exact absolute executable using the approved SSH client. For example, replace `gpu-lab` and the paths below with the verified values. Both the client and the remote command must report 0.36.0.
 
@@ -169,19 +151,9 @@ Confirm the owner UUID, version, resources and live query. In **Machines**, open
 
 RobotOps launches the peer over SSH with a per-session token and a private forwarded socket. Do not invoke `machine serve` directly or log its handshake. If forwarding is denied, report the policy constraint and keep local features usable. For additional options see [Machines](machines.md).
 
-## 7. Windows browser with an SSH forward only
+## 6. Handoff to the next agent
 
-Use this path if local Linux execution is unavailable and an approved Linux account has completed sections 3–4. The Linux workspace is the active owner. There is no local Windows inventory. Check `Get-Command ssh.exe` in PowerShell. Choose one free port on **both** hosts. Keep the same port on both sides for the viewer's same-origin checks. Substitute the approved alias and absolute server paths.
-
-```powershell
-ssh.exe -T -o StrictHostKeyChecking=yes -o ExitOnForwardFailure=yes -L 127.0.0.1:18764:127.0.0.1:18764 gpu-lab env ROBOTOPS_HOME=/srv/robotops/state /opt/robotops/.venv/bin/robotctl view --workspace --no-open --port 18764
-```
-
-Keep the SSH session open. After startup, verify `http://127.0.0.1:18764/workspace` in the Windows browser. Confirm that a tab such as **Machines** can load its data. This is a regular viewer on the server. Its **local** label refers to the Linux host. A loopback listener on a multi-user host can be accessible to other users on that host. Use this route only where policy permits the viewer on that host. Prefer the authenticated peer in section 6 for shared servers. Close the session when finished and verify the specific viewer exited. Never run an unrestricted cleanup command.
-
-## 8. Handoff to the next agent
-
-For CLI work, use the absolute `.venv/bin/robotctl` and the same state environment. For stdio MCP, use that path as the command and `["mcp"]` as arguments. Run the agent in the same Linux or WSL environment, or use an approved client bridge. The Windows browser-only path does not create a local MCP service. Read [agent workflows](agent-workflows.md) before handling data.
+For CLI work, use the absolute `.venv/bin/robotctl` and the same state environment. For stdio MCP, use that path as the command and `["mcp"]` as arguments. Run the agent in the same Linux environment as the CLI. Read [agent workflows](agent-workflows.md) before handling data.
 
 Return a short setup report with the following fields. Keep personal paths and identifiers in the private handoff only.
 

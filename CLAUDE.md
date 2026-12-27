@@ -1,6 +1,6 @@
 # RobotOps in Claude Code
 
-For installation, initial configuration or restart, follow the [agent setup runbook](docs/agent-setup.md) first. Select the host role and preserve existing state. Windows uses WSL 2 or the approved SSH browser path.
+For Linux installation, initial configuration or restart, follow the [agent setup runbook](docs/agent-setup.md) first. Select the workstation or GPU server role and preserve existing state.
 
 Read [AGENTS.md](AGENTS.md) before changing the repository. For research tasks, follow [the shared CLI and MCP workflow](docs/agent-workflows.md). Start by checking `./robotctl workspace settings` and `./robotctl workspace list`. Use `./robotctl workspace schema` for request fields or `workspace_query` with action `schema`.
 

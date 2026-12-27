@@ -10,7 +10,7 @@
 
 ## First installation
 
-Give your setup agent [the installation and first-launch runbook](docs/agent-setup.md). It covers Linux workstations, Windows with WSL 2, Windows browser access through an approved SSH forward, and headless Linux GPU servers. It includes a disposable CPU test, a separate CUDA check and a restart checklist. Native Windows Python is unsupported in 0.36.0.
+Give your setup agent [the installation and first-launch runbook](docs/agent-setup.md). It covers Linux workstations and headless Linux GPU servers, including a disposable CPU test, a separate CUDA check and a restart checklist. Windows setup is deferred.
 
 ## Workspace
 

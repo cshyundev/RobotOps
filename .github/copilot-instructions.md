@@ -1,6 +1,6 @@
 # RobotOps in GitHub Copilot
 
-For installation, initial configuration or restart, follow the [agent setup runbook](../docs/agent-setup.md) first. Select the host role and preserve existing state. Windows uses WSL 2 or the approved SSH browser path.
+For Linux installation, initial configuration or restart, follow the [agent setup runbook](../docs/agent-setup.md) first. Select the workstation or GPU server role and preserve existing state.
 
 Apply [AGENTS.md](../AGENTS.md) to repository edits. Use [the local agent workflow](../docs/agent-workflows.md) for CLI and MCP queries. Check `./robotctl workspace settings` on the data host. If only a remote checkout is available, use the isolated demo and report the missing local access. Never substitute synthetic results for real measurements.
 

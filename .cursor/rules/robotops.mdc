@@ -3,7 +3,7 @@ description: RobotOps engineering and local research workflows
 alwaysApply: true
 ---
 
-For installation, initial configuration or restart, follow the [agent setup runbook](../../docs/agent-setup.md) first. Select the host role and preserve existing state. Windows uses WSL 2 or the approved SSH browser path.
+For Linux installation, initial configuration or restart, follow the [agent setup runbook](../../docs/agent-setup.md) first. Select the workstation or GPU server role and preserve existing state.
 
 Use [AGENTS.md](../../AGENTS.md) for edits and [the workspace workflow](../../docs/agent-workflows.md) for local data. Start with `./robotctl workspace settings` and `./robotctl workspace schema` or discover read and edit contracts through `workspace_query`. Call the checkout's launcher with argument arrays and JSON stdin.
 

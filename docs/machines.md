@@ -2,7 +2,7 @@
 
 RobotOps 0.36.0 lets a local viewer, script or stdio MCP client work with an installed copy on a research server. Each machine owns its recordings, release manifests, artifacts and job queue. Local inventory records point back to that owner. The same project or release ID on two machines can refer to different data.
 
-For a fresh Linux or Windows setup, start with the [agent setup runbook](agent-setup.md).
+For a fresh Linux workstation or GPU server setup, start with the [agent setup runbook](agent-setup.md).
 
 ## Set up once
 
