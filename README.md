@@ -23,6 +23,21 @@ Launch **Workspace** on Mac (⌘3) or use `./robotctl view --workspace`. Choose 
 
 The [agent walkthrough](docs/agent-workflows.md) includes an isolated dataset, two MCP tools, versioned layouts, project registration and an [HTML report generator](examples/workspace_report.py). Run it from any working directory using the absolute path to this checkout’s launcher and a shared `ROBOTOPS_HOME`. The example shell block itself assumes the repository root.
 
+## Project results and central storage
+
+Find each result under **Projects → 실험 · 실행 → 결과물**. Review the inputs, source revisions and downstream uses before reusing it. Multiple repositories can contribute to a project, and the same repository can serve multiple projects. A shared result keeps its producing run. The global **Artifacts** index searches across projects.
+
+```sh
+./robotctl artifact schema
+./robotctl artifact search
+./robotctl artifact usage
+./robotctl artifact gc --dry-run
+```
+
+[Central artifact workflow](docs/artifacts.md) · [Print instructions for another checkout](examples/agent_context.py)
+
+Store new output bytes in RobotOps. Keep source datasets in place. Existing files are discovered only when you explicitly scan a path, and scanning never imports them.
+
 ## Try the demo
 
 **On macOS**, double-click **RobotOps.app** in the desktop distribution and select **Demo**. Choose **Operations** (⌘2) to manage models, submit experiments and inspect the queue. Press ⌘1 to return to the viewer. For a source checkout, see the [Mac build guide](macos/README.md).

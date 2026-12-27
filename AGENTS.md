@@ -46,3 +46,7 @@ Use [docs/development.md](docs/development.md) for the exact commands. Run targe
 | Native | Cargo format, tests and Clippy, compiled extension import, Python parity, clean fallback install |
 | macOS | Bundle signature, Finder launch, demo and file open, restart, quit, server cleanup, Operations smoke test in a disposable queue |
 | Performance | Same inputs and settings, output parity, sample counts, cache conditions, latency distribution and memory trade-offs |
+
+## Project results
+
+Read [the central artifact workflow](docs/artifacts.md). Inspect `workspace settings` and `artifact schema`. Search the requested project's results before creating new ones. Verify exact IDs, preserve the producer and pin input artifacts, Git snapshots and dataset releases in the run. For authorized new outputs, reserve `artifact begin`, write only inside its returned stage, and `artifact commit` after writers finish. Use `artifact_query` and `artifact_stage` over MCP. For inventory requests use `artifact scan` only. Never migrate, move or delete old outputs without explicit authorization. Keep outputs, workspace paths and credentials out of Git.

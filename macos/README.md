@@ -23,6 +23,10 @@ Press **Space** to play or pause and **← / →** to step. Use **검토 목록*
 
 The app opens Workspace on launch. Register catalog items under **Datasets**, use **Demo** for the built-in example or **Library** for the original inspector. See the [agent and workspace guide](../docs/agent-workflows.md) for CLI equivalents and input formats. **Open** only selects data for the current session. It leaves source files and the saved catalog unchanged. A plain folder lists supported files at its top level. Select the root of a LeRobot dataset to load its metadata.
 
+## Results
+
+Open a project, expand **실험 · 실행**, and choose an output. The detail stays in the project and links to upstream and downstream runs, reports through the project tab, and related releases. Use **프로젝트에 공유** to add a reference after verification. **Artifacts** searches the shared store. In Operations → All tools, choose `artifact`, its action and JSON request. Use `--file` for long requests. For portable instructions and examples, see [Central artifacts](../docs/artifacts.md).
+
 ## Operations
 
 Click **Operations** or press **⌘2**. The app runs the bundled `robotops.cli` in separate processes with the same state and report paths as the viewer. Every operation is also available from the source CLI. The viewer has no HTTP endpoint for running commands.
@@ -71,7 +75,7 @@ The app starts a private Python process on a random IPv4 loopback port. It uses 
 
 - In a workspace with a neighboring `RobotOps.html` and `../work/state`, the app uses that state directory and looks for reports alongside the app. Keep the app there to retain this workspace context.
 - Elsewhere it uses `~/.local/share/robotops` and its `reports` subdirectory by default. Existing supported layouts in `~/workspace` and `~/Dataset/SubtaskBench` may also appear. Moving the app leaves data in place.
-- Explicit `ROBOTOPS_HOME`, `ROBOTOPS_REPORTS`, `ROBOTOPS_WORKSPACE` and `ROBOTOPS_BENCH` environment settings take precedence. If a recording is missing, check its drive and file permissions, then use **Reload**.
+- Explicit `ROBOTOPS_ARTIFACTS`, `ROBOTOPS_HOME`, `ROBOTOPS_REPORTS`, `ROBOTOPS_WORKSPACE` and `ROBOTOPS_BENCH` environment settings take precedence. If a recording is missing, check its drive and file permissions, then use **Reload**.
 
 ## Build and verify
 
