@@ -32,7 +32,8 @@ struct Workspace: View {
           Button {
             ops.screen = page
           } label: {
-            Label(page.rawValue, systemImage: page.icon).font(.headline).padding(.horizontal, 12)
+            Label(ops.label(page.rawValue, page.korean), systemImage: page.icon).font(.headline)
+              .padding(.horizontal, 12)
               .padding(.vertical, 8)
               .background(
                 ops.screen == page ? Color.teal.opacity(0.18) : .clear,
@@ -40,7 +41,7 @@ struct Workspace: View {
           }.buttonStyle(.plain).foregroundStyle(ops.screen == page ? Color.accentColor : .primary)
         }
         Spacer()
-        Button("뷰어", systemImage: "rectangle.on.rectangle", action: viewer)
+        Button(ops.label("Viewer", "뷰어"), systemImage: "rectangle.on.rectangle", action: viewer)
       }.padding(.horizontal, 20).padding(.vertical, 12)
       Divider()
       if !ops.failure.isEmpty {
@@ -48,7 +49,7 @@ struct Workspace: View {
           Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
           Text(ops.failure).lineLimit(3).textSelection(.enabled)
           Spacer()
-          Button("닫기") { ops.failure = "" }
+          Button(ops.label("Close", "닫기")) { ops.failure = "" }
         }.padding(10)
       }
       Group {
@@ -60,9 +61,9 @@ struct Workspace: View {
           case .tools: ToolPage(ops: ops, schema: schema)
           }
         } else if ops.failure.isEmpty {
-          ProgressView("명령 목록을 읽고 있습니다…")
+          ProgressView(ops.label("Loading commands…", "명령 목록을 읽고 있습니다…"))
         } else {
-          Button("다시 시도") { Task { await ops.reload() } }
+          Button(ops.label("Try again", "다시 시도")) { Task { await ops.reload() } }
         }
       }.frame(maxWidth: .infinity, maxHeight: .infinity)
       Divider()
@@ -84,14 +85,17 @@ struct OutputPanel: View {
           ops.expanded.toggle()
         } label: {
           Image(systemName: ops.expanded ? "chevron.down" : "chevron.up")
-        }.accessibilityLabel("출력 펼치기")
+        }.accessibilityLabel(ops.label("Expand output", "출력 펼치기"))
         if let code = run.code {
-          Text(code == 0 ? "완료" : "종료 코드 \(code)").foregroundStyle(
+          Text(
+            code == 0
+              ? ops.label("Completed", "완료") : ops.label("Exit code \(code)", "종료 코드 \(code)")
+          ).foregroundStyle(
             code == 0 ? Color.green : .orange
           ).bold()
         } else {
           ProgressView().controlSize(.small)
-          Text("실행 중")
+          Text(ops.label("Running", "실행 중"))
         }
         Menu {
           ForEach(ops.history) { r in
@@ -102,19 +106,21 @@ struct OutputPanel: View {
         }.frame(maxWidth: 440)
         Spacer()
         if run.interruptible && run.process.isRunning {
-          Button("중단") { if run.process.isRunning { run.process.interrupt() } }
-        }
-        Menu("복사 및 저장") {
-          Button("실행 명령 복사") { copyText(preview(run.args)) }
-          if let file = run.recipeFile {
-            Button("실행한 설정 저장…") { save(file) }
+          Button(ops.label("Interrupt", "중단")) {
+            if run.process.isRunning { run.process.interrupt() }
           }
-          Button("표시된 출력 복사") { copyText(ops.output) }
-          Button("표준 출력 저장…") { save(run.out) }
-          Button("진행 및 오류 저장…") { save(run.err) }
+        }
+        Menu(ops.label("Copy and save", "복사 및 저장")) {
+          Button(ops.label("Copy command", "실행 명령 복사")) { copyText(preview(run.args)) }
+          if let file = run.recipeFile {
+            Button(ops.label("Save executed recipe…", "실행한 설정 저장…")) { save(file) }
+          }
+          Button(ops.label("Copy visible output", "표시된 출력 복사")) { copyText(ops.output) }
+          Button(ops.label("Save standard output…", "표준 출력 저장…")) { save(run.out) }
+          Button(ops.label("Save progress and errors…", "진행 및 오류 저장…")) { save(run.err) }
         }.fixedSize()
       } else {
-        Label("로컬 작업 공간", systemImage: "externaldrive")
+        Label(ops.label("Local workspace", "로컬 작업 공간"), systemImage: "externaldrive")
         Text(ops.cwd.path).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
           .textSelection(.enabled)
         Spacer()
@@ -125,8 +131,12 @@ struct OutputPanel: View {
       ScrollView {
         VStack(alignment: .leading, spacing: 6) {
           Text(preview(run.args)).foregroundStyle(.mint)
-          Text(ops.output.isEmpty ? (run.code == nil ? "처리 중…" : "출력 없음") : ops.output)
-            .foregroundStyle(.white)
+          Text(
+            ops.output.isEmpty
+              ? (run.code == nil
+                ? ops.label("Processing…", "처리 중…") : ops.label("No output", "출력 없음")) : ops.output
+          )
+          .foregroundStyle(.white)
         }.frame(maxWidth: .infinity, alignment: .leading).font(
           .system(size: 12, design: .monospaced)
         ).textSelection(.enabled).padding(14)
@@ -155,27 +165,34 @@ struct QueuePage: View {
   var body: some View {
     VStack(spacing: 0) {
       HStack {
-        Text("작업 큐").font(.title.bold())
-        Text("\(ops.jobs.count)건").foregroundStyle(.secondary)
+        Text(ops.label("Job queue", "작업 큐")).font(.title.bold())
+        Text(ops.label("\(ops.jobs.count) jobs", "\(ops.jobs.count)건")).foregroundStyle(.secondary)
         Spacer()
-        Button("새로고침", systemImage: "arrow.clockwise") { Task { await ops.refresh() } }
-        Button("전체 대기 작업 실행") {
+        Button(ops.label("Refresh", "새로고침"), systemImage: "arrow.clockwise") {
+          Task { await ops.refresh() }
+        }
+        Button(ops.label("Run all pending jobs", "전체 대기 작업 실행")) {
           if ops.confirm(
-            "대기 작업을 모두 실행할까요?", "새로 들어오는 작업과 외부 프로그램 실행 단계도 처리할 수 있습니다. 대기 목록과 설정을 확인하세요.")
+            ops.label("Run all pending jobs?", "대기 작업을 모두 실행할까요?"),
+            ops.label(
+              "This may include new jobs and external programs. Check the queue and recipes first.",
+              "새로 들어오는 작업과 외부 프로그램 실행 단계도 처리할 수 있습니다. 대기 목록과 설정을 확인하세요."))
           {
             ops.perform(["worker"])
           }
         }.disabled(ops.workerActive)
-        Button("새 실험", systemImage: "plus") { ops.screen = .experiment }.buttonStyle(
+        Button(ops.label("New experiment", "새 실험"), systemImage: "plus") {
+          ops.screen = .experiment
+        }.buttonStyle(
           .borderedProminent)
       }.padding(18)
       Divider()
       HStack(spacing: 0) {
         VStack {
           HStack {
-            TextField("이름 또는 ID 찾기", text: $search)
+            TextField(ops.label("Find by name or ID", "이름 또는 ID 찾기"), text: $search)
             Picker("", selection: $filter) {
-              Text("전체").tag("")
+              Text(ops.label("All", "전체")).tag("")
               ForEach(Set(ops.jobs.map(\.status)).sorted(), id: \.self) { Text($0).tag($0) }
             }.labelsHidden().frame(width: 120)
           }.padding([.horizontal, .top], 12)
@@ -198,8 +215,12 @@ struct QueuePage: View {
         } else {
           VStack(spacing: 12) {
             Image(systemName: "tray").font(.largeTitle).foregroundStyle(.secondary)
-            Text(ops.jobs.isEmpty ? "등록된 작업이 없습니다" : "목록에서 작업을 선택하세요").font(.title3)
-            Button("녹화 파일 등록") { ops.tool("add") }
+            Text(
+              ops.jobs.isEmpty
+                ? ops.label("No registered jobs", "등록된 작업이 없습니다")
+                : ops.label("Select a job", "목록에서 작업을 선택하세요")
+            ).font(.title3)
+            Button(ops.label("Register recording", "녹화 파일 등록")) { ops.tool("add") }
           }.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
       }
@@ -226,43 +247,54 @@ struct QueuePage: View {
       HStack {
         Text(item.status.uppercased()).foregroundStyle(color(item.status)).bold()
         Spacer()
-        Text("\(item.step ?? 0) / \(item.total ?? 0) 단계")
+        Text(
+          ops.label(
+            "\(item.step ?? 0) / \(item.total ?? 0) steps",
+            "\(item.step ?? 0) / \(item.total ?? 0) 단계"))
       }
       ProgressView(value: Double(item.step ?? 0), total: Double(item.total ?? 1))
       if let e = item.error { Text(e).foregroundStyle(.orange).textSelection(.enabled) }
       HStack {
         if ["queued", "running"].contains(item.status) {
           if item.status == "queued" {
-            Button("이 작업만 실행") { action("worker", item.id) }.buttonStyle(.borderedProminent)
-              .disabled(ops.workerActive)
+            Button(ops.label("Run this job", "이 작업만 실행")) { action("worker", item.id) }.buttonStyle(
+              .borderedProminent
+            )
+            .disabled(ops.workerActive)
           }
-          Button("취소 요청", role: .destructive) { action("cancel", item.id) }
+          Button(ops.label("Cancel job", "취소 요청"), role: .destructive) { action("cancel", item.id) }
         }
         if ["failed", "cancelled", "interrupted"].contains(item.status) {
-          Button("이어서 대기") { action("resume", item.id) }
+          Button(ops.label("Resume in queue", "이어서 대기")) { action("resume", item.id) }
         }
         if item.status != "unreadable" {
-          Button("새 ID로 재시도") { action("retry", item.id) }
+          Button(ops.label("Retry with new ID", "새 ID로 재시도")) { action("retry", item.id) }
         }
       }
       Divider()
       HStack {
-        Button("상태") { ops.perform(["status", item.id]) }
-        Button("로그") { ops.perform(["logs", item.id]) }
-        Button("결과 목록") { ops.perform(["results", item.id]) }
-        Button("검증") { ops.perform(["verify", item.id]) }
-        Button("내보내기…") { ops.tool("export-job", ["id": item.id]) }
+        Button(ops.label("Status", "상태")) { ops.perform(["status", item.id]) }
+        Button(ops.label("Logs", "로그")) { ops.perform(["logs", item.id]) }
+        Button(ops.label("Results", "결과 목록")) { ops.perform(["results", item.id]) }
+        Button(ops.label("Verify", "검증")) { ops.perform(["verify", item.id]) }
+        Button(ops.label("Export…", "내보내기…")) { ops.tool("export-job", ["id": item.id]) }
       }
       if item.id.range(of: "^[a-f0-9]{16}$", options: .regularExpression) != nil {
         HStack {
-          Button("Finder에서 보기", systemImage: "folder") {
+          Button(ops.label("Show in Finder", "Finder에서 보기"), systemImage: "folder") {
             NSWorkspace.shared.selectFile(
               nil, inFileViewerRootedAtPath: ops.cwd.appendingPathComponent("jobs/" + item.id).path)
           }
-          Button("추론 미리보기…") { ops.tool("preview", ["id": item.id]) }
+          Button(ops.label("Preview inference…", "추론 미리보기…")) {
+            ops.tool("preview", ["id": item.id])
+          }
         }
       }
-      Text("재시도와 이어서 대기는 큐에만 추가합니다. 기존 워커가 실행 중이면 자동으로 시작될 수 있습니다.").font(.callout).foregroundStyle(
+      Text(
+        ops.label(
+          "Resume and retry add jobs to the queue. Active workers may start them automatically.",
+          "재시도와 이어서 대기는 큐에만 추가합니다. 기존 워커가 실행 중이면 자동으로 시작될 수 있습니다.")
+      ).font(.callout).foregroundStyle(
         .secondary)
     }.frame(maxWidth: .infinity, alignment: .leading)
   }
@@ -271,9 +303,12 @@ struct QueuePage: View {
       name == "worker"
       ? ["worker", "--id", id] : [name, id] + (name == "cancel" ? [] : ["--queue-only"])
     if ops.confirm(
-      name == "cancel" ? "작업을 취소할까요?" : "선택한 작업을 처리할까요?",
-      preview(args) + "\n작업 설정에 외부 프로그램이 포함될 수 있습니다.")
-    {
+      name == "cancel"
+        ? ops.label("Cancel this job?", "작업을 취소할까요?")
+        : ops.label("Process the selected job?", "선택한 작업을 처리할까요?"),
+      preview(args)
+        + ops.label("\nJob recipes may include external programs.", "\n작업 설정에 외부 프로그램이 포함될 수 있습니다.")
+    ) {
       ops.perform(args)
     }
   }

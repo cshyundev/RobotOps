@@ -25,7 +25,8 @@ enum Runtime {
   static var mcpConfig: String {
     let env = environment.filter {
       [
-        "ROBOTOPS_HOME", "ROBOTOPS_ARTIFACTS", "ROBOTOPS_REPORTS", "ROBOTOPS_BENCH", "ROBOTOPS_WORKSPACE",
+        "ROBOTOPS_HOME", "ROBOTOPS_ARTIFACTS", "ROBOTOPS_REPORTS", "ROBOTOPS_BENCH",
+        "ROBOTOPS_WORKSPACE",
         "PYTHONDONTWRITEBYTECODE", "PYTHONNOUSERSITE", "PYTHONSAFEPATH",
       ].contains($0.key)
     }
@@ -129,7 +130,7 @@ func preview(_ args: [String]) -> String {
       defer { try? file.close() }
       let n = (try? file.seekToEnd()) ?? 0
       try? file.seek(toOffset: n > 32000 ? n - 32000 : 0)
-      return (n > 32000 ? "… 앞부분 생략 · 전체 출력은 저장할 수 있습니다.\n" : "")
+      return (n > 32000 ? "… Earlier output omitted. Save the full output to see it.\n" : "")
         + String(decoding: file.readDataToEndOfFile(), as: UTF8.self)
     }.filter { !$0.isEmpty }.joined(separator: "\n")
   }
@@ -159,10 +160,18 @@ func preview(_ args: [String]) -> String {
 }
 
 enum Screen: String, CaseIterable {
-  case queue = "작업 큐"
-  case experiment = "새 실험"
-  case models = "모델"
-  case tools = "전체 도구"
+  case queue = "Job queue"
+  case experiment = "New experiment"
+  case models = "Models"
+  case tools = "All tools"
+  var korean: String {
+    switch self {
+    case .queue: return "작업 큐"
+    case .experiment: return "새 실험"
+    case .models: return "모델"
+    case .tools: return "전체 도구"
+    }
+  }
   var icon: String {
     switch self {
     case .queue: return "list.bullet.rectangle"
@@ -176,6 +185,10 @@ enum Screen: String, CaseIterable {
 @MainActor final class Operations: ObservableObject {
   let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(
     "RobotOps-" + UUID().uuidString)
+  @Published var korean = false
+  func label(_ english: String, _ translation: String) -> String {
+    korean ? translation : english
+  }
   @Published var screen = Screen.queue
   @Published var schema: CommandSchema?
   @Published var jobs = [QueueItem]()
@@ -329,8 +342,8 @@ enum Screen: String, CaseIterable {
     let alert = NSAlert()
     alert.messageText = title
     alert.informativeText = message
-    alert.addButton(withTitle: "계속")
-    alert.addButton(withTitle: "취소")
+    alert.addButton(withTitle: label("Continue", "계속"))
+    alert.addButton(withTitle: label("Cancel", "취소"))
     alert.buttons[0].keyEquivalent = ""
     alert.buttons[1].keyEquivalent = "\r"
     return alert.runModal() == .alertFirstButtonReturn
