@@ -155,6 +155,7 @@ def _metadata(e):
         time_origin=str(origin) if origin else None,
         clock=e.clock,
         cameras=list(e.cameras),
+        streams=[v.preview() for v in getattr(e, "streams", {}).values()],
         cloud=e.meta.get("cloud"),
         point_count=e.meta.get("point_count"),
         calibration=calibration(e),
@@ -168,7 +169,18 @@ def _metadata(e):
             for i, row in enumerate(e.labels)
             if i not in invalid
         ],
-        checks=validate(e),
+        checks=validate(e)
+        + [
+            dict(
+                key="stream." + item.spec.name,
+                status="WARN" if gaps else "PASS",
+                note=item.spec.type + " · " + item.describe()["sync"],
+                count=len(gaps),
+                frames=gaps,
+            )
+            for item in getattr(e, "streams", {}).values()
+            for gaps in [np.flatnonzero(item.lookup < 0).tolist()]
+        ],
         robot=bool(e.robot.get("links")),
         names=e.robot.get("names", []),
     )
@@ -286,7 +298,7 @@ def serve(
         return result["items"][0]
 
     @lru_cache(320)
-    def jpg(id, revision, index, cam):
+    def preview_frame(id, revision, index, cam):
         with lock:
             e, _ = (
                 pinned.episode(id, revision, False)
@@ -295,10 +307,19 @@ def serve(
             )
         im = playback.frame(e, index, cam)
         episode(id, revision, image=(index, cam))
-        im = thumbnail(im)
         s = io.BytesIO()
-        im.save(s, "JPEG", quality=85)
-        return s.getvalue()
+        item = getattr(e, "streams", {}).get(cam)
+        if item and item.spec.type not in {"image", "video"}:
+            from PIL import Image
+
+            if item.spec.type == "mask":
+                im.thumbnail((864, 540), resample=Image.Resampling.NEAREST)
+            else:
+                im = thumbnail(im)
+            im.save(s, "PNG")
+            return s.getvalue(), "image/png"
+        thumbnail(im).save(s, "JPEG", quality=85)
+        return s.getvalue(), "image/jpeg"
 
     segment_lock = threading.Lock()
 
@@ -382,6 +403,8 @@ def serve(
                     "locale.js",
                     "style.css",
                     "app.js",
+                    "gaussian.js",
+                    "streams.js",
                     "dock.js",
                     "signals.js",
                     "dock.css",
@@ -564,8 +587,7 @@ def serve(
                         )
                     )
                 return self.send(
-                    jpg(id, revision, *image),
-                    "image/jpeg",
+                    *preview_frame(id, revision, *image),
                 )
             except (BrokenPipeError, ConnectionResetError):
                 pass

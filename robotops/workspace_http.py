@@ -80,7 +80,11 @@ def forward(handler, page, params):
         return handler.send(data, code=status)
     if page == "workspace-report":
         return send_report(handler, data)
-    return handler.send(data, "image/jpeg" if page == "frame" else "application/json")
+    if page == "frame":
+        return handler.send(
+            data, "image/png" if data.startswith(b"\x89PNG\r\n\x1a\n") else "image/jpeg"
+        )
+    return handler.send(data, "application/json")
 
 
 def send_report(handler, html):

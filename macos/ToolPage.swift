@@ -251,6 +251,14 @@ struct ToolPage: View {
       notice += ops.label(
         " Review any external programs in the recipe before running it.",
         " 외부 프로그램이 포함된 설정은 신뢰할 수 있는지 먼저 확인하세요.")
+    case "loader":
+      if args.contains("prepare") || args.contains("register") {
+        notice = ops.label("Review this adapter. Python preparation runs code with your permissions.", "로더를 검토하세요. Python 준비 작업은 사용자 권한으로 코드를 실행합니다.")
+      }
+    case "agent":
+      if args.contains("init") && !args.contains("--dry-run") {
+        notice = ops.label("Update AI instructions in this project.", "이 프로젝트에 AI 지침을 추가하거나 갱신합니다.")
+      }
     case "machine":
       if args.dropFirst().first == "serve" { return }
       if !["list", "schema", "cache", "inventory"].contains(args.dropFirst().first ?? "") {

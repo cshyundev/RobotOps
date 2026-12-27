@@ -134,7 +134,11 @@ def calibration(e):
     if not e.cameras:
         return dict(items=items, warnings=warnings)
     try:
-        overrides = _overrides(e)
+        overrides = {
+            name: item.spec.calibration
+            for name, item in getattr(e, "streams", {}).items()
+            if item.spec.calibration is not None
+        } | _overrides(e)
     except (OSError, ValueError, RecursionError):
         return dict(items=[], warnings=["카메라 설정 파일을 읽을 수 없음"])
     if overrides.keys() - e.cameras.keys():

@@ -121,6 +121,9 @@ class Playback:
     def frame(self, episode, index, camera):
         if not 0 <= index < len(episode):
             raise IndexError(index)
+        item = getattr(episode, "streams", {}).get(camera)
+        if item is not None and item.video and item.lookup[index] >= 0:
+            return self._video(item.video, int(item.lookup[index]))
         path = episode.cameras[camera]
         if not isinstance(path, Path) or path.is_dir():
             return episode.frame(index, camera)
@@ -128,6 +131,9 @@ class Playback:
         idx = index + episode.meta.get("offsets", {}).get(camera, 0)
         if idx < 0:
             raise IndexError(idx)
+        return self._video(path, idx)
+
+    def _video(self, path, idx):
         key = (path, file_stamp(path))
         try:
             with _INDEX_LOCKS[hash(path) % len(_INDEX_LOCKS)]:

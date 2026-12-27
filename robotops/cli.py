@@ -1,5 +1,6 @@
 import json
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -127,6 +128,14 @@ def dispatch():
         from .cli_help import schema
 
         show(schema(commands))
+    elif c == "loader":
+        from .loaders import execute
+
+        show(execute(a))
+    elif c == "agent":
+        from .agent_setup import execute
+
+        show(execute(a))
     elif c in ("workspace", "artifact", "machine"):
         _structured(a, target)
     elif c in cli_jobs.COMMANDS:
@@ -415,6 +424,7 @@ def main():
         KeyError,
         IndexError,
         RuntimeError,
+        subprocess.SubprocessError,
         yaml.YAMLError,
     ) as ex:
         if os.environ.get("ROBOTOPS_DEBUG") == "1":

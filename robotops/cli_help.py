@@ -33,6 +33,8 @@ GROUPS = {
     },
     "Data management": {
         "artifact": "Manage central artifacts and provenance",
+        "loader": "Register and validate versioned dataset adapters",
+        "agent": "Set up project instructions for AI assistants",
         "workspace": "Manage projects, releases, layouts and reports",
         "catalog": "List recordings and datasets",
         "sources": "Check registered sources and coverage",

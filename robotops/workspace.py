@@ -114,12 +114,18 @@ class Store:
     def register(self, q):
         if bool(q.path) == bool(q.catalog_ids):
             raise ValueError("Select one local path or catalog_ids")
-        spec = q.model_dump()
+        spec = q.model_dump(exclude={"loader"})
+        if q.loader is not None and (not q.loader or not q.path):
+            raise ValueError("A loader requires a local path and version")
         if q.path:
             path = Path(q.path).expanduser().absolute()
             if path.is_symlink():
                 raise ValueError("Register the actual source, not a link")
             spec["path"] = str(path.resolve(strict=True))
+            from .loaders import pin
+
+            if meta := pin(Path(spec["path"]), q.loader):
+                spec["loader_pin"] = meta
         self.write("source", q.dataset, spec)
         return self.source_release(spec, 0)
 
@@ -128,13 +134,27 @@ class Store:
         body["spec"] = spec
         rows = {s.id: s for s in recordings(spec)}
         for entry in body["episodes"].values():
+            if entry["family"] == "Primitives":
+                from .primitives import load
+
+                load(rows[entry["source"]])
             entry["notes"] = source_notes(rows[entry["source"]])
         if stamps(boundary(spec, rows.values())) != snapshot:
             raise ValueError("Source changed while reading its annotations")
         return self.publish(spec["dataset"], spec["title"], previous, body)
 
     def refresh(self, q):
-        return self.source_release(self.get("source", q.dataset), q.previous)
+        spec = self.get("source", q.dataset)
+        if q.loader is not None or spec.get("loader_pin", {}).get("kind") == "py":
+            from .loaders import pin
+
+            if not spec.get("path") or q.loader == "":
+                raise ValueError("Expected path and loader ID")
+            spec["loader_pin"] = pin(
+                Path(spec["path"]), q.loader or spec["loader_pin"]["id"]
+            )
+            self.write("source", q.dataset, spec, update=True)
+        return self.source_release(spec, q.previous)
 
     def roots(self, ref):
         todo = [ref]
@@ -241,7 +261,9 @@ class Store:
     def open(self, ref, eid):
         snapshot = self.verified(ref)
         src = self.source(ref, eid)
-        ep = data.load(src)
+        from . import primitives
+
+        ep = primitives.load(src) if src.family == "Primitives" else data.load(src)
         if not len(ep):
             raise ValueError("Empty episode")
         scopes = []
@@ -345,6 +367,21 @@ class Store:
             layouts=self.get("layouts", ident, {}),
         )
 
+    def loader_schema(self, q):
+        from .primitive_io import Manifest
+
+        return Manifest.model_json_schema()
+
+    def loaders(self, q):
+        from .loaders import inventory
+
+        return inventory()
+
+    def primitive(self, q):
+        from .primitives import extract
+
+        return extract(self.open(q.release, q.episode)[0], q)
+
     def inspect(self, q):
         e, _ = self.open(q.release, q.episode)
         return dict(
@@ -357,6 +394,8 @@ class Store:
                 k: dict(shape=list(v.shape), dtype=str(v.dtype))
                 for k, v in e.arrays.items()
             },
+            streams=[v.describe() for v in getattr(e, "streams", {}).values()],
+            loader=e.src.options.get("loader"),
             points=e.meta.get("point_count", 0),
         )
 
@@ -409,8 +448,12 @@ class Store:
         }
         if q.signal is not None:
             traces.add((q.signal, q.axis))
-        if traces or q.camera is not None:
+        if traces or q.camera is not None or q.stream is not None or q.reference:
             ep, _ = self.open(q.release, q.episode)
+            if (
+                q.stream is not None and q.stream not in getattr(ep, "streams", {})
+            ) or q.reference >= len(ep):
+                raise ValueError("Unknown stream or reference row")
             for name, axis in traces:
                 arr = ep.arrays.get(name)
                 if (
@@ -588,7 +631,10 @@ def execute(action, request, *, web=False):
     if action not in ACTIONS or (web and action not in WEB):
         raise ValueError("Unknown workspace action")
     q = ACTIONS[action].model_validate(request)
-    if web and action == "register" and q.path is not None:
+    if web and (
+        (action == "register" and q.path is not None)
+        or getattr(q, "loader", None) is not None
+    ):
         raise ValueError("File selection requires the local CLI")
     if action == "list":
         return transact(lambda s: s.overview())

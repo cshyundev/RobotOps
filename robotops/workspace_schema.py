@@ -9,7 +9,15 @@ Ref = Annotated[str, Field(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}@r[1-9][0-9]
 Title = Annotated[str, Field(min_length=1, max_length=160, pattern=r"\S")]
 Row = Annotated[int, Field(ge=0)]
 Panel = Literal[
-    "image", "scene", "signal", "signal2", "signal3", "checks", "notes", "values"
+    "image",
+    "scene",
+    "signal",
+    "signal2",
+    "signal3",
+    "checks",
+    "notes",
+    "values",
+    "streams",
 ]
 
 
@@ -23,6 +31,7 @@ class Dataset(Request):
     dataset: Id
     title: Title
     path: str | None = None
+    loader: str | None = None
     catalog_ids: list[str] = Field(default_factory=list, max_length=2000)
 
 
@@ -60,6 +69,15 @@ class Derive(Request):
 
 class Selection(Release):
     episode: Id
+
+
+class ReadPrimitive(Selection):
+    name: str
+    row: Row = 0
+    reference: Row | None = None
+    offset: Row = 0
+    limit: int = Field(default=256, ge=1, le=4096)
+    part: Literal["values", "faces"] = "values"
 
 
 class ReadRows(Selection):
@@ -116,6 +134,8 @@ class Layout(Selection):
 
     name: Title
     previous: Row
+    stream: str | None = None
+    reference: Row = 0
     tree: Split | Panel
     charts: dict[Literal["signal", "signal2", "signal3"], Chart] = Field(
         default_factory=dict
@@ -233,6 +253,7 @@ class Refresh(SourceRef):
     """Publish the current source contents as a new version. Keep existing project pins."""
 
     previous: Row
+    loader: str | None = None
 
 
 ACTIONS = {
@@ -244,6 +265,9 @@ ACTIONS = {
     "manifest": Manifest,
     "resolve": Resolve,
     "sample": ReadRows,
+    "primitive": ReadPrimitive,
+    "loaders": Overview,
+    "loader-schema": Overview,
     "inspect": Selection,
     "search": Search,
     "draft": Draft,
@@ -260,7 +284,18 @@ ACTIONS = {
 }
 # File selection and arbitrary HTML ingestion stay on the CLI.
 READ = frozenset(
-    {"list", "verify", "manifest", "sample", "inspect", "search", "job-lineage"}
+    {
+        "list",
+        "loaders",
+        "loader-schema",
+        "primitive",
+        "verify",
+        "manifest",
+        "sample",
+        "inspect",
+        "search",
+        "job-lineage",
+    }
 )
 WEB = READ | {
     "register",

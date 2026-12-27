@@ -6,6 +6,8 @@ from . import jobs
 
 POSITIONALS = {
     "commands": [],
+    "loader": [],
+    "agent": [],
     "artifact": [],
     "workspace": [],
     "machine": [],
@@ -91,6 +93,29 @@ def command_parser():
 
 
 def _scope_options(p, name):
+    if name == "loader":
+        p.add_argument(
+            "action",
+            choices=["list", "schema", "inspect", "register", "prepare", "validate"],
+        )
+        p.add_argument("--id", help="Pinned name@major.minor.patch")
+        p.add_argument("--path", help="Local adapter file to register")
+        p.add_argument("--source", help="Read-only dataset for prepare or validate")
+        p.add_argument(
+            "--allow-python",
+            action="store_true",
+            help="Execute reviewed Python code with your account permissions during prepare",
+        )
+    if name == "agent":
+        from .agent_setup import CLIENTS
+
+        p.add_argument("action", choices=["doctor", "init"])
+        p.add_argument("--client", choices=["all", *CLIENTS], default="all")
+        p.add_argument(
+            "--root", required=True, help="Project directory for instruction files"
+        )
+        p.add_argument("--dry-run", action="store_true", help="Show changes only")
+
     if name in (
         "workspace",
         "artifact",

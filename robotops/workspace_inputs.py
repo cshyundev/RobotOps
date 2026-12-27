@@ -34,6 +34,16 @@ def recordings(spec):
         choices = data.catalog(diagnostics=[])
         return [choices[name] for name in spec["catalog_ids"]]
     p = Path(spec["path"])
+    if spec.get("loader_pin"):
+        return [
+            data.Source(
+                spec["dataset"],
+                "Primitives",
+                p.name,
+                p,
+                dict(loader=spec["loader_pin"]),
+            )
+        ]
     if p.is_dir() and (p / "trajectory.tum").is_file():
         p = p / "trajectory.tum"
     ext = p.suffix.lower()
@@ -51,7 +61,12 @@ def boundary(spec, rows):
     if spec.get("path"):
         roots.add(Path(spec["path"]))
     for src in rows:
-        deps = dependencies(src)
+        if src.family == "Primitives":
+            from . import loaders
+
+            deps = loaders.dependencies(src.options["loader"])
+        else:
+            deps = dependencies(src)
         roots.update(deps)
         for dep in deps:
             if dep.suffix == ".urdf" and dep.is_file():
@@ -131,6 +146,8 @@ def scan(spec):
 
 def source_notes(src):
     """Map native half-open times to inclusive episode rows, retaining source bytes."""
+    if src.family == "Primitives":
+        return []
     if src.family != "G1" and not (
         src.path.suffix.lower() == ".mp4"
         and src.options.get("annotation", src.path.with_suffix(".json")).is_file()
