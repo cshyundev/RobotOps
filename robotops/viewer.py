@@ -368,6 +368,7 @@ def serve(
                     "style.css",
                     "app.js",
                     "dock.js",
+                    "signals.js",
                     "dock.css",
                     "frustum.js",
                     "projection.js",

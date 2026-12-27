@@ -4,6 +4,8 @@ namespace Dock {
     | "image"
     | "scene"
     | "signal"
+    | "signal2"
+    | "signal3"
     | "checks"
     | "notes"
     | "values";
@@ -14,6 +16,8 @@ namespace Dock {
     image: "카메라",
     scene: "3D 장면",
     signal: "신호",
+    signal2: "신호 2",
+    signal3: "신호 3",
     checks: "검증 결과",
     notes: "텍스트 주석",
     values: "관측값",
@@ -209,7 +213,14 @@ namespace Dock {
 // A directly opened file has no release to write to. Keep its layout in this
 // browser tab only. Workspace layouts use the revisioned store instead.
 namespace Dock {
-  const direct: Panel[] = ["image", "scene", "signal", "checks"];
+  const direct: Panel[] = [
+    "image",
+    "scene",
+    "signal",
+    "checks",
+    "signal2",
+    "signal3",
+  ];
   function valid(
     value: unknown,
     seen = new Set<string>(),
@@ -237,6 +248,7 @@ namespace Dock {
       image: $("imagePanel"),
       scene: $("three"),
       signal: $("signalPanel"),
+      ...Signals.panels(),
       checks: $("checksPanel"),
     };
     const board = el("div"),

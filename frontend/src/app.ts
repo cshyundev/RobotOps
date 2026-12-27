@@ -198,11 +198,7 @@ async function choose(
     groups.sort(
       (x, y) => (pref.indexOf(x) + 1 || 99) - (pref.indexOf(y) + 1 || 99),
     );
-    opts(
-      "channel",
-      groups.map((x) => [x, x]),
-    );
-    dims();
+    Signals.load(groups);
     checklist();
     cameras();
     sceneInit();
@@ -1052,13 +1048,6 @@ function render() {
   }
   gl.render(scene, cam);
 }
-function dims() {
-  const ep = current();
-
-  const a = ep.signals[$("channel").value];
-  opts("dim", a ? a[0].map((v, k) => [k, "[" + k + "]"]) : []);
-  plotData();
-}
 function numberText(value: Sample, digits: number) {
   if (value === null || !Number.isFinite(value)) return "—";
   if (value !== 0 && Math.abs(value) < 10 ** -digits)
@@ -1083,56 +1072,11 @@ function rowText(key: string, row: number, count: number) {
         .map((v) => numberText(v, 3))
         .join("  ");
 }
-let plotMin: number,
-  plotMax: number,
-  rangeText: string,
-  exactColumn: string[] | null;
-function plotData() {
-  const ep = current();
-
-  plotLayer = null;
-  const key = $("channel").value,
-    a = ep.signals[key],
-    dim = +$("dim").value,
-    exact = exactRows(key);
-  plotMin = Infinity;
-  plotMax = -Infinity;
-  exactColumn = null;
-  if (exact) {
-    // Subtract the common origin before converting 64-bit values to canvas coordinates.
-    exactColumn = exact.map((v) => v[dim]);
-    const origin = BigInt(exactColumn[0]);
-    let min = origin,
-      max = origin;
-    plots = exactColumn.map((text) => {
-      const x = BigInt(text);
-      if (x < min) min = x;
-      if (x > max) max = x;
-      return Number(x - origin);
-    });
-    plotMin = Number(min - origin);
-    plotMax = Number(max - origin);
-    rangeText = "MIN " + min + "   MAX " + max;
-  } else {
-    plots = a ? a.map((v) => v[dim]) : [];
-    for (const v of plots)
-      if (v !== null && Number.isFinite(v)) {
-        plotMin = Math.min(plotMin, v);
-        plotMax = Math.max(plotMax, v);
-      }
-    rangeText =
-      "MIN " + numberText(plotMin, 4) + "   MAX " + numberText(plotMax, 4);
-  }
-}
-// Only the playhead moves between samples. Rasterize each full-resolution trace
-// once at the current size and discard it when the channel or axis changes.
-let plotLayer: HTMLCanvasElement | null = null,
-  markerLayer: HTMLCanvasElement | null = null;
+let markerLayer: HTMLCanvasElement | null = null;
 function canvas(
-  id: "strip" | "plot",
+  c: HTMLCanvasElement,
 ): [CanvasRenderingContext2D, number, number] {
-  const c = $(id),
-    w = c.clientWidth,
+  const w = c.clientWidth,
     h = c.clientHeight;
   if (c.width !== w * 2 || c.height !== h * 2) {
     c.width = w * 2;
@@ -1162,7 +1106,7 @@ function paintLayer(
   return layer;
 }
 function graph() {
-  const [s, w] = canvas("strip"),
+  const [s, w] = canvas($("strip")),
     x = (k: number) => 2 + ((w - 4) * k) / Math.max(n - 1, 1);
   s.fillStyle = "#334049";
   s.fillRect(2, 9, w - 4, 11);
@@ -1174,61 +1118,7 @@ function graph() {
     ctx.fillStyle = "#ffb966";
     for (const k of issues) ctx.fillRect(x(k) - 1, 6, 3, 17);
   });
-  const [c, W, H] = canvas("plot"),
-    a = plots;
-  if (!a.length) {
-    $("value").textContent = "수치 채널 없음";
-    $("readout").textContent = "영상과 구간 정보만 제공";
-    return;
-  }
-  const lo = plotMin,
-    hi = plotMax;
-  if (!Number.isFinite(lo)) {
-    $("value").textContent = "—";
-    $("readout").textContent = "선택한 축에 유효한 값이 없습니다.";
-    return;
-  }
-  const scale = Number.isFinite(hi - lo) ? 1 : 0.5;
-  const px = (k: number) => 16 + ((W - 32) * k) / Math.max(n - 1, 1),
-    py = (v: number) =>
-      H -
-      12 -
-      ((v * scale - lo * scale) / (hi * scale - lo * scale || 1)) * (H - 26);
-  plotLayer = paintLayer(c, plotLayer, (ctx) => {
-    ctx.strokeStyle = "#303c45";
-    for (let k = 0; k <= 4; k++) {
-      ctx.beginPath();
-      ctx.moveTo(16, 12 + (k * (H - 24)) / 4);
-      ctx.lineTo(W - 16, 12 + (k * (H - 24)) / 4);
-      ctx.stroke();
-    }
-    ctx.strokeStyle = "#6be2bd";
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    let on = false;
-    a.forEach((v, k) => {
-      if (v === null) {
-        on = false;
-        return;
-      }
-      ctx[on ? "lineTo" : "moveTo"](px(k), py(v));
-      on = true;
-    });
-    ctx.stroke();
-    ctx.fillStyle = "#ffb966";
-    for (const k of issues)
-      if (Number.isFinite(a[k])) ctx.fillRect(px(k) - 1, py(a[k]!) - 2, 4, 4);
-  });
-  c.fillStyle = "#e1f5ef";
-  c.fillRect(px(i), 6, 1, H - 12);
-  if (Number.isFinite(a[i])) {
-    c.beginPath();
-    c.arc(px(i), py(a[i]!), 4, 0, Math.PI * 2);
-    c.fill();
-  }
-  $("value").textContent = exactColumn ? exactColumn[i] : numberText(a[i], 5);
-  $("readout").textContent =
-    rangeText + "    ·    " + rowText($("channel").value, i, 8);
+  Signals.draw();
 }
 function rememberFrame() {
   if (location.pathname.endsWith("/workspace")) return;
@@ -1371,18 +1261,7 @@ $("speed").onchange = () => {
     play();
   }
 };
-$("channel").onchange = () => {
-  dims();
-  graph();
-};
-$("dim").onchange = () => {
-  plotData();
-  graph();
-};
-$("plot").onclick = (ev) => {
-  stop();
-  setFrame(((ev.offsetX - 16) / ($("plot").clientWidth - 32)) * (n - 1));
-};
+Signals.init();
 $("family").onchange = $("filter").oninput = list;
 $("scene").onpointerdown = (ev) => {
   if (!scene) return;

@@ -26,6 +26,7 @@ var Workspace;
         image: $("imagePanel"),
         scene: $("three"),
         signal: $("signalPanel"),
+        ...Signals.panels(),
         checks: $("checksPanel"),
         notes: el("section", undefined, "panel notes"),
         values: el("section", undefined, "panel values"),
@@ -675,13 +676,20 @@ var Workspace;
         };
     }
     let writing = false;
+    // Coalesce picker changes during a slow SSH save, retaining the new
+    // revision as the optimistic lock for the final selection.
+    let pendingSettings = null;
     const pref = () => "robotops:" +
         (remoteMachine ? remoteMachine + ":" : "") +
         release.release +
         "/" +
         eid;
-    async function commit(tree, name = active.name, settings = active) {
+    async function commit(tree, name = active.name, settings = active, picker = false) {
         if (writing) {
+            if (picker) {
+                pendingSettings = settings;
+                return;
+            }
             toast("저장 중입니다. 완료 후 다시 시도하세요.");
             return;
         }
@@ -693,6 +701,7 @@ var Workspace;
             return;
         }
         writing = true;
+        node("#layoutPick").disabled = true;
         const status = node("#saved");
         status.textContent = "저장 중…";
         try {
@@ -704,6 +713,7 @@ var Workspace;
                 camera: settings.camera ?? null,
                 signal: settings.signal ?? null,
                 axis: settings.axis,
+                charts: settings.charts ?? {},
                 author: "local",
             });
             if (!Object.hasOwn(info.layouts, name))
@@ -712,25 +722,38 @@ var Workspace;
                     enumerable: true,
                 });
             info.layouts[name].push(next);
-            dialog.close();
-            use(next);
+            if (!picker)
+                dialog.close();
+            const queued = pendingSettings;
+            pendingSettings = null;
+            use(next, !picker, !queued && !picker);
+            if (queued) {
+                queueMicrotask(() => void commit(next.tree, next.name, queued, true));
+            }
         }
         catch (err) {
+            pendingSettings = null;
             status.textContent = "저장 실패";
             paint();
             fail(err);
         }
         finally {
             writing = false;
+            node("#layoutPick").disabled = false;
         }
     }
-    function use(l) {
+    function use(l, rebuild = true, apply = true) {
         active = l;
         const recent = index.recent[release.release], name = l.revision ? l.name : null;
         if (recent?.episode !== eid || recent.name !== name) {
             index.recent[release.release] = { episode: eid, name };
             void api("select", { ...selection(), name }).catch(fail);
         }
+        controls();
+        if (rebuild)
+            paint();
+        if (!apply)
+            return;
         const camera = l.camera || $("camera").options[0]?.value;
         if (camera && $("camera").value !== camera) {
             $("camera").value = camera;
@@ -739,19 +762,7 @@ var Workspace;
                 lensOptions();
             requestPhotos(i);
         }
-        if ($("channel").options.length) {
-            const signal = l.signal?.startsWith("capture_ts_ns.")
-                ? l.signal + " Δs"
-                : l.signal;
-            if (signal && !Object.hasOwn(current().signals, signal))
-                throw Error("요청한 신호가 없습니다.");
-            $("channel").value = signal || $("channel").options[0].value;
-            dims();
-            $("dim").value = String(l.axis);
-            plotData();
-        }
-        controls();
-        paint();
+        Signals.restore(l.charts ?? {}, l.signal, l.axis);
         graph();
         render();
     }
@@ -837,19 +848,19 @@ var Workspace;
         renderNotes();
         if (!version)
             use(picked ?? versions[0]);
-        for (const id of ["camera", "channel", "dim"])
-            $(id).addEventListener("change", () => {
-                const signal = $("channel").value;
-                const original = Object.hasOwn(current().signals, signal)
-                    ? signal.replace(/^(capture_ts_ns\..*) Δs$/, "$1")
-                    : null;
-                void commit(active.tree, active.name, {
-                    ...active,
-                    camera: $("camera").value || null,
-                    signal: original,
-                    axis: Number($("dim").value) || 0,
-                });
-            });
+        const saveSettings = () => {
+            const charts = Signals.settings();
+            const primary = charts.signal?.series[0];
+            void commit(active.tree, active.name, {
+                ...active,
+                camera: $("camera").value || null,
+                signal: primary?.signal ?? null,
+                axis: primary?.axis ?? 0,
+                charts,
+            }, true);
+        };
+        $("camera").addEventListener("change", saveSettings);
+        document.addEventListener("signal-settings", saveSettings);
         document.addEventListener("workspace-row", follow);
         window.addEventListener("pagehide", () => sessionStorage.setItem(pref() + ":row", String(i)));
         new MutationObserver(follow).observe($("photos"), {

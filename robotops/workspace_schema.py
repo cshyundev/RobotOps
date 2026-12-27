@@ -8,7 +8,9 @@ Id = Annotated[str, Field(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$")]
 Ref = Annotated[str, Field(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}@r[1-9][0-9]*$")]
 Title = Annotated[str, Field(min_length=1, max_length=160, pattern=r"\S")]
 Row = Annotated[int, Field(ge=0)]
-Panel = Literal["image", "scene", "signal", "checks", "notes", "values"]
+Panel = Literal[
+    "image", "scene", "signal", "signal2", "signal3", "checks", "notes", "values"
+]
 
 
 class Request(BaseModel):
@@ -90,12 +92,34 @@ class Split(Request):
     second: "Split | Panel"
 
 
+class Trace(Request):
+    signal: str
+    axis: Row = 0
+    hidden: bool = False
+
+
+class Chart(Request):
+    series: list[Trace] = Field(min_length=1, max_length=8)
+    scale: Literal["shared", "independent"] = "shared"
+
+    @model_validator(mode="after")
+    def valid(self):
+        if all(s.hidden for s in self.series) or len(
+            {(s.signal, s.axis) for s in self.series}
+        ) != len(self.series):
+            raise ValueError("Select distinct traces and keep at least one visible")
+        return self
+
+
 class Layout(Selection):
     """Save a named layout using the current revision as an optimistic lock."""
 
     name: Title
     previous: Row
     tree: Split | Panel
+    charts: dict[Literal["signal", "signal2", "signal3"], Chart] = Field(
+        default_factory=dict
+    )
     signal: str | None = None
     camera: str | None = None
     axis: Row = 0
@@ -103,6 +127,14 @@ class Layout(Selection):
 
     @model_validator(mode="after")
     def valid_tree(self):
+        if "signal" in self.charts:
+            primary = self.charts["signal"].series[0]
+            if self.signal is not None and (self.signal, self.axis) != (
+                primary.signal,
+                primary.axis,
+            ):
+                raise ValueError("Primary signal and chart disagree")
+            self.signal, self.axis = primary.signal, primary.axis
         leaves = set()
 
         def walk(node, depth):
@@ -111,7 +143,7 @@ class Layout(Selection):
                     raise ValueError("A panel may appear once per view")
                 leaves.add(node)
             else:
-                if depth >= 5:
+                if depth >= 7:
                     raise ValueError("Too many splits")
                 walk(node.first, depth + 1)
                 walk(node.second, depth + 1)

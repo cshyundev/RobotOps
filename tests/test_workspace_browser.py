@@ -24,6 +24,7 @@ def test_workspace_browser(tmp_path, monkeypatch):
         src,
         t=np.arange(5),
         reward=np.arange(5.0),
+        grip=np.arange(10.0).reshape(5, 2),
         left=np.zeros((5, 24, 32, 3), dtype=np.uint8),
     )
     monkeypatch.setattr(jobs, "ROOT", util.STATE / "jobs")
@@ -105,6 +106,42 @@ def test_workspace_browser(tmp_path, monkeypatch):
             saved(6)
             page.reload()
             saved(6)
+            page.click("[data-panel=signal] .compare")
+            page.fill(".trace-picker input[type=search]", "grip")
+            playwright.expect(page.locator(".trace-list input")).to_have_count(2)
+            page.locator(".trace-list input").nth(1).check()
+            page.select_option(".trace-picker select", "independent")
+            page.click(".trace-picker .apply")
+            saved(7)
+            legend = page.locator("[data-panel=signal] .trace-legend")
+            playwright.expect(legend).to_contain_text("축별 범위")
+            legend.locator("button").first.click()
+            saved(8)
+            page.click("#addPanel")
+            page.select_option("#newPanel", "signal2")
+            page.select_option("#anchor", "signal")
+            page.click("#confirm")
+            saved(9)
+            page.select_option("[data-panel=signal2] .channel", "grip")
+            page.select_option("[data-panel=signal2] .dim", "1")
+            saved(11)
+            page.reload()
+            saved(11)
+            playwright.expect(legend.locator("button").first).to_have_attribute(
+                "aria-pressed", "false"
+            )
+            playwright.expect(legend).to_contain_text("grip [1]")
+            playwright.expect(page.locator("[data-panel=signal2] .dim")).to_have_value(
+                "1"
+            )
+            assert execute("inspect", sel)["layouts"]["QA"][-1]["charts"]["signal"][
+                "series"
+            ][0]["hidden"]
+            page.click("#past")
+            page.click("#restore6")
+            saved(12)
+            playwright.expect(page.locator("[data-panel=signal2]")).to_have_count(0)
+            playwright.expect(legend).to_be_hidden()
             for kind in ["caption", "subtask"]:
                 page.click("#addNote")
                 page.select_option("#nt", kind)

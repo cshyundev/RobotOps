@@ -227,3 +227,23 @@ def test_source_labels_use_half_open_native_clock(monkeypatch, tmp_path):
         ("subtask", 1, 2),
         ("caption", 0, 0),
     ]
+
+
+def test_chart_layout_contract(ws):
+    _, eid = ws
+    form = dict(
+        release="cup@r1", episode=eid, name="Overlay", previous=0, tree="signal"
+    )
+    trace = dict(signal="reward", axis=0)
+    for invalid in [
+        [],
+        [trace, trace],
+        [dict(trace, hidden=True)],
+        [dict(trace, axis=1)],
+        [dict(signal="missing")],
+    ]:
+        with pytest.raises(ValueError):
+            execute("layout", dict(form, charts={"signal": dict(series=invalid)}))
+    item = execute("layout", dict(form, charts={"signal": dict(series=[trace])}))
+    assert item["signal"] == "reward" and item["revision"] == 1
+    assert item["charts"]["signal"]["scale"] == "shared"

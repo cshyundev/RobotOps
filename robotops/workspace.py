@@ -404,17 +404,22 @@ class Store:
         versions = history.setdefault(q.name, [])
         if q.previous != len(versions):
             raise ValueError("Layout conflict. Reload.")
-        if q.signal is not None or q.camera is not None:
+        traces = {
+            (s.signal, s.axis) for chart in q.charts.values() for s in chart.series
+        }
+        if q.signal is not None:
+            traces.add((q.signal, q.axis))
+        if traces or q.camera is not None:
             ep, _ = self.open(q.release, q.episode)
-            if q.signal is not None:
-                arr = ep.arrays.get(q.signal)
+            for name, axis in traces:
+                arr = ep.arrays.get(name)
                 if (
                     arr is None
                     or not arr.ndim
                     or len(arr) != len(ep)
                     or arr.ndim > 3
                     or arr[0].size > 128
-                    or q.axis >= arr[0].size
+                    or axis >= arr[0].size
                 ):
                     raise ValueError("Invalid signal or dimension")
             if q.camera not in (None, "*") and q.camera not in ep.cameras:
