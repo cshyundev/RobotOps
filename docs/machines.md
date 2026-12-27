@@ -1,6 +1,6 @@
 # Remote workspaces
 
-RobotOps 0.36.0 lets a local viewer, script or stdio MCP client work with an installed copy on a research server. Each machine owns its recordings, release manifests, artifacts and job queue. Local inventory records point back to that owner. The same project or release ID on two machines can refer to different data.
+RobotOps 0.37.0 lets a local viewer, script or stdio MCP client work with an installed copy on a research server. Each machine owns its recordings, release manifests, artifacts and job queue. Local inventory records point back to that owner. The same project or release ID on two machines can refer to different data.
 
 For a fresh Linux workstation or GPU server setup, start with the [agent setup runbook](agent-setup.md).
 
@@ -69,7 +69,7 @@ robotctl status --summary --machine gpu
 
 `connect` checks the version and protocol, pins a workspace UUID and synchronizes the inventory. Enabled profiles reconnect on demand. A short-lived CLI process closes its tunnel on exit. `connected` means the current client process has a live SSH child. The viewer and MCP process can reuse a tunnel. `disconnect` disables automatic connections across clients sharing this home. Other clients check the profile on use and retire idle connections on a two-second interval.
 
-The headless peer starts under SSH on demand, binds IPv4 loopback, and exits on SSH stdin EOF. The client forwards a private temporary Unix socket through SSH and reads a fresh bearer token from the SSH handshake. Do not invoke `machine serve` directly or record its output. Only registered machine profiles can be used. Keep SSH configuration, the account, both machines and local CLI clients trusted. A changed remote workspace identity is rejected. Inspect the remote home and register a different ID for a deliberate replacement. No last-known-good data is served as a live result. Interrupted reads may retry once. Writes are never replayed by the transport. Individual RPC requests are limited to 4 MiB and client responses to 256 MiB.
+The headless peer starts under SSH on demand, binds IPv4 loopback, and exits on SSH stdin EOF. Protocol 2 sends a new credential from the client over SSH stdin. The startup reply identifies the owner and versions. The client then sends authenticated requests through a private forwarded Unix socket. Upgrade the viewer and server together using the [security guide](security.md). A new connection stays disabled until the handshake and inventory agree. The owner pin and inventory are saved in the same transaction. Do not invoke `machine serve` directly or record its output. Only registered machine profiles can be used. Keep SSH configuration, the account, both machines and local CLI clients trusted. A changed remote workspace identity is rejected. Inspect the remote home and register a different ID for a deliberate replacement. No last-known-good data is served as a live result. Interrupted reads may retry once. Writes are never replayed by the transport. Individual RPC requests are limited to 4 MiB and client responses to 256 MiB.
 
 ## Reproduce the transport test
 

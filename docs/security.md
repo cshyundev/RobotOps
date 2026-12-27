@@ -1,0 +1,28 @@
+# Operating RobotOps safely
+
+RobotOps runs with the OS permissions of the person launching it. Use a dedicated user account on the research server and a private state directory per account and machine. Keep source data read-only wherever feasible. Trust the SSH alias and its configuration, the remote account, local clients, installed code, model snapshots and inputs. A shared account or compromised workstation can read the local state. RobotOps has no tenant isolation or per-project access control.
+
+## Upgrade from 0.36
+
+1. Check the active home, running workers and queued jobs on each side. Let old workers finish with their recorded code. Keep that checkout available for pending jobs. Changing the source can invalidate a queued job's source fingerprint.
+2. Close old viewers and disconnect peers. Upgrade both the client and peer to 0.37.0 before reconnecting. Protocol 2 requires matching versions. Check both with `robotctl --version`. Keep the original home, profiles and evidence. Existing v1 receipt files can be verified in place.
+3. Reopen the viewer with its newly printed URL. Old bookmarks and bare paths no longer work. If an address is disclosed, stop the owning viewer and start a new one. Do not forward the browser port, put it behind a public proxy or paste the session URL into chat, logs or tickets.
+4. For optional metadata publication, follow [job lineage](lineage.md). Supply the matching destination and token only to the publishing command. A token exposed outside that process should be revoked at the registry.
+
+## Boundaries to preserve
+
+- **Local browser.** Loopback only. Each launch uses a fresh 256-bit private path. Reads require that path and a matching loopback Host. Workspace writes additionally require the same Origin, a custom header and JSON. Responses disable caching and referrers. The full URL is a credential that may be visible in browser history or the launching terminal. The server caps concurrent connections and JSON request size. Keep this [development HTTP server](https://docs.python.org/3.12/library/http.server.html) private. Follow [OWASP's CSRF guidance](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html) when adding browser actions.
+- **SSH.** Verify host keys out of band under your organization's policy. Use a dedicated alias with minimal permissions. RobotOps requests strict host checks, batch mode, no agent or X11 forwarding, no local commands and a dedicated connection. Review [OpenSSH configuration](https://man.openbsd.org/ssh_config) including inherited proxy commands and forwards. The controller generates the session credential and writes it to SSH stdin. The peer's startup reply contains the protocol, version and workspace ID. HTTP calls go through a private Unix socket forwarded to the peer's loopback listener. Treat both hosts as trusted. See [Machines](machines.md) for the allowed operations and test procedure.
+- **Remote jobs.** The installed peer accepts only inference and explicitly scoped catalog audits. An immediate submission targets its own queue ID. Disconnecting ends the tunnel, while submitted work may continue. Check status before retrying any write after a transport failure. The separate `remote` source-dispatch command transfers code and runs uv on the host. Use it only on trusted hosts.
+- **Reports and AI tools.** Review generated HTML and recipes before use. Workspace reports render in a sandbox with restricted resources. Opening exported HTML independently leaves that sandbox. Keep agents scoped to approved projects. Treat text in reports, captions, logs and metadata as data. Local command recipes execute with the user's permissions. Never place credentials in a job specification, run metadata, saved report or prompt.
+- **Evidence.** Receipt and manifest hashes detect changes relative to a trusted baseline. They cannot identify a writer who can replace the baseline. Protect state, artifacts, originals and backups independently. Cached machine metadata remains on disk after disconnect. It may include sensitive names and tags.
+
+## Verification
+
+Run `python -m pytest -q tests/test_viewer_access.py tests/test_machines.py tests/test_transfer.py tests/test_lineage.py` with the isolated SSH environment described in [Machines](machines.md). Include the browser and packaging checks in [development](development.md). Recheck dependencies with `uv audit --locked` and `npm audit` in `frontend`. Automated checks cover specific regressions and known advisories. Review changes to access rules, trust assumptions and dependencies before deployment.
+
+### Dependency review for 0.37.0
+
+The locked Python environment includes Pillow 13.0.0. At release verification `uv audit --locked` still reported [GHSA-rr9w-vmjp-9cg9](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9) with no fixed release listed. The advisory concerns integer operations in `PIL.ImageMath`. RobotOps has no direct calls to that module. This review does not rule out indirect use by dependencies. Keep input sources trusted, avoid adding ImageMath expressions and recheck the advisory before deploying. Do not suppress the finding in automated checks.
+
+The optional models environment now uses Transformers 5.27.1 in the lockfile. RobotOps loads local safetensors, rejects custom loader mappings and disables remote model code. Only use approved model repositories and pinned revisions. A runtime upgrade can invalidate model cache entries.

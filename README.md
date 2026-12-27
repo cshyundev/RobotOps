@@ -2,7 +2,7 @@
 
 **A local-first workspace for robotics datasets, experiments and evidence.** RobotOps brings camera images, 3D motion, sensor traces and validation results onto the same timeline. Use it to investigate a bad grasp, check a camera calibration or find the exact frames that need another look before training.
 
-[Agent setup](docs/agent-setup.md) · [Workspace](#workspace) · [Remote machines](docs/machines.md) · [AI agents](docs/agent-workflows.md) · [Try the demo](#try-the-demo) · [Open a recording](#open-a-recording) · [macOS app](macos/README.md) · [한국어 상세 가이드](docs/guide.ko.md)
+[Agent setup](docs/agent-setup.md) · [Workspace](#workspace) · [Remote machines](docs/machines.md) · [Security](docs/security.md) · [AI agents](docs/agent-workflows.md) · [Try the demo](#try-the-demo) · [Open a recording](#open-a-recording) · [macOS app](macos/README.md) · [한국어 상세 가이드](docs/guide.ko.md)
 
 ![The synthetic puck transfer at frame 58, with the camera, tool path, confidence trace and warning visible together](docs/viewer.png)
 
@@ -38,7 +38,7 @@ Keep large recordings, models and jobs on the server. Open **Workspace → Machi
 ./robotctl view --machine gpu
 ```
 
-Install matching versions on both sides. The [remote workflow](docs/machines.md) covers SSH prerequisites, custom executable paths, cache scope, job submission, reconnects and local integration tests.
+**Upgrading to 0.37.0** requires updating both sides of the SSH connection. [Finish pending jobs and reconnect](docs/security.md#upgrade-from-036) before using the new viewer. The [remote workflow](docs/machines.md) covers SSH prerequisites, custom executable paths, cache scope, job submission, reconnects and local integration tests.
 
 ## Job lineage
 

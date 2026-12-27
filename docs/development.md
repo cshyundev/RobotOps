@@ -2,6 +2,17 @@
 
 Run commands from the project root unless a block changes directories. The launcher uses uv and Python 3.12. Model packages and weights are optional. For the exact dataset adapters and validation rules see the [operations manual](guide.ko.md).
 
+## Where changes belong
+
+| Concern | Source of truth |
+| --- | --- |
+| CLI and generated desktop forms | `cli_parser.py` defines arguments, `cli_help.py` describes them, `cli.py` dispatches, `cli_jobs.py` handles queue commands and `cli_output.py` formats shared output |
+| Job evidence | `evidence.py` validates the recorded job, `receipts.py` encodes v1 data, `lineage.py` manages local files, `receipt_http.py` handles opt-in registry publication |
+| Local browser | `viewer_http.py` controls the HTTP session, `viewer.py` serves data and `workspace_http.py` routes typed requests and sandboxed reports |
+| SSH peer | `machine_schema.py` owns input contracts and allowlists, `ssh_transport.py` owns the connection, `machines.py` manages profiles and caches, `machine_api.py` implements peer requests |
+
+These modules live in `robotops/`. Keep new actions out of browser and agent allowlists until their input validation, authority and side effects have been reviewed. See [security](security.md) before changing a boundary.
+
 ## Python
 
 ```sh
