@@ -1,12 +1,27 @@
 # RobotOps
 
-**Inspect robot demonstrations one frame at a time.** RobotOps brings camera images, 3D motion, sensor traces and validation results onto the same timeline. Use it to investigate a bad grasp, check a camera calibration or find the exact frames that need another look before training.
+**A local workspace for robotics datasets, experiments and evidence.** RobotOps brings camera images, 3D motion, sensor traces and validation results onto the same timeline. Use it to investigate a bad grasp, check a camera calibration or find the exact frames that need another look before training.
 
-[Try the demo](#try-the-demo) · [Open a recording](#open-a-recording) · [macOS app](macos/README.md) · [한국어 상세 가이드](docs/guide.ko.md)
+[Workspace](#workspace) · [AI agents](docs/agent-workflows.md) · [Try the demo](#try-the-demo) · [Open a recording](#open-a-recording) · [macOS app](macos/README.md) · [한국어 상세 가이드](docs/guide.ko.md)
 
 ![The synthetic puck transfer at frame 58, with the camera, tool path, confidence trace and warning visible together](docs/viewer.png)
 
 *The built-in example has a deliberate drop in tracking confidence at frames 57–59. The viewer currently uses Korean labels.*
+
+## Workspace
+
+Launch **Workspace** on Mac (⌘3) or use `./robotctl view --workspace`. Choose **Datasets → 카탈로그에서 등록** to register catalog entries. Open a dataset to see its camera, motion, point cloud, annotations and signals together. Drag panel titles to swap or split, drag dividers to resize and use **＋ 새 구성** for another named layout. Changes are saved outside the recordings.
+
+**리니지** shows the source hashes, versions, parent inputs and project usage. A release pins a manifest, without copying or restoring source bytes. RobotOps blocks use when the original files change or cannot be checked. Combine releases and edited captions or subtasks in a new release. **Projects** links exact releases to external runs and locally rendered HTML reports. Existing job commands remain available.
+
+```sh
+./robotctl workspace settings
+./robotctl workspace list
+./robotctl workspace schema
+./robotctl view --workspace
+```
+
+The [agent walkthrough](docs/agent-workflows.md) includes an isolated dataset, two MCP tools, versioned layouts, project registration and an [HTML report generator](examples/workspace_report.py). Run it from any working directory using the absolute path to this checkout’s launcher and a shared `ROBOTOPS_HOME`. The example shell block itself assumes the repository root.
 
 ## Try the demo
 

@@ -10,6 +10,7 @@ This build targets **Apple silicon and macOS 15 or later**. It includes Python 3
 
 | Action | Shortcut | What happens |
 | --- | --- | --- |
+| Workspace | ⌘3 | Browse shared datasets and project runs. Reopen the last saved view within a release. |
 | Operations | ⌘2 | Plan experiments, manage models, run jobs and use any public tool. |
 | Viewer | ⌘1 | Return to the recording without closing Operations. |
 | Open | ⌘O | Choose an NPZ, HDF5, MP4 or Parquet file, a Zarr store, a supported LeRobot root, or a folder of recordings. |
@@ -20,7 +21,7 @@ This build targets **Apple silicon and macOS 15 or later**. It includes Python 3
 
 Press **Space** to play or pause and **← / →** to step. Use **검토 목록** to find flagged frames. When you export validation JSON, select a destination in the macOS save dialog. Treat exports as private if the recording contains sensitive information.
 
-The app opens the library on launch. If there are no recordings or registration problems, it starts with the demo. **Open** only selects data for the current session. It leaves source files and the saved catalog unchanged. A plain folder lists supported files at its top level. Select the root of a LeRobot dataset to load its metadata.
+The app opens Workspace on launch. Register catalog items under **Datasets**, use **Demo** for the built-in example or **Library** for the original inspector. See the [agent and workspace guide](../docs/agent-workflows.md) for CLI equivalents and input formats. **Open** only selects data for the current session. It leaves source files and the saved catalog unchanged. A plain folder lists supported files at its top level. Select the root of a LeRobot dataset to load its metadata.
 
 ## Operations
 
@@ -94,4 +95,4 @@ uv run --no-project --python 3.12 python macos/smoke.py "$dest/RobotOps.app"
 uv run --no-project --python 3.12 python macos/smoke_operations.py "$dest/RobotOps.app"
 ```
 
-The Operations test compiles a separate Swift test runner and uses the bundled runtime with a disposable catalog and queue. It exercises form generation, submission, cancellation, resume, a targeted worker, retry, verification, export, remote dry run and MCP. Add `--models` to use pre-cached tested snapshots offline. The viewer test verifies the signature and version, exports a temporary recording using the bundled interpreter, opens the demo and recording in WebKit, checks the image and WebGL scene, and confirms both ports close. Also launch the app in Finder and exercise the toolbar with your library. See [development](../docs/development.md) for the shared tests.
+The Operations test compiles a separate Swift test runner and uses the bundled runtime with a disposable catalog and queue. It exercises form generation, submission, cancellation, resume, a targeted worker, retry, verification, export, remote dry run and MCP. Add `--models` to use pre-cached tested snapshots offline. The viewer test verifies the signature and version, exports a temporary recording using the bundled interpreter, opens Workspace, the demo and a recording in WebKit, checks the image and WebGL scene, and confirms all three ports close. Also launch the app in Finder and exercise the toolbar with your library. See [development](../docs/development.md) for the shared tests.
