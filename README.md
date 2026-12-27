@@ -2,11 +2,15 @@
 
 **A local-first workspace for robotics datasets, experiments and evidence.** RobotOps brings camera images, 3D motion, sensor traces and validation results onto the same timeline. Use it to investigate a bad grasp, check a camera calibration or find the exact frames that need another look before training.
 
-[Workspace](#workspace) · [Remote machines](docs/machines.md) · [AI agents](docs/agent-workflows.md) · [Try the demo](#try-the-demo) · [Open a recording](#open-a-recording) · [macOS app](macos/README.md) · [한국어 상세 가이드](docs/guide.ko.md)
+[Agent setup](docs/agent-setup.md) · [Workspace](#workspace) · [Remote machines](docs/machines.md) · [AI agents](docs/agent-workflows.md) · [Try the demo](#try-the-demo) · [Open a recording](#open-a-recording) · [macOS app](macos/README.md) · [한국어 상세 가이드](docs/guide.ko.md)
 
 ![The synthetic puck transfer at frame 58, with the camera, tool path, confidence trace and warning visible together](docs/viewer.png)
 
 *The built-in example has a deliberate drop in tracking confidence at frames 57–59. The viewer currently uses Korean labels.*
+
+## First installation
+
+Give your setup agent [the installation and first-launch runbook](docs/agent-setup.md). It covers Linux workstations, Windows with WSL 2, Windows browser access through an approved SSH forward, and headless Linux GPU servers. It includes a disposable CPU test, a separate CUDA check and a restart checklist. Native Windows Python is unsupported in 0.36.0.
 
 ## Workspace
 

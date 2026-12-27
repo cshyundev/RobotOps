@@ -2,6 +2,8 @@
 
 RobotOps 0.36.0 lets a local viewer, script or stdio MCP client work with an installed copy on a research server. Each machine owns its recordings, release manifests, artifacts and job queue. Local inventory records point back to that owner. The same project or release ID on two machines can refer to different data.
 
+For a fresh Linux or Windows setup, start with the [agent setup runbook](agent-setup.md).
+
 ## Set up once
 
 1. Install the **same RobotOps version** on both sides. On a headless host use the Python 3.12 wheel in a dedicated environment or the source launcher. Run `robotctl --version` and `robotctl workspace settings` on the host. Prepare any models and register the host's datasets there. No Node.js, browser, Swift or Rust build is required for the Python peer.

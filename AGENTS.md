@@ -1,5 +1,7 @@
 # RobotOps agent instructions
 
+For installation, initial configuration or restart, follow the [agent setup runbook](docs/agent-setup.md) first. Select the host role and preserve existing state. Windows uses WSL 2 or the approved SSH browser path.
+
 Apply these conventions to this repository. Start with [README.md](README.md) for the product, [development](docs/development.md) for commands, and the [operations manual](docs/guide.ko.md) for data and job semantics. Check for more specific instructions in the directories you touch.
 
 ## Working with research data
