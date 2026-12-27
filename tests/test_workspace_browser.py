@@ -1,0 +1,171 @@
+"""Exercise the live local server, original viewer and shared CLI state."""
+
+import json
+import os
+import subprocess
+import sys
+
+import numpy as np
+import pytest
+
+
+def test_workspace_browser(tmp_path, monkeypatch):
+    from robotops import util
+    from robotops.workspace import execute
+
+    playwright = pytest.importorskip("playwright.sync_api")
+    monkeypatch.setattr(util, "STATE", tmp_path / "state")
+    monkeypatch.setenv("ROBOTOPS_HOME", str(util.STATE))
+    for key in ("WORKSPACE", "BENCH", "REPORTS"):
+        monkeypatch.setenv("ROBOTOPS_" + key, str(tmp_path / "empty"))
+    src = tmp_path / "test.npz"
+    np.savez(
+        src,
+        t=np.arange(5),
+        reward=np.arange(5.0),
+        left=np.zeros((5, 24, 32, 3), dtype=np.uint8),
+    )
+    item = execute("register", dict(dataset="trial", title="Test", path=str(src)))
+    sel = dict(release="trial@r1", episode=next(iter(item["episodes"])))
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "robotops.cli", "view", "--workspace", "--no-open"],
+        stdout=subprocess.PIPE,
+        env=os.environ.copy(),
+        text=True,
+    )
+    try:
+        url = proc.stdout.readline().strip()
+        assert url.endswith("/workspace")
+        with playwright.sync_playwright() as pw:
+            browser = pw.chromium.launch(args=["--enable-unsafe-swiftshader"])
+            page = browser.new_page(viewport=dict(width=1440, height=900))
+            page.set_default_timeout(6500)
+            problems = []
+            page.on("pageerror", lambda e: problems.append(str(e)))
+            assert page.request.post(url + "/list", data={}).status == 403
+            headers = {
+                "Origin": url.removesuffix("/workspace"),
+                "X-RobotOps-Workspace": "1",
+            }
+            for action in ("register", "report", "resolve"):
+                assert (
+                    page.request.post(
+                        url + "/" + action,
+                        headers=headers,
+                        data=dict(dataset="x", title="test", path=str(src)),
+                    ).status
+                    == 422
+                )
+            page.goto(url)
+            page.click(".ws-item")
+            page.wait_for_selector('#board [data-panel="image"]')
+            page.click("#clone")
+            page.fill("#viewName", "QA")
+            page.click("#confirm")
+
+            def saved(n):
+                playwright.expect(page.locator("#past")).to_have_text("이력 v" + str(n))
+
+            saved(1)
+            page.click('[data-panel="signal"] [title="패널 닫기"]')
+            saved(2)
+            page.click("#addPanel")
+            page.select_option("#newPanel", "signal")
+            page.select_option("#anchor", "image")
+            page.select_option("#dir", "y")
+            page.click("#confirm")
+            saved(3)
+            page.drag_and_drop(
+                '[data-panel="image"] .ws-handle', '[data-panel="notes"]'
+            )
+            saved(4)
+            box = page.locator(".ws-grip").first.bounding_box()
+            x, y = box["x"] + 2, box["y"] + 2
+            page.mouse.move(x, y)
+            page.mouse.down()
+            page.mouse.move(x + 45, y + 45, steps=4)
+            page.mouse.up()
+            saved(5)
+            page.click("#past")
+            page.click("#restore1")
+            saved(6)
+            page.reload()
+            saved(6)
+            for kind in ["caption", "subtask"]:
+                page.click("#addNote")
+                page.select_option("#nt", kind)
+                page.fill("#begin", "1")
+                page.fill("#last", "3")
+                page.fill("#words", kind + " <test>")
+                page.click("#confirm")
+                page.wait_for_selector(".ws-entry." + kind)
+            page.wait_for_selector(".ws-caption:text('caption <test>')")
+            page.click("#publish")
+            page.fill("#ds", "train")
+            page.fill("#name", "Training")
+            page.click("#confirm")
+            page.wait_for_url("**#data/train@r1")
+            page.wait_for_selector("#jump1")
+            assert execute("search", dict(release="train@r1"))["total"] == 2
+            assert execute("inspect", sel)["draft"]["notes"] is None
+            page.click('.ws-top a[href^="#lineage/"]')
+            page.get_by_text("✓ 원본 일치").wait_for()
+            page.click('a[href="#projects"]')
+            page.click("#create")
+            page.fill("#pid", "review")
+            page.fill("#name", "Review")
+            page.click("#confirm")
+            page.click("#link")
+            page.select_option("#pick", "train@r1")
+            page.click("#confirm")
+            page.wait_for_selector(".ws-item")
+            page.click("#addRun")
+            page.fill("#study", "signals")
+            page.fill("#run", "first")
+            page.fill("#summary", "Reviewed")
+            page.click("#confirm")
+            page.locator("summary").filter(has_text="signals").wait_for()
+            report = tmp_path / "qa.html"
+            report.write_text("""<b>QA result</b><script>
+                try{parent.document.body.innerText='unexpected'}catch(e){document.body.append(' isolated')}
+                </script>""")
+            execute(
+                "report",
+                dict(
+                    project="review",
+                    report="qa",
+                    title="Results",
+                    runs=["first"],
+                    method="QA",
+                    path=str(report),
+                ),
+            )
+            page.reload()
+            page.get_by_text("Results", exact=True).click()
+            playwright.expect(
+                page.frame_locator('iframe[title="Report"]').locator("body")
+            ).to_contain_text("isolated")
+            assert not problems, problems
+            src.write_bytes(b"changed")
+            page.click(".ws-item")
+            page.get_by_text("리니지에서 원본 확인").wait_for()
+            out = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "robotops.cli",
+                    "workspace",
+                    "verify",
+                    "--json",
+                    json.dumps(dict(release="train@r1")),
+                ],
+                text=True,
+                capture_output=True,
+            )
+            assert (
+                out.returncode == 3 and json.loads(out.stdout)["status"] == "mismatch"
+            )
+            browser.close()
+    finally:
+        proc.terminate()
+        proc.wait(timeout=8)

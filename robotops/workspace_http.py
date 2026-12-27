@@ -1,0 +1,84 @@
+"""Loopback transport for typed workspace operations and pinned episode reads."""
+
+import json
+from collections import OrderedDict
+from urllib.parse import urlparse
+
+from . import workspace
+from .workspace_inputs import stamps
+from .workspace_schema import ReportRef, Selection
+
+
+def handle_post(handler, dynamic):
+    origin = "http://" + handler.headers.get("Host", "")
+    local = {
+        f"http://{h}:{handler.server.server_port}" for h in ("localhost", "127.0.0.1")
+    }
+    if (
+        not dynamic
+        or origin not in local
+        or handler.headers.get("Origin") != origin
+        or handler.headers.get("X-RobotOps-Workspace") != "1"
+        or handler.headers.get_content_type() != "application/json"
+    ):
+        return handler.send({}, code=403)
+    try:
+        size = int(handler.headers.get("Content-Length", "0"))
+        if not 0 < size <= 4 * 1024**2:
+            return handler.send({}, code=413)
+        action = urlparse(handler.path).path.removeprefix("/workspace/")
+        result = workspace.execute(
+            action, json.loads(handler.rfile.read(size)), web=True
+        )
+        return handler.send(result)
+    except Exception as ex:
+        return handler.send(dict(error=str(ex)), code=422)
+
+
+def report(handler, params):
+    q = ReportRef(project=params["project"][0], report=params["report"][0])
+    html = workspace.execute("read-report", q.model_dump())["html"].encode()
+    handler.send_response(200)
+    handler.send_header("Content-Type", "text/html; charset=utf-8")
+    handler.send_header("X-Content-Type-Options", "nosniff")
+    handler.send_header("Referrer-Policy", "no-referrer")
+    handler.send_header(
+        "Content-Security-Policy",
+        "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'",
+    )
+    handler.send_header("Cache-Control", "no-store")
+    handler.send_header("Content-Length", str(len(html)))
+    handler.end_headers()
+    handler.wfile.write(html)
+
+
+class Pinned:
+    """Hold a bounded number of verified episodes, never inject them into the library."""
+
+    def __init__(self):
+        self.entries = OrderedDict()
+
+    def episode(self, ident, expected, refresh):
+        from .viewer import StaleResult
+
+        _, ref, eid = ident.split(":", 2)
+        Selection(release=ref, episode=eid)
+        if refresh or ident not in self.entries:
+
+            def load(store):
+                e, scopes = store.open(ref, eid)
+                return e, store.get("release", ref)["digest"], scopes
+
+            self.entries[ident] = workspace.transact(load)
+            self.entries.move_to_end(ident)
+            if len(self.entries) > 2:
+                self.entries.popitem(last=False)
+        e, revision, scopes = self.entries[ident]
+        if expected and expected != revision:
+            raise StaleResult("Release revision changed")
+        if not refresh:
+            for roots, snapshot in scopes:
+                if stamps(roots) != snapshot:
+                    self.entries.pop(ident, None)
+                    raise StaleResult("원본이 변경됐습니다. 릴리스를 다시 검증하세요.")
+        return e, revision

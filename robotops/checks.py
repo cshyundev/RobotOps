@@ -184,7 +184,9 @@ def validate(e, deep=False, checks=()):
             else:
                 dt = np.diff(t.astype(float, copy=False))
         test("clock", ~np.isfinite(dt) | (dt <= 0), e.clock + " · 증가 순서", offset=1)
-        if np.isfinite(dt).all() and np.all(dt > 0):
+        if e.src.family == "Scene":
+            skip("interval", "불규칙하게 선택한 키프레임")
+        elif np.isfinite(dt).all() and np.all(dt > 0):
             med = np.median(dt)
             test(
                 "interval",
@@ -328,8 +330,17 @@ def validate(e, deep=False, checks=()):
             )
     if e.src.family == "EgoDex" and "leftHand_confidence" not in a:
         skip("confidence", "손 추적 신뢰도 없음")
+    if e.src.family == "Table" and "arm_speed_limit_ratio" in a:
+        test(
+            "joint.speed",
+            a["arm_speed_limit_ratio"] > 1 + 1e-6,
+            "기록된 한계 속도 비율 1 초과",
+            "WARN",
+        )
     for name, p in e.paths.items():
-        if len(p) == n:
+        if e.src.family == "Scene":
+            skip("jump." + name, "공간 단위 및 적절한 이동 한계 미지정")
+        elif len(p) == n:
             test(
                 "jump." + name,
                 np.linalg.norm(np.diff(p.astype(float), axis=0), axis=-1) > 0.08,

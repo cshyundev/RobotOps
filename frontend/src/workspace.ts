@@ -1,0 +1,947 @@
+// The original inspector owns decoding, clock alignment and rendering.
+// Reparent its actual panels so one row drives every workspace surface.
+namespace Workspace {
+  type Panel = "image" | "scene" | "signal" | "checks" | "notes" | "values";
+  type Tree =
+    | Panel
+    | { direction: "x" | "y"; ratio: number; first: Tree; second: Tree };
+  interface Layout {
+    name: string;
+    tree: Tree;
+    revision: number;
+    camera?: string | null;
+    signal?: string | null;
+    axis: number;
+    author: string;
+    created: string;
+  }
+  interface Note {
+    type: "caption" | "subtask";
+    start: number;
+    end: number;
+    text: string;
+    author: string;
+  }
+  interface Draft {
+    revision: number;
+    notes: Note[] | null;
+  }
+  export interface Info {
+    layouts: Record<string, Layout[]>;
+    draft: Draft;
+    annotations: Note[];
+    frames: number;
+  }
+  interface Dataset {
+    dataset: string;
+    title: string;
+    version: number;
+    release: string;
+  }
+  interface Release extends Dataset {
+    digest: string;
+    parents: Record<string, string>;
+    episodes: Record<
+      string,
+      { title: string; source: string; family: string; annotations: number }
+    >;
+  }
+  interface Index {
+    drafts: Record<string, number>;
+    dataset: Dataset[];
+    release: Release[];
+    project: { project: string; title: string; goal: string }[];
+    link: { release: string; project: string; dataset: string }[];
+    run: {
+      run: string;
+      experiment: string;
+      inputs: string[];
+      summary: string;
+      settings: unknown;
+      project: string;
+      code: string;
+      job: string | null;
+    }[];
+    report: {
+      title: string;
+      report: string;
+      project: string;
+      runs: string[];
+      method: string;
+    }[];
+  }
+  interface CheckResult {
+    status: string;
+    changes: unknown[];
+    unavailable: unknown[];
+  }
+  interface Manifest {
+    files: Record<string, string>;
+    total: number;
+    spec?: { path?: string; catalog_ids: string[] };
+  }
+  const node = <T extends HTMLElement = HTMLElement>(q: string) =>
+    document.querySelector<T>(q)!;
+  const html = (s: unknown) =>
+    String(s)
+      .replaceAll("&", "&amp;")
+      .replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;")
+      .replaceAll('"', "&quot;")
+      .replaceAll("'", "&#39;");
+  const link = (to: string, title: string, cl = "") =>
+    `<a href="#${html(to)}" class="${cl}">${html(title)}</a>`;
+  const btn = (id: string, title: string, cl = "") =>
+    `<button id="${id}" class="${cl}">${html(title)}</button>`;
+  const input = (id: string, label: string, v = "") =>
+    `<label>${label}<input id="${id}" value="${html(v)}"></label>`;
+  const value = (id: string) => node<HTMLInputElement>("#" + id).value.trim();
+  const opt = (v: string, t: string, sel = false) =>
+    `<option value="${html(v)}" ${sel ? "selected" : ""}>${html(t)}</option>`;
+  const chip = (s: string) => `<span class="ws-chip">${html(s)}</span>`;
+  const pre = (v: unknown) => `<pre>${html(JSON.stringify(v, null, 2))}</pre>`;
+  const app = el("div", undefined, "ws"),
+    dialog = el("dialog", undefined, "ws-dialog");
+  const notice = el("div", undefined, "ws-notice");
+  let index: Index, release: Release, eid: string, info: Info, active: Layout;
+  const panels: Record<Panel, HTMLElement> = {
+    image: node(".cameraPanel"),
+    scene: $("three"),
+    signal: node(".bottom .panel"),
+    checks: node(".bottom .panel:last-child"),
+    notes: el("section", undefined, "panel notes"),
+    values: el("section", undefined, "panel values"),
+  };
+  const names: Record<Panel, string> = {
+    image: "카메라",
+    scene: "3D 장면",
+    signal: "신호",
+    checks: "검증 결과",
+    notes: "텍스트 주석",
+    values: "관측값",
+  };
+  const stash = el("div"),
+    deck = node(".deck"),
+    caption = el("div", undefined, "ws-caption");
+  let timeout = 0;
+  function toast(s: string) {
+    clearTimeout(timeout);
+    notice.textContent = s;
+    timeout = window.setTimeout(() => (notice.textContent = ""), 5000);
+  }
+  function fail(reason: unknown) {
+    const msg = reason instanceof Error ? reason.message : String(reason);
+    if (dialog.open) node(".ws-problem").textContent = msg;
+    else toast(msg);
+  }
+  async function api<T>(action: string, body: unknown = {}): Promise<T> {
+    const r = await fetch("/workspace/" + action, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-RobotOps-Workspace": "1",
+      },
+      body: JSON.stringify(body),
+    });
+    const data = await r.json();
+    if (!r.ok) throw Error(data.error || "Workspace request failed");
+    return data;
+  }
+  function click(id: string, fn: () => unknown) {
+    const button = node<HTMLButtonElement>("#" + id);
+    button.onclick = async () => {
+      button.disabled = true;
+      try {
+        await fn();
+      } catch (err) {
+        fail(err);
+      } finally {
+        button.disabled = false;
+      }
+    };
+  }
+  function modal(
+    title: string,
+    body: string,
+    submit?: () => unknown,
+    action = "저장",
+  ) {
+    stop();
+    dialog.innerHTML = `<div class="ws-row"><h2>${html(title)}</h2>${btn("dismiss", "닫기")}</div>${body}<div class="ws-problem" role="alert"></div>${submit ? btn("confirm", action, "go") : ""}`;
+    click("dismiss", () => dialog.close());
+    if (submit) click("confirm", submit);
+    if (!dialog.open) dialog.showModal();
+  }
+  function go(path: string) {
+    if (location.hash === "#" + path) location.reload();
+    else location.hash = path;
+  }
+  function shell(title: string, content: string, tabs = "", wide = false) {
+    const section = location.hash.startsWith("#project")
+      ? "projects"
+      : "datasets";
+    app.innerHTML = `<div class="ws-side"><a class="ws-brand" href="#datasets"><span>◈</span> RobotOps</a>
+ <small>WORKSPACE</small>${link("projects", "▤　Projects", section === "projects" ? "chosen" : "")}${link("datasets", "▱　Datasets", section === "datasets" ? "chosen" : "")}
+ <small>공용 데이터셋</small><div class="ws-shortcuts">${index.dataset.map((d) => link("data/" + d.release, d.title, d.release === release?.release ? "chosen" : "")).join("")}</div>
+ <div class="ws-foot"><a href="/">↗　Episode Inspector</a><small>●　LOCAL WORKSPACE</small></div></div>
+ <div class="ws-body"><div class="ws-top"><strong>${html(title)}</strong>${tabs}</div><div class="${wide ? "ws-wide" : "ws-content"}">${content}</div></div>`;
+  }
+  function datasetRow(r: Release) {
+    return `<a class="ws-item" href="#data/${r.release}"><div><b>${html(r.title)}</b><small>${html([...new Set(Object.values(r.episodes).map((v) => v.family))].join(" · "))}　·　시연 ${Object.keys(r.episodes).length}개</small></div>${chip(r.release)}<span>뷰어 열기　›</span></a>`;
+  }
+  function rel(ref: string) {
+    const r = index.release.find((x) => x.release === ref);
+    if (!r) throw Error("릴리스를 찾을 수 없습니다.");
+    return r;
+  }
+  function datasets() {
+    shell(
+      "Datasets",
+      `<div class="ws-row"><h1>공용 데이터셋</h1>${btn("catalogAdd", "카탈로그에서 등록")}${btn("compose", "＋ 릴리스 만들기", "go")}</div>
+ ${index.dataset.length ? index.dataset.map((d) => datasetRow(rel(d.release))).join("") : '<div class="ws-box"><h2>첫 데이터셋을 등록하세요.</h2><p>기존 카탈로그의 시연을 선택하거나 CLI에서 로컬 경로를 지정합니다. 원본은 변경하지 않습니다.</p><code>robotctl workspace register --file dataset.json</code></div>'}`,
+    );
+    click("catalogAdd", async () => {
+      const { episodes } = await get<{ episodes: EpisodeInfo[] }>(
+        "catalog?details=1",
+      );
+      modal(
+        "카탈로그에서 첫 릴리스 발행",
+        input("ds", "데이터셋 ID (영문, 숫자, _ 또는 -)") +
+          input("name", "이름") +
+          `<label>시연 선택 · 복수 선택 가능<select multiple id="sources">${episodes.map((d) => opt(d.id, d.title + " / " + d.id)).join("")}</select></label><p>선택한 자료와 보정 파일의 전체 해시를 계산합니다. 새 파일은 Mac의 Operations에서 add로 등록할 수 있습니다.</p>`,
+        async () => {
+          const r = await api<Release>("register", {
+            dataset: value("ds"),
+            title: value("name"),
+            catalog_ids: [
+              ...node<HTMLSelectElement>("#sources").selectedOptions,
+            ].map((o) => o.value),
+          });
+          go("data/" + r.release);
+        },
+        "등록 및 발행",
+      );
+    });
+    click("compose", () => compose());
+  }
+  function projectPage(id?: string, tab = "home") {
+    const p = index.project.find((x) => x.project === id);
+    if (!p) {
+      shell(
+        "Projects",
+        `<div class="ws-row"><h1>프로젝트</h1>${btn("create", "＋ 프로젝트", "go")}</div>${index.project.map((v) => `<a class="ws-item" href="#project/${v.project}"><div><b>${html(v.title)}</b><small>${html(v.goal)}</small></div>${chip(index.run.filter((x) => x.project === v.project).length + " runs")}　›</a>`).join("") || "<p>이름과 연구 목표로 시작하세요.</p>"}`,
+      );
+      click("create", () =>
+        modal(
+          "프로젝트 만들기",
+          input("pid", "ID") +
+            input("name", "이름") +
+            input("goal", "연구 목표"),
+          async () => {
+            let project = value("pid");
+            await api("project", {
+              project,
+              title: value("name"),
+              goal: value("goal"),
+            });
+            go("project/" + project);
+          },
+        ),
+      );
+      return;
+    }
+    const project = p.project,
+      links = index.link.filter((x) => x.project === project),
+      reports = index.report.filter((x) => x.project === project),
+      runs = index.run.filter((x) => x.project === project);
+    const tabs = [
+      ["home", "개요"],
+      ["inputs", "릴리스"],
+      ["runs", "실험 · 실행"],
+      ["reports", "Reports"],
+    ]
+      .map(([k, s]) =>
+        link("project/" + project + "/" + k, s, tab === k ? "selected" : ""),
+      )
+      .join("");
+    const records = runs
+      .map(
+        (x) =>
+          `<details class="ws-box"><summary>${html(x.experiment)}　${chip(x.run)}</summary><p>${html(x.summary)}</p>${x.inputs.map((ref) => link("lineage/" + ref, ref)).join("　")}${pre({ code: x.code, settings: x.settings, job: x.job })}</details>`,
+      )
+      .join("");
+    const inputs = links.map((x) => datasetRow(rel(x.release))).join("");
+    const reportCards = reports
+      .map(
+        (x) =>
+          `<details class="ws-box"><summary>${html(x.title)}</summary><p>${html(x.method)}　·　${html(x.runs.join(", "))}</p><iframe loading="lazy" sandbox="allow-scripts" title="Report" src="/workspace-report?project=${project}&amp;report=${x.report}"></iframe></details>`,
+      )
+      .join("");
+    shell(
+      p.title,
+      `<p>${html(p.goal)}</p>${tab === "home" || tab === "inputs" ? '<div class="ws-row"><h2>연결된 릴리스</h2>' + btn("link", "연결 관리") + "</div>" + inputs : ""}
+ ${tab === "home" || tab === "runs" ? '<div class="ws-row"><h2>실험 기록</h2>' + btn("addRun", "기존 실행 등록") + "</div>" + (records || "<p>외부 실행을 입력 릴리스에 연결하세요.</p>") : ""}
+ ${tab === "home" || tab === "reports" ? "<h2>프로젝트 리포트</h2>" + (reportCards || "<p>robotctl workspace report로 HTML을 등록하세요.</p>") : ""}`,
+      tabs,
+    );
+    if (tab === "inputs" || tab === "home")
+      click("link", () =>
+        modal(
+          "입력 릴리스 연결",
+          `<select id="pick">${index.release.map((x) => opt(x.release, x.title + " · " + x.release)).join("")}</select><p>같은 데이터셋의 기본 연결만 바뀝니다. 이미 등록한 실행의 입력은 유지합니다.</p>`,
+          async () => {
+            const r = rel(value("pick"));
+            await api("link", {
+              project,
+              release: r.release,
+              previous: links.find((x) => x.dataset === r.dataset)?.release,
+            });
+            location.reload();
+          },
+          "연결 확인",
+        ),
+      );
+    if (tab === "runs" || tab === "home")
+      click("addRun", () =>
+        modal(
+          "실행 기록 등록",
+          input("study", "실험") +
+            input("run", "실행 ID") +
+            input("code", "코드 버전") +
+            input("summary", "결과 요약") +
+            input("params", "설정 JSON", "{}") +
+            `<label>사용한 입력<select multiple id="inputs">${links.map((l) => opt(l.release, l.release, true)).join("")}</select></label><p>등록 시점의 원본을 검사합니다. 실험 실행은 요청하지 않습니다.</p>`,
+          async () => {
+            await api("run", {
+              project,
+              experiment: value("study"),
+              run: value("run"),
+              summary: value("summary"),
+              settings: JSON.parse(value("params")),
+              code: value("code"),
+              inputs: [
+                ...node<HTMLSelectElement>("#inputs").selectedOptions,
+              ].map((o) => o.value),
+            });
+            location.reload();
+          },
+        ),
+      );
+  }
+  const selection = () => ({ release: release.release, episode: eid });
+  const tabs = (l: boolean) =>
+    link("data/" + release.release + "/" + eid, "뷰어", l ? "" : "selected") +
+    link(
+      "lineage/" + release.release + "/" + eid,
+      "리니지",
+      l ? "selected" : "",
+    );
+  async function lineage() {
+    const r = release,
+      ref = r.release;
+    shell(r.title, "<p>파일별 해시 확인 중…</p>", tabs(true));
+    const m = await api<Manifest>("manifest", { release: ref });
+    const parents = Object.keys(r.parents);
+    const children = index.release.filter((x) => Object.hasOwn(x.parents, ref));
+    const linked = index.link.filter((x) => x.release === ref),
+      used = index.run.filter((x) => x.inputs.includes(ref));
+    const siblings = index.release.filter((x) => x.dataset === r.dataset);
+    const verifier = await api<CheckResult>("verify", { release: ref });
+    const refs = (rows: Release[]) =>
+      rows
+        .map((x) => link("lineage/" + x.release, x.release, "ws-chip"))
+        .join(" ") || "—";
+    shell(
+      r.title,
+      `<div class="ws-row"><h1>${ref}</h1>${btn("compose", "＋ 조합 · 주석 발행", "go")}${m.spec ? btn("refresh", "원본 새 버전 발행") : ""}</div>
+ <div class="ws-box"><h2>${verifier.status === "match" ? "✓ 원본 일치" : "원본 확인 필요 · " + verifier.status}</h2><p>${html(m.spec?.path || m.spec?.catalog_ids.join(", ") || "파생 릴리스")} </p><code>SHA-256　${r.digest}</code>
+ ${verifier.status === "match" ? "" : pre(verifier)}
+ ${m.total ? `<details><summary>경로별 SHA-256 · ${m.total}개</summary><div id="hashes">${pre(m.files)}</div>${m.total > 100 ? btn("more", "다음 100개") : ""}</details>` : ""}</div>
+ <div class="ws-box"><h2>리니지</h2><p>입력　${refs(parents.map(rel))}</p><p>파생　${refs(children)}</p><p>전체 버전　${refs(siblings)}</p>
+ <p>사용 프로젝트　${linked.map((l) => link("project/" + l.project, l.project)).join(" · ") || "—"}</p>
+ <p>기존 실행　${used.map((x) => link("project/" + x.project + "/runs", x.project + " / " + x.run)).join(" · ") || "—"}</p></div>
+ <h2>에피소드</h2>${Object.entries(r.episodes)
+   .map(([id, d]) =>
+     link(
+       "data/" + ref + "/" + id,
+       d.title + "　·　주석 " + d.annotations + "개",
+       "ws-item",
+     ),
+   )
+   .join("")}`,
+      tabs(true),
+    );
+    if (m.total > 100) {
+      let offset = 100;
+      click("more", async () => {
+        const part = await api<Manifest>("manifest", { release: ref, offset });
+        node("#hashes").insertAdjacentHTML("beforeend", pre(part.files));
+        offset += 100;
+        node("#more").hidden = offset >= m.total;
+      });
+    }
+    if (m.spec)
+      click("refresh", () =>
+        modal(
+          "원본 전체 재검사",
+          "<p>새 버전을 발행합니다. 프로젝트 연결은 바뀌지 않습니다.</p>",
+          async () => {
+            const next = await api<Release>("refresh", {
+              dataset: r.dataset,
+              previous: Math.max(...siblings.map((x) => x.version)),
+            });
+            go("lineage/" + next.release);
+          },
+          "발행",
+        ),
+      );
+    click("compose", () => compose(r));
+  }
+
+  async function compose(from?: Release) {
+    const fresh = await api<Index>("list");
+    const derived = from && Object.keys(from.parents).length > 0;
+    modal(
+      "릴리스 만들기",
+      input("ds", "대상 데이터셋 ID", derived ? from.dataset : "") +
+        input("name", "제목", derived ? from.title : "") +
+        `<p>입력 버전을 선택하세요. 체크한 초안은 발행 후 기존 화면에서 닫힙니다. 원본과 과거 버전은 유지됩니다.</p>${fresh.release
+          .map((r) => {
+            const drafts = Object.keys(r.episodes).filter(
+              (id) => fresh.drafts[r.release + "/" + id],
+            );
+            return `<div class="ws-box"><label class="inline"><input type="checkbox" name="parent" value="${r.release}" ${from?.release === r.release ? "checked" : ""}>${html(r.title)} · ${r.release}</label>
+ ${drafts.map((id) => `<label class="inline"><input type="checkbox" name="draft" value="${r.release}/${id}" ${from?.release === r.release ? "checked" : ""}>초안 v${fresh.drafts[r.release + "/" + id]} · ${html(r.episodes[id].title)}</label>`).join("")}</div>`;
+          })
+          .join("")}`,
+      async () => {
+        const checked = (name: string) =>
+          Array.from(
+            dialog.querySelectorAll<HTMLInputElement>(`[name=${name}]:checked`),
+            (x) => x.value,
+          );
+        const parents = checked("parent"),
+          dataset = value("ds");
+        if (!parents.length) throw Error("입력을 선택하세요.");
+        const drafts: Record<string, number> = {};
+        for (const chosen of checked("draft")) {
+          const [ref, id] = chosen.split("/");
+          if (!parents.includes(ref))
+            throw Error("초안이 속한 입력 버전을 선택하세요.");
+          drafts[id] = fresh.drafts[chosen];
+        }
+        const old = fresh.dataset.find((d) => d.dataset === dataset);
+        if (old && old.dataset !== from?.dataset)
+          throw Error("기존 조합은 해당 데이터셋에서 새 버전을 발행하세요.");
+        const result = await api<Release>("derive", {
+          dataset,
+          title: value("name"),
+          parents,
+          drafts,
+          previous: old?.version ?? 0,
+        });
+        go("data/" + result.release);
+      },
+      "릴리스 발행",
+    );
+  }
+  function notes() {
+    return info.draft.notes ?? info.annotations;
+  }
+  const kind = (v: string) => (v === "caption" ? "캡션" : "서브태스크");
+  let filter = "all";
+  async function saveNotes(list: Note[] | null) {
+    info.draft = await api<Draft>("draft", {
+      ...selection(),
+      notes: list,
+      previous: info.draft.revision,
+    });
+    dialog.close();
+    filter = "all";
+    renderNotes();
+    follow();
+  }
+  function editNote(id = -1) {
+    const n = notes()[id] ?? { start: i, end: i, type: "subtask", text: "" };
+    modal(
+      id < 0 ? "주석 추가" : "주석 편집",
+      `<label>유형<select id="nt">${opt("subtask", "서브태스크") + opt("caption", "캡션", n.type === "caption")}</select></label>${input("begin", "시작 행", String(n.start)) + input("last", "마지막 행 (포함)", String(n.end))}<label>내용<textarea id="words" maxlength="4096">${html(n.text)}</textarea></label>${id < 0 ? "" : btn("deleteNote", "초안에서 삭제")}`,
+      async () => {
+        if (!/^\d+$/.test(value("begin")) || !/^\d+$/.test(value("last")))
+          throw Error("행 번호는 0 이상의 정수입니다.");
+        const note: Note = {
+          type: value("nt") === "caption" ? "caption" : "subtask",
+          start: +value("begin"),
+          end: +value("last"),
+          text: value("words"),
+          author: "local",
+        };
+        const next = [...notes()];
+        if (id < 0) next.push(note);
+        else next[id] = note;
+        await saveNotes(next);
+        setFrame(note.start);
+      },
+      "초안에 저장",
+    );
+    if (id >= 0)
+      click("deleteNote", () => saveNotes(notes().filter((_, j) => j !== id)));
+  }
+  function renderNotes() {
+    const visible = notes()
+      .map((item, id) => ({ item, id }))
+      .sort((a, b) => a.item.start - b.item.start)
+      .filter((x) => filter === "all" || x.item.type === filter);
+    panels.notes.innerHTML = `<div class="ws-tools"><select id="noteType">${opt("all", "전체 주석") + opt("subtask", "서브태스크") + opt("caption", "캡션")}</select>${btn("addNote", "＋ 추가")}</div>
+ <div class="ws-lines">${visible.map(({ item, id }) => `<div class="ws-entry ${item.type}" data-note="${id}"><button id="jump${id}"><small>${kind(item.type)}　#${item.start} – ${item.end}</small>${html(item.text)}</button>${btn("edit" + id, "편집")}</div>`).join("") || "<p>이 구간에 필요한 주석을 추가하세요.</p>"}</div>
+ <div class="ws-tools"><small>${info.draft.notes ? "초안 v" + info.draft.revision : "발행본"}</small>${info.draft.notes ? btn("discard", "폐기") : ""}${btn("publish", "릴리스 만들기")}</div>`;
+    const selector = node<HTMLSelectElement>("#noteType");
+    selector.value = filter;
+    selector.onchange = () => {
+      filter = selector.value;
+      renderNotes();
+      follow();
+    };
+    visible.forEach(({ item, id }) => {
+      click("jump" + id, () => {
+        stop();
+        setFrame(item.start);
+      });
+      click("edit" + id, () => editNote(id));
+    });
+    click("addNote", () => editNote());
+    if (info.draft.notes)
+      click("discard", () =>
+        modal(
+          "초안을 폐기할까요?",
+          "<p>발행 당시의 주석으로 돌아갑니다.</p>",
+          () => saveNotes(null),
+          "폐기",
+        ),
+      );
+    click("publish", () => compose(release));
+    node("#noteTrack").innerHTML = notes()
+      .map(
+        (x, j) =>
+          `<button id="mark${j}" title="${html(x.text)}" class="${x.type}" style="left:${(100 * x.start) / info.frames}%;width:${(100 * (x.end - x.start + 1)) / info.frames}%"></button>`,
+      )
+      .join("");
+    notes().forEach((x, j) =>
+      click("mark" + j, () => {
+        stop();
+        setFrame(x.start);
+      }),
+    );
+  }
+  function follow() {
+    if (!e || !info) return;
+    const hit = (x: Note) => x.start <= i && x.end >= i;
+    panels.notes
+      .querySelectorAll<HTMLElement>("[data-note]")
+      .forEach((row) =>
+        row.classList.toggle("live", hit(notes()[Number(row.dataset.note)])),
+      );
+    const row = Number($("photos").dataset.frame);
+    caption.textContent = notes()
+      .filter((x) => x.type === "caption" && x.start <= row && x.end >= row)
+      .map((x) => x.text)
+      .join(" · ");
+    if (panels.values.isConnected && !stash.contains(panels.values))
+      panels.values.innerHTML = Object.keys(e.signals)
+        .map(
+          (k) =>
+            `<div><small>${html(k)}</small>${html(rowText(k, i, 6))}</div>`,
+        )
+        .join("");
+  }
+  const paneKeys = Object.keys(names) as Panel[];
+  const leaves = (t: Tree): Panel[] =>
+    typeof t === "string" ? [t] : [...leaves(t.first), ...leaves(t.second)];
+  const split = (
+    first: Tree,
+    second: Tree,
+    direction: "x" | "y" = "x",
+    ratio = 0.5,
+  ): Tree => ({ first, second, direction, ratio });
+  function substitute(t: Tree, p: Panel, replace: Tree | null): Tree | null {
+    if (typeof t === "string") return t === p ? replace : t;
+    let first = substitute(t.first, p, replace),
+      second = substitute(t.second, p, replace);
+    return first && second ? { ...t, first, second } : first || second;
+  }
+  function dock(src: Panel, target: Panel, zone: string) {
+    if (src === target) return;
+    function swap(t: Tree): Tree {
+      if (typeof t === "string")
+        return t === src ? target : t === target ? src : t;
+      return { ...t, first: swap(t.first), second: swap(t.second) };
+    }
+    if (zone === "center") return commit(swap(active.tree));
+    const rest = substitute(active.tree, src, null)!;
+    const dir = zone === "top" || zone === "bottom" ? "y" : "x";
+    return commit(
+      substitute(
+        rest,
+        target,
+        zone === "left" || zone === "top"
+          ? split(src, target, dir)
+          : split(target, src, dir),
+      )!,
+    );
+  }
+  function defaultLayout(): Layout {
+    const ep = current();
+    const image = ep.cameras.length > 0,
+      scene = !!(
+        ep.cloud ||
+        Object.keys(ep.paths).length ||
+        ep.calibration.items.length ||
+        ep.robot
+      );
+    let left: Tree = scene ? "scene" : image ? "image" : "values";
+    if (Object.keys(ep.signals).length) left = split(left, "signal", "y", 0.65);
+    const right: Tree =
+      scene && image ? split("image", "notes", "y", 0.55) : "notes";
+    return {
+      tree: split(left, right, "x", 0.59),
+      revision: 0,
+      name: "기본 보기",
+      axis: 0,
+      author: "RobotOps",
+      created: "",
+    };
+  }
+  let writing = false,
+    expanded: Panel | null = null;
+  const pref = () => "robotops:" + release.release + "/" + eid;
+  async function commit(tree: Tree, name = active.name, settings = active) {
+    if (writing) {
+      toast("저장 중입니다. 완료 후 다시 시도하세요.");
+      return;
+    }
+    const revision = name === active.name ? active.revision : 0;
+    writing = true;
+    const status = node("#saved");
+    status.textContent = "저장 중…";
+    try {
+      const next = await api<Layout>("layout", {
+        ...selection(),
+        name,
+        previous: revision,
+        tree,
+        camera: settings.camera ?? null,
+        signal: settings.signal ?? null,
+        axis: settings.axis,
+        author: "local",
+      });
+      if (!Object.hasOwn(info.layouts, name))
+        Object.defineProperty(info.layouts, name, {
+          value: [],
+          enumerable: true,
+        });
+      info.layouts[name].push(next);
+      dialog.close();
+      use(next);
+    } catch (err) {
+      status.textContent = "저장 실패";
+      paint();
+      fail(err);
+    } finally {
+      writing = false;
+    }
+  }
+  function use(l: Layout) {
+    active = l;
+    expanded = null;
+    sessionStorage.setItem(pref(), l.name);
+    if (current().cameras.length) {
+      $("camera").value = l.camera || $("camera").options[0].value;
+      cameras();
+      if (scene && lenses.length) lensOptions();
+    }
+    if ($("channel").options.length) {
+      $("channel").value = l.signal || $("channel").options[0].value;
+      dims();
+      $("dim").value = String(l.axis);
+      plotData();
+    }
+    controls();
+    paint();
+    setFrame(i);
+  }
+  function controls() {
+    const toolbar = node("#workspaceTools");
+    toolbar.innerHTML = `<select id="episodePick" aria-label="에피소드">${Object.entries(
+      release.episodes,
+    )
+      .map(([id, v]) => opt(id, v.title, id === eid))
+      .join("")}</select>
+ <select id="layoutPick" aria-label="화면 구성">${Object.keys(info.layouts)
+   .map((k) => opt(k, k, k === active.name))
+   .join(
+     "",
+   )}</select>${btn("clone", "＋ 새 구성")}${btn("past", "이력 v" + active.revision)}
+ <span id="saved">${active.revision ? "✓ 저장됨" : "자동 배치"}</span><span class="space"></span>${btn("derive", "릴리스 만들기")}${btn("addPanel", "＋ 패널 추가", "go")}`;
+    node("#episodePick").onchange = () =>
+      go("data/" + release.release + "/" + value("episodePick"));
+    node("#layoutPick").onchange = () =>
+      use(info.layouts[value("layoutPick")].at(-1)!);
+    click("clone", () =>
+      modal("새 화면 구성", input("viewName", "이름"), () =>
+        commit(active.tree, value("viewName")),
+      ),
+    );
+    click("past", () => {
+      const versions = info.layouts[active.name];
+      modal(
+        "화면 구성 이력",
+        versions
+          .slice()
+          .reverse()
+          .map(
+            (l) =>
+              `<div class="ws-row">${chip("v" + l.revision)} ${html(l.author)} ${html(l.created.slice(0, 16))}${btn("restore" + l.revision, "이 배치로 복원")}</div>`,
+          )
+          .join("") + pre(active),
+      );
+      versions.forEach((l) =>
+        click("restore" + l.revision, () => commit(l.tree, active.name, l)),
+      );
+    });
+    click("derive", () => compose(release));
+    click("addPanel", () => {
+      const shown = leaves(active.tree),
+        unused = paneKeys.filter((p) => !shown.includes(p));
+      if (!unused.length) {
+        toast("모든 패널이 열려 있습니다.");
+        return;
+      }
+      modal(
+        "패널 추가",
+        `<label>추가할 패널<select id="newPanel">${unused.map((p) => opt(p, names[p])).join("")}</select></label><label>기준 패널<select id="anchor">${shown.map((p) => opt(p, names[p])).join("")}</select></label><select id="dir">${opt("x", "오른쪽") + opt("y", "아래")}</select>`,
+        () => {
+          const anchor = value("anchor") as Panel;
+          return commit(
+            substitute(
+              active.tree,
+              anchor,
+              split(
+                anchor,
+                value("newPanel") as Panel,
+                value("dir") === "y" ? "y" : "x",
+              ),
+            )!,
+          );
+        },
+        "추가",
+      );
+    });
+  }
+
+  const resize = new ResizeObserver(() => {
+    if (e) {
+      graph();
+      render();
+    }
+  });
+  function paint() {
+    resize.disconnect();
+    const root = node("#board");
+    const pieces = leaves(active.tree);
+    stash.append(...Object.values(panels));
+    function build(t: Tree): HTMLElement {
+      if (typeof t === "string") {
+        const card = el("section", undefined, "ws-pane"),
+          bar = el("div", undefined, "ws-handle");
+        card.dataset.panel = t;
+        bar.append(
+          el("strong", "⠿　" + names[t]),
+          el("span", undefined, "space"),
+        );
+        const zoom = el("button", expanded ? "복귀" : "⛶");
+        zoom.onclick = () => {
+          expanded = expanded ? null : t;
+          paint();
+        };
+        bar.append(zoom);
+        if (pieces.length > 1) {
+          const close = el("button", "×");
+          close.title = "패널 닫기";
+          close.onclick = () => void commit(substitute(active.tree, t, null)!);
+          bar.append(close);
+        }
+        bar.onpointerdown = (ev) => {
+          if (expanded || ev.button || ev.target instanceof HTMLButtonElement)
+            return;
+          ev.preventDefault();
+          bar.setPointerCapture(ev.pointerId);
+          let over: HTMLElement | null = null,
+            zone = "";
+          bar.onpointermove = (v) => {
+            over?.removeAttribute("data-drop");
+            over =
+              document
+                .elementFromPoint(v.clientX, v.clientY)
+                ?.closest<HTMLElement>(".ws-pane") ?? null;
+            if (!over || over === card) return;
+            const rect = over.getBoundingClientRect(),
+              x = (v.clientX - rect.left) / rect.width,
+              y = (v.clientY - rect.top) / rect.height,
+              dist = [x, 1 - x, y, 1 - y, 0.26];
+            zone = ["left", "right", "top", "bottom", "center"][
+              dist.indexOf(Math.min(...dist))
+            ];
+            over.dataset.drop = zone;
+          };
+          bar.onpointerup = () => {
+            const target = over?.dataset.panel as Panel;
+            if (target && target !== t) void dock(t, target, zone);
+          };
+          bar.onlostpointercapture = () => {
+            over?.removeAttribute("data-drop");
+            bar.onpointermove = null;
+            bar.onpointerup = null;
+          };
+        };
+        card.append(bar, panels[t]);
+        resize.observe(card);
+        return card;
+      }
+      const group = el("div", undefined, "ws-split " + t.direction),
+        a = build(t.first),
+        grip = el("div", undefined, "ws-grip"),
+        b = build(t.second);
+      const set = (n: number) => {
+        a.style.flex = String(n);
+        b.style.flex = String(1 - n);
+      };
+      set(t.ratio);
+      group.append(a, grip, b);
+      grip.title = "끌어서 크기 조절";
+      grip.onpointerdown = (ev) => {
+        ev.preventDefault();
+        grip.setPointerCapture(ev.pointerId);
+        const box = group.getBoundingClientRect();
+        let r = t.ratio;
+        grip.onpointermove = (v) => {
+          r = Math.min(
+            0.9,
+            Math.max(
+              0.1,
+              t.direction === "x"
+                ? (v.clientX - box.left) / box.width
+                : (v.clientY - box.top) / box.height,
+            ),
+          );
+          set(r);
+        };
+        grip.onpointerup = () => {
+          function resized(branch: Tree): Tree {
+            if (typeof branch === "string") return branch;
+            if (branch === t) return { ...branch, ratio: r };
+            return {
+              ...branch,
+              first: resized(branch.first),
+              second: resized(branch.second),
+            };
+          }
+          if (r !== t.ratio) void commit(resized(active.tree));
+        };
+        grip.onlostpointercapture = () => {
+          grip.onpointermove = null;
+          grip.onpointerup = null;
+        };
+      };
+      return group;
+    }
+    root.replaceChildren(build(expanded ?? active.tree));
+    follow();
+  }
+  async function viewer() {
+    const r = release;
+    shell(
+      r.title,
+      `<div id="workspaceTools" class="ws-tools"></div><div id="board"><p>릴리스와 원본 대조 중…</p></div>`,
+      tabs(false),
+      true,
+    );
+    const stage = node(".ws-wide");
+    stage.append($("error"), deck);
+    deck.insertBefore(el("div"), $("scrub")).id = "noteTrack";
+
+    const id = "ws:" + r.release + ":" + eid;
+    const previous = Number(sessionStorage.getItem(pref() + ":row") || 0);
+    await choose(id, previous);
+    if (!e || e.id !== id)
+      throw Error($("error").textContent || "시연을 열 수 없습니다.");
+    if (!e.workspace) throw Error("No pinned selection");
+    info = { ...e.workspace, frames: e.t.length };
+    $("region").hidden = true;
+    panels.image.append(caption);
+    const defaults = defaultLayout();
+    if (!Object.hasOwn(info.layouts, defaults.name))
+      info.layouts[defaults.name] = [defaults];
+    const versions = Object.values(info.layouts)
+      .map((arr) => arr.at(-1)!)
+      .sort((a, b) => b.created.localeCompare(a.created));
+    const picked =
+      versions.find((v) => v.name === sessionStorage.getItem(pref())) ||
+      versions[0];
+    renderNotes();
+    use(picked);
+    for (const id of ["camera", "channel", "dim"] as const)
+      $(id).addEventListener("change", () => {
+        const signal = $("channel").value;
+        const original =
+          Object.keys(current().signals).includes(signal) &&
+          !signal.endsWith(" Δs")
+            ? signal
+            : null;
+        void commit(active.tree, active.name, {
+          ...active,
+          camera: $("camera").value || null,
+          signal: original,
+          axis: Number($("dim").value) || 0,
+        });
+      });
+    document.addEventListener("workspace-row", follow);
+    window.addEventListener("pagehide", () =>
+      sessionStorage.setItem(pref() + ":row", String(i)),
+    );
+    new MutationObserver(follow).observe($("photos"), {
+      attributes: true,
+      attributeFilter: ["data-frame"],
+    });
+  }
+  async function start() {
+    const home = node(".frame");
+    document.title = "RobotOps Workspace";
+    stash.hidden = true;
+    home.hidden = true;
+    home.style.display = "none";
+    node("header").style.display = "none";
+    document.body.append(app, stash, dialog, notice);
+    stash.append(...Object.values(panels));
+    const [route, id, ep] = location.hash.slice(1).split("/");
+    index = await api<Index>("list");
+    if (route === "projects" || route === "project") return projectPage(id, ep);
+    if (route !== "data" && route !== "lineage") return datasets();
+    release = rel(id);
+    eid = ep || Object.keys(release.episodes)[0];
+    if (!Object.hasOwn(release.episodes, eid)) throw Error("잘못된 에피소드");
+    if (route === "lineage") return lineage();
+    try {
+      await viewer();
+    } catch (error) {
+      shell(
+        release.title,
+        `<div class="ws-box"><h2>시연을 열 수 없습니다.</h2><p>${html(error)}</p>${link("lineage/" + id + "/" + eid, "리니지에서 원본 확인")}</div>`,
+        tabs(false),
+      );
+    }
+  }
+  window.addEventListener("hashchange", () => location.reload());
+  start().catch((err) => {
+    app.innerHTML = `<div class="ws-content">${link("datasets", "Datasets")}<p>${html(err)}</p></div>`;
+  });
+}

@@ -52,7 +52,14 @@ class Store:
         return obj
 
     def overview(self):
-        return {
+        drafts = {}
+        for ident, raw in self.db.execute(
+            "SELECT id,doc FROM records WHERE kind='draft'"
+        ):
+            d = json.loads(raw)
+            if d["notes"] is not None:
+                drafts[ident] = d["revision"]
+        return {"drafts": drafts} | {
             key: self.all(key)
             for key in ("dataset", "release", "project", "link", "run", "report")
         }

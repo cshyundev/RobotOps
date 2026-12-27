@@ -14,7 +14,7 @@ from urllib.parse import parse_qs, urlparse
 
 import numpy as np
 
-from . import wire
+from . import wire, workspace_http
 from .audit_inputs import dependencies, input_fingerprint
 from .camera import calibration
 from .checks import label_spans, validate, wide_integer
@@ -155,6 +155,8 @@ def _metadata(e):
         time_origin=str(origin) if origin else None,
         clock=e.clock,
         cameras=list(e.cameras),
+        cloud=e.meta.get("cloud"),
+        point_count=e.meta.get("point_count"),
         calibration=calibration(e),
         hands=hand_rigs(e),
         labels=[
@@ -210,7 +212,7 @@ def _snapshot(src, revision):
     return ep, frames
 
 
-def serve(port=8764, launch=True, rows=None, *, demo=False):
+def serve(port=8764, launch=True, rows=None, *, demo=False, workspace=False):
     dynamic = rows is None and not demo
     if demo:
         from .demo import report, sample
@@ -235,12 +237,15 @@ def serve(port=8764, launch=True, rows=None, *, demo=False):
             return example, {}
         return _snapshot(rows[id], revision)
 
+    pinned = workspace_http.Pinned()
     versions = {}
     series_cache = wire.LastEncoding()
     mesh_cache = wire.LastEncoding()
 
     def episode(id, expected=None, *, refresh=False, image=None):
         with lock:
+            if dynamic and id.startswith("ws:"):
+                return pinned.episode(id, expected, refresh)
             src = rows[id]
             if demo:
                 return get(id, "demo")[0], "demo"
@@ -286,7 +291,11 @@ def serve(port=8764, launch=True, rows=None, *, demo=False):
     @lru_cache(320)
     def jpg(id, revision, index, cam):
         with lock:
-            e, _ = get(id, revision)
+            e, _ = (
+                pinned.episode(id, revision, False)
+                if dynamic and id.startswith("ws:")
+                else get(id, revision)
+            )
         im = playback.frame(e, index, cam)
         episode(id, revision, image=(index, cam))
         im = thumbnail(im)
@@ -347,6 +356,9 @@ def serve(port=8764, launch=True, rows=None, *, demo=False):
             self.end_headers()
             self.wfile.write(data)
 
+        def do_POST(self):
+            return workspace_http.handle_post(self, dynamic)
+
         def do_GET(self):
             nonlocal rows
             if self.headers.get("Host", "").split(":")[0] not in (
@@ -359,7 +371,26 @@ def serve(port=8764, launch=True, rows=None, *, demo=False):
                 page = url.path[1:] or "index.html"
                 params = parse_qs(url.query)
                 expected = params.get("rev", [None])[0]
+                if dynamic and page == "workspace-report":
+                    return workspace_http.report(self, params)
+                if dynamic and page in ("workspace", "index.html"):
+                    html = (WEB / "index.html").read_text()
+                    if page == "workspace":
+                        html = html.replace(
+                            "</head>",
+                            '<link rel="stylesheet" href="/workspace.css"></head>',
+                        ).replace(
+                            "</body>", '<script src="/workspace.js"></script></body>'
+                        )
+                    else:
+                        html = html.replace(
+                            "<nav>",
+                            '<nav><a href="/workspace" style="color:var(--mint);align-self:center">Workspace</a>',
+                        )
+                    return self.send(html.encode(), "text/html; charset=utf-8")
                 if page in (
+                    "workspace.js",
+                    "workspace.css",
                     "index.html",
                     "style.css",
                     "app.js",
@@ -491,6 +522,12 @@ def serve(port=8764, launch=True, rows=None, *, demo=False):
                 )
                 if page == "episode":
                     obj = dict(**_metadata(e), demo=demo, revision=revision)
+                    if dynamic and id.startswith("ws:"):
+                        obj["id"] = id
+                        _, ref, eid = id.split(":", 2)
+                        from .workspace import transact
+
+                        obj["workspace"] = transact(lambda s: s.saved(ref, eid))
                     if "job" in params and not demo:
                         try:
                             warning = check_job_frame(
@@ -552,6 +589,8 @@ def serve(port=8764, launch=True, rows=None, *, demo=False):
 
     server = ThreadingHTTPServer(("127.0.0.1", port), HTTP)
     url = f"http://127.0.0.1:{server.server_port}/"
+    if workspace:
+        url += "workspace"
     print(url, flush=True)
     if launch:
         webbrowser.open(url)

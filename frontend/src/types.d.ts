@@ -80,6 +80,9 @@ interface Check {
   frames: number[];
 }
 interface Episode extends EpisodeInfo {
+  workspace?: Workspace.Info;
+  cloud?: Vec3[] | null;
+  point_count?: number | null;
   t: Sample[];
   time_origin: string | null;
   clock: string;

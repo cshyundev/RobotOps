@@ -1,0 +1,613 @@
+body {
+  margin: 0;
+  background: #101316;
+  color: #e8eef3;
+  letter-spacing: -0.02em;
+  word-break: keep-all;
+}
+.ws,
+.ws-dialog {
+  --edge: #2b343c;
+  --panel: #191f24;
+  --muted: #a0aebb;
+  line-height: 1.5;
+}
+.ws {
+  display: grid;
+  grid-template-columns: 202px minmax(0, 1fr);
+  height: 100dvh;
+  overflow: hidden;
+}
+.ws a {
+  color: var(--mint);
+  text-decoration: none;
+}
+.ws a:hover {
+  color: #b2f5e1;
+}
+.ws-side,
+.ws-shortcuts {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.ws-side {
+  background: #171b20;
+  border-right: 1px solid var(--edge);
+  padding: 0 13px 16px;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.ws-side a {
+  font-weight: 550;
+  color: #c3ced9;
+  padding: 10px 12px;
+  border-radius: 8px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.ws-side .ws-brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 65px;
+  font-size: 22px;
+  font-weight: 660;
+  color: white;
+  letter-spacing: -0.055em;
+}
+.ws-brand span {
+  color: var(--mint);
+  font-size: 29px;
+}
+.ws-side a.chosen,
+.ws-side a:hover {
+  background: #203933;
+  color: var(--mint);
+}
+.ws-side small {
+  display: block;
+  font-size: 11px;
+  letter-spacing: 0.07em;
+  margin: 23px 12px 7px;
+  color: #8c9aa9;
+}
+.ws-shortcuts a {
+  font-size: 13px;
+}
+.ws-shortcuts a:before {
+  content: "▪";
+  margin-right: 9px;
+  color: var(--mint);
+}
+.ws-foot {
+  margin-top: auto;
+  padding: 40px 0 0;
+  font-size: 13px;
+}
+.ws-foot small {
+  padding-top: 16px;
+  border-top: 1px solid var(--edge);
+}
+.ws-body {
+  min-width: 0;
+  overflow: auto;
+}
+.ws-top,
+.ws-tools,
+.ws-row,
+.ws-item,
+.ws-handle,
+.ws-entry {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.ws-top {
+  height: 60px;
+  padding: 0 24px;
+  border-bottom: 1px solid var(--edge);
+  gap: 22px;
+}
+.ws-top strong {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 50%;
+}
+.ws-top a {
+  padding: 19px 4px 17px;
+  color: #a9b5c0;
+  white-space: nowrap;
+  font-size: 13px;
+}
+.ws-top .selected {
+  border-bottom: 2px solid var(--mint);
+  color: var(--mint);
+}
+.ws-content {
+  max-width: 1460px;
+  margin: auto;
+  padding: 26px 4% 50px;
+}
+.ws h1 {
+  font-size: 27px;
+  letter-spacing: -0.05em;
+  margin: 5px 0;
+}
+.ws h2,
+.ws-dialog h2 {
+  font-size: 18px;
+  margin: 12px 0;
+}
+.ws-row {
+  margin: 12px 0;
+  flex-wrap: wrap;
+}
+.ws-row > :first-child {
+  margin-right: auto;
+}
+.ws-item,
+.ws-box,
+.ws-dialog {
+  border-radius: 12px;
+  border: 1px solid var(--edge);
+  background: var(--panel);
+}
+.ws-box,
+.ws a.ws-item {
+  padding: 18px 21px;
+  margin: 12px 0;
+  color: #eaf0f5;
+  overflow-wrap: anywhere;
+}
+.ws-item b {
+  font-size: 16px;
+}
+.ws-item small,
+.ws-entry small,
+.values small {
+  display: block;
+  margin: 5px 0;
+}
+.ws-item div {
+  flex: 1;
+}
+.ws a.ws-item:hover {
+  border-color: #528677;
+  background: #1d272a;
+}
+.ws-item > span:last-child,
+.ws p,
+.ws-dialog p {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.7;
+}
+.ws-chip,
+.ws a.ws-chip {
+  display: inline-block;
+  color: #a8e3d2;
+  background: #223531;
+  border: 1px solid #354d47;
+  border-radius: 6px;
+  padding: 4px 8px;
+  font:
+    12px Menlo,
+    monospace;
+  margin: 3px;
+}
+.ws-box iframe {
+  width: 100%;
+  height: 65vh;
+  background: white;
+  border: 0;
+}
+.ws-box summary {
+  cursor: pointer;
+  font-weight: 570;
+}
+.ws-box details {
+  margin: 14px 0;
+}
+.ws pre,
+.ws code,
+.ws-dialog pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font:
+    12px/1.6 Menlo,
+    monospace;
+}
+.ws pre,
+.ws-dialog pre {
+  background: #101418;
+  padding: 13px;
+  border-radius: 7px;
+  max-height: 350px;
+  overflow: auto;
+}
+.ws button,
+.ws select,
+.ws-dialog button {
+  font-size: 13px;
+}
+.ws .go,
+.ws-dialog .go {
+  background: var(--mint);
+  color: #102820;
+  font-weight: 640;
+  border-color: transparent;
+}
+.ws .go:hover,
+.ws-dialog .go:hover {
+  background: #a6f9d5;
+}
+.ws-dialog {
+  padding: 18px 22px 24px;
+  width: min(540px, 94vw);
+  max-height: 88dvh;
+  overflow: auto;
+}
+.ws-dialog label {
+  display: block;
+  margin: 13px 0;
+  color: #b6c3cd;
+}
+.ws-dialog label.inline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ws-dialog input:not([type="checkbox"]),
+.ws-dialog select,
+.ws-dialog textarea {
+  width: 100%;
+  margin: 6px 0 0;
+}
+.ws-dialog textarea {
+  min-height: 100px;
+  resize: vertical;
+  background: #0f151a;
+  border: 1px solid var(--edge);
+  font: inherit;
+  color: white;
+  padding: 10px;
+  border-radius: 7px;
+}
+.ws-dialog select[multiple] {
+  min-height: 135px;
+}
+.ws-dialog .go {
+  margin-top: 13px;
+  float: right;
+}
+.ws-problem,
+.ws-notice {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: #ffcb92;
+}
+.ws-notice:not(:empty) {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #40362a;
+  padding: 14px;
+  border-radius: 10px;
+  z-index: 10;
+  max-height: 50vh;
+  overflow: auto;
+}
+.ws-wide {
+  height: calc(100dvh - 60px);
+  min-height: 620px;
+  display: flex;
+  flex-direction: column;
+  padding: 0 16px 12px;
+}
+.ws-tools {
+  gap: 7px;
+  flex-wrap: wrap;
+}
+#workspaceTools {
+  padding: 13px 0;
+}
+#workspaceTools select {
+  max-width: 22%;
+  font-weight: 570;
+}
+#saved {
+  font-size: 12px;
+  color: var(--mint);
+}
+#board {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.ws-split {
+  display: flex;
+  flex: 1;
+  min-height: min-content;
+  min-width: min-content;
+}
+.ws-split.y {
+  flex-direction: column;
+}
+.ws-pane {
+  flex: 1;
+  min-height: 176px;
+  min-width: 260px;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  background: var(--panel);
+  border: 1px solid #35404a;
+  border-radius: 10px;
+  overflow: hidden;
+}
+.ws-pane[data-drop]:after {
+  position: absolute;
+  content: "위치 교환";
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: #65efc333;
+  border: 2px solid var(--mint);
+  z-index: 10;
+  pointer-events: none;
+}
+.ws-pane[data-drop="left"]:after {
+  right: 50%;
+  content: "왼쪽 분할";
+}
+.ws-pane[data-drop="right"]:after {
+  left: 50%;
+  content: "오른쪽 분할";
+}
+.ws-pane[data-drop="top"]:after {
+  bottom: 50%;
+  content: "위 분할";
+}
+.ws-pane[data-drop="bottom"]:after {
+  top: 50%;
+  content: "아래 분할";
+}
+.ws-grip {
+  width: 10px;
+  cursor: col-resize;
+  position: relative;
+  touch-action: none;
+  flex: none;
+}
+.ws-grip:after {
+  position: absolute;
+  content: "";
+  inset: calc(50% - 14px) 4px;
+  background: #47535f;
+  border-radius: 4px;
+}
+.y > .ws-grip {
+  height: 10px;
+  width: auto;
+  cursor: row-resize;
+}
+.y > .ws-grip:after {
+  inset: 4px calc(50% - 14px);
+}
+.ws-grip:hover:after {
+  background: var(--mint);
+}
+.ws-handle {
+  font-size: 12.5px;
+  padding: 0 8px 0 13px;
+  height: 36px;
+  flex: none;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+  background: #20272d;
+  border-bottom: 1px solid var(--edge);
+  gap: 3px;
+}
+.ws-handle button,
+.ws-entry button {
+  padding: 2px 7px;
+  border: none;
+  color: #b9c8d4;
+  background: none;
+  font-size: 16px;
+}
+.ws-handle button:hover,
+.ws-entry button:hover {
+  color: var(--mint);
+}
+.ws-pane .panel {
+  flex: 1;
+  border-radius: 0;
+  border: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  background: #141a1f;
+}
+.ws-pane .bar {
+  flex: none;
+  height: 35px;
+  padding: 0 10px;
+  font-size: 12px;
+  gap: 6px;
+}
+.ws-pane .bar select {
+  padding: 3px 8px;
+}
+.ws-pane .bar b {
+  font-size: 12px;
+}
+.ws-pane .screen {
+  height: auto;
+  flex: 1;
+  min-height: 92px;
+}
+.ws-pane #plot {
+  min-height: 48px;
+  flex: 1;
+}
+.ws-pane #checks {
+  height: auto;
+}
+.ws-pane .notes,
+.ws-pane .values {
+  padding: 10px 12px;
+  gap: 10px;
+}
+.ws-lines {
+  overflow: auto;
+  scrollbar-width: thin;
+  flex: 1;
+  min-height: 70px;
+}
+.ws-entry,
+.values > div {
+  padding: 10px 12px;
+  border-radius: 7px;
+  background: #20272d;
+  margin: 0 0 7px;
+  overflow-wrap: anywhere;
+  border: 1px solid transparent;
+}
+.ws-entry.live {
+  border-color: #356a5b;
+  background: #1b332d;
+}
+.ws-entry.caption.live {
+  border-color: #415c77;
+  background: #1a2d42;
+}
+.ws-entry small {
+  color: var(--mint);
+}
+.ws-entry.caption small {
+  color: #8ebcff;
+}
+.ws-entry button {
+  font-size: 12px;
+}
+.ws-entry button:first-child {
+  flex: 1;
+  color: white;
+  text-align: left;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.ws-caption:not(:empty) {
+  padding: 6px 12px;
+  max-height: 74px;
+  overflow: auto;
+  color: #b9d8ff;
+  background: #152332;
+  font-size: 13px;
+  text-align: center;
+}
+.ws-wide .deck {
+  margin: 10px 0 0;
+  flex: none;
+  overflow: auto;
+}
+#noteTrack {
+  position: relative;
+  height: 11px;
+  margin: 7px 2px 0;
+}
+#noteTrack:empty {
+  display: none;
+}
+#noteTrack button {
+  position: absolute;
+  top: 0;
+  height: 5px;
+  min-width: 2px;
+  border: 0;
+  padding: 0;
+  background: var(--mint);
+}
+#noteTrack .caption {
+  top: 6px;
+  background: #8ebcff;
+}
+@media (max-width: 980px) {
+  .ws {
+    grid-template-columns: 155px minmax(0, 1fr);
+  }
+  .ws-side {
+    padding: 0 6px;
+  }
+  .ws-side .ws-brand {
+    font-size: 18px;
+  }
+  .ws-wide {
+    padding: 0 9px 9px;
+  }
+  .ws-tools button {
+    font-size: 12px;
+    padding: 6px;
+  }
+  .ws-top {
+    gap: 9px;
+    overflow: auto;
+  }
+  .ws-item {
+    flex-wrap: wrap;
+  }
+  #saved {
+    display: none;
+  }
+}
+@media (max-width: 700px) {
+  .ws {
+    display: flex;
+    flex-direction: column;
+  }
+  .ws-side {
+    flex-direction: row;
+    align-items: center;
+    overflow: auto;
+    flex: none;
+  }
+  .ws-side .ws-brand {
+    height: 50px;
+  }
+  .ws-side small,
+  .ws-foot,
+  .ws-shortcuts {
+    display: none;
+  }
+  .ws-side a {
+    font-size: 12px;
+    padding: 7px;
+  }
+  .ws-top {
+    padding: 0 12px;
+  }
+  .ws-wide {
+    height: calc(100dvh - 110px);
+  }
+  .ws-content {
+    padding: 15px;
+  }
+  .ws-tools {
+    gap: 4px;
+  }
+  .ws-wide .controls {
+    flex-wrap: wrap;
+  }
+}

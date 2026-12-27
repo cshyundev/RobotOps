@@ -180,6 +180,8 @@ async function choose(
     let groups = Object.keys(e.signals),
       pref = [
         "speed_limit_ratio",
+        "arm_speed_limit_ratio",
+        "reward",
         "clock_delta_ms",
         "leftHand_confidence",
         "hand_action",
@@ -834,7 +836,7 @@ function sceneInit() {
       : ep.labels.length
         ? "작업 구간"
         : "상태와 행동";
-  if (!paths.length && !lenses.length) {
+  if (!paths.length && !lenses.length && !ep.cloud?.length) {
     $("reset").disabled = true;
     let box = el("div", undefined, "blank");
     box.id = "detail";
@@ -914,6 +916,26 @@ function sceneInit() {
     s.style.color = color;
     $("legend").append(s);
   });
+  if (ep.cloud?.length) {
+    const cloud = ep.cloud.map((v) => new THREE.Vector3(...v));
+    const geometry = new THREE.BufferGeometry().setFromPoints(cloud);
+    world.add(
+      new THREE.Points(
+        geometry,
+        new THREE.PointsMaterial({
+          size: 3,
+          color: 0x88bfff,
+          sizeAttenuation: false,
+        }),
+      ),
+    );
+    // Follow the camera track even if a few distant landmarks dwarf it.
+    if (bounds.isEmpty()) bounds.setFromPoints(cloud);
+    const entry = el("span", "● PLY " + cloud.length + " / " + ep.point_count);
+    entry.style.color = "#88bfff";
+    $("legend").append(entry);
+    if (!paths.length) world.name = "포인트 클라우드";
+  }
   viewFocus = bounds.getCenter(new THREE.Vector3());
   radius = Math.max(0.16, bounds.getSize(new THREE.Vector3()).length() * 0.6);
   let floor = bounds.min.z - 0.03;
@@ -930,6 +952,10 @@ function sceneInit() {
   if (lenses.length) {
     radius = Math.max(0.42, radius + 0.15);
     if (!Number.isFinite(floor)) floor = -0.2;
+  }
+  if (ep.cloud?.length || ep.family === "Scene") {
+    cam.far = Math.max(200, radius * 100);
+    for (const [dot] of dots) dot.scale.setScalar(Math.max(1, radius * 0.55));
   }
   makeHands();
   worldRadius = radius;
@@ -964,6 +990,7 @@ function render() {
     gl.domElement.height !== Math.floor(h * gl.getPixelRatio())
   )
     gl.setSize(w, h, false);
+  if (!w || !h) return;
   cam.aspect = w / h;
   cam.updateProjectionMatrix();
   let d = (radius * 3.2 * zoom) / Math.min(cam.aspect, 1);
@@ -1173,6 +1200,7 @@ function graph() {
     rangeText + "    ·    " + rowText($("channel").value, i, 8);
 }
 function rememberFrame() {
+  if (location.pathname === "/workspace") return;
   clearTimeout(timer);
   if (!e) return;
   const hash =
@@ -1220,6 +1248,8 @@ function setFrame(k: number, scrubbing = false) {
         .map(([k]) => k + "\n" + rowText(k, i, 6))
         .join("\n\n") || "연결된 상태 없음";
   requestPhotos(i);
+  if (location.pathname === "/workspace")
+    document.dispatchEvent(new Event("workspace-row"));
   render();
   graph();
 }
@@ -1426,52 +1456,53 @@ $("clearFilters").onclick = () => {
   $("filter").focus();
 };
 $("save").disabled = $("near").disabled = true;
-get<{ episodes: EpisodeInfo[]; sources: Registration[] }>("catalog?details=1")
-  .then(({ episodes: rows, sources }) => {
-    catalog = rows;
-    sourceInfo(sources);
-    opts("family", [
-      ["", "전체 데이터셋"],
-      ...Array.from(new Set(rows.map((x) => x.family)), (f) => [
-        f,
-        f + "  ·  " + rows.filter((x) => x.family === f).length,
-      ]),
-    ]);
-    list();
-    if (!rows.length) {
-      recovery(
-        "열 수 있는 시연이 없습니다",
-        sources.length
-          ? "등록 상태를 확인하고 경로를 복구한 다음 목록을 다시 읽으세요."
-          : "터미널에서 데이터 경로를 등록한 다음 목록을 다시 읽으세요.",
-        "",
-        !sources.length,
+if (location.pathname !== "/workspace")
+  get<{ episodes: EpisodeInfo[]; sources: Registration[] }>("catalog?details=1")
+    .then(({ episodes: rows, sources }) => {
+      catalog = rows;
+      sourceInfo(sources);
+      opts("family", [
+        ["", "전체 데이터셋"],
+        ...Array.from(new Set(rows.map((x) => x.family)), (f) => [
+          f,
+          f + "  ·  " + rows.filter((x) => x.family === f).length,
+        ]),
+      ]);
+      list();
+      if (!rows.length) {
+        recovery(
+          "열 수 있는 시연이 없습니다",
+          sources.length
+            ? "등록 상태를 확인하고 경로를 복구한 다음 목록을 다시 읽으세요."
+            : "터미널에서 데이터 경로를 등록한 다음 목록을 다시 읽으세요.",
+          "",
+          !sources.length,
+        );
+        return;
+      }
+      const [slug, args] = location.hash.slice(1).split("?"),
+        params = new URLSearchParams(args);
+      let id = slug;
+      try {
+        id = decodeURIComponent(slug);
+      } catch {}
+      if (id && !rows.some((x) => x.id === id)) {
+        document.querySelector("main")!.classList.add("loading");
+        $("error").textContent =
+          "등록되지 않은 에피소드입니다. 목록에서 다시 선택하세요.";
+        $("title").textContent = id;
+        return;
+      }
+      choose(
+        id || rows[0].id,
+        params.has("frame") ? Number(params.get("frame")!.trim() || NaN) : null,
+        params.get("cam"),
       );
-      return;
-    }
-    const [slug, args] = location.hash.slice(1).split("?"),
-      params = new URLSearchParams(args);
-    let id = slug;
-    try {
-      id = decodeURIComponent(slug);
-    } catch {}
-    if (id && !rows.some((x) => x.id === id)) {
-      document.querySelector("main")!.classList.add("loading");
-      $("error").textContent =
-        "등록되지 않은 에피소드입니다. 목록에서 다시 선택하세요.";
-      $("title").textContent = id;
-      return;
-    }
-    choose(
-      id || rows[0].id,
-      params.has("frame") ? Number(params.get("frame")!.trim() || NaN) : null,
-      params.get("cam"),
+    })
+    .catch((err) =>
+      recovery(
+        "시연 목록을 읽지 못했습니다",
+        "터미널에서 등록 오류를 확인하고 수정한 다음 목록을 다시 읽으세요.",
+        String(err),
+      ),
     );
-  })
-  .catch((err) =>
-    recovery(
-      "시연 목록을 읽지 못했습니다",
-      "터미널에서 등록 오류를 확인하고 수정한 다음 목록을 다시 읽으세요.",
-      String(err),
-    ),
-  );

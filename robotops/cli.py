@@ -303,6 +303,12 @@ def command_parser():
                 metavar="DIR",
                 help="Export and verify the synthetic numerical recording without starting a viewer",
             )
+        if name == "view":
+            p.add_argument(
+                "--workspace",
+                action="store_true",
+                help="Open the project and dataset workspace",
+            )
         if name in ("view", "demo"):
             p.add_argument("--port", type=int, default=0)
             p.add_argument("--no-open", action="store_true")
@@ -502,12 +508,22 @@ def dispatch():
         from .viewer import serve
 
         if threading.current_thread() is not threading.main_thread():
-            return serve(a.port, not a.no_open, demo=c == "demo")
+            return serve(
+                a.port,
+                not a.no_open,
+                demo=c == "demo",
+                workspace=getattr(a, "workspace", False),
+            )
         # Allow the viewer's finally block and process resource cleanup to run
         # when a launcher stops the local server.
         previous = signal.signal(signal.SIGTERM, signal.default_int_handler)
         try:
-            serve(a.port, not a.no_open, demo=c == "demo")
+            serve(
+                a.port,
+                not a.no_open,
+                demo=c == "demo",
+                workspace=getattr(a, "workspace", False),
+            )
         except KeyboardInterrupt:
             return
         finally:
