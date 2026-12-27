@@ -108,7 +108,19 @@ def test_model_download_to_empty_cache(tmp_path):
 
     class Handler(http.server.BaseHTTPRequestHandler):
         def respond(self, head=False):
-            if self.path.startswith("/api/models/" + repo + "/revision/"):
+            if self.path.split("?")[0] == f"/api/models/{repo}/tree/{revision}":
+                data = json.dumps(
+                    [
+                        dict(
+                            type="file",
+                            path=k,
+                            size=len(v),
+                            oid=hashlib.sha1(v).hexdigest(),
+                        )
+                        for k, v in files.items()
+                    ]
+                ).encode()
+            elif self.path.startswith("/api/models/" + repo + "/revision/"):
                 data = json.dumps(
                     dict(
                         id=repo,

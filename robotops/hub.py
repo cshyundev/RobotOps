@@ -232,11 +232,16 @@ class Hub:
         if self.device == "auto":
             self.device = hardware()["device"]
         self.processor = AutoImageProcessor.from_pretrained(
-            str(path), local_files_only=True, use_fast=False
+            str(path), local_files_only=True, trust_remote_code=False, backend="pil"
         )
         cls = AutoModelForDepthEstimation if task == "depth" else AutoModel
         self.model = (
-            cls.from_pretrained(str(path), local_files_only=True, use_safetensors=True)
+            cls.from_pretrained(
+                str(path),
+                local_files_only=True,
+                trust_remote_code=False,
+                use_safetensors=True,
+            )
             .eval()
             .to(self.device)
         )

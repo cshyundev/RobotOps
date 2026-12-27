@@ -208,3 +208,13 @@ def test_digest_includes_all_shards_and_index(folder):
     assert start != changed
     write(index, dict(weight_map=mapping, metadata=dict(total_size=24)))
     assert weights.snapshot_digest(folder) != changed
+
+
+@pytest.mark.parametrize("name", ["config.json", "preprocessor_config.json"])
+def test_rejects_custom_loader_metadata_before_loading(folder, name):
+    from robotops.util import read
+
+    path = folder / name
+    write(path, dict(read(path), auto_map={"AutoModel": "custom.Model"}))
+    with pytest.raises(ValueError, match="Custom model"):
+        inspect(folder)

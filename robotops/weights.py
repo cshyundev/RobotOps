@@ -51,6 +51,8 @@ def inspect_snapshot(task, folder, *, hash_weights=False):
     if config.get("model_type") != _TYPES[task]:
         raise ValueError(f"Unexpected model_type for {task} in config.json")
     processor = _config(folder / "preprocessor_config.json")
+    if "auto_map" in config or "auto_map" in processor:
+        raise ValueError("Custom model and processor code is not supported")
     if not any(
         isinstance(processor.get(k), str) and processor[k].strip()
         for k in ("image_processor_type", "feature_extractor_type")
