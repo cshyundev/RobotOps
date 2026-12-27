@@ -454,7 +454,7 @@ def check_browser(launcher):
             page.click("#clone")
             page.fill("#viewName", "Remote review")
             page.click("#confirm")
-            expect(page.locator("#past")).to_have_text("이력 v1")
+            expect(page.locator("#past")).to_have_text("History v1")
             page.click('a[href="workspace#machines"]')
             page.fill("#machineSearch", "remote")
             expect(page.locator("#machineRows .ws-item")).to_have_count(2)
@@ -464,7 +464,7 @@ def check_browser(launcher):
             expect(page.locator("#jobState")).to_contain_text("queued")
             page.click("#dismiss")
             page.click("#off1")
-            expect(page.locator("#sync1")).to_have_text("연결")
+            expect(page.locator("#sync1")).to_have_text("Connect")
             expect(page.locator('#machineRows a[href*="machine=desk"]')).to_have_count(
                 0
             )
