@@ -18,7 +18,7 @@ This build targets **Apple silicon and macOS 15 or later**. It includes Python 3
 | Reload | ⌘R | Restart the local viewer and reopen the current source. This resets the playhead. |
 | Quit | ⌘Q | Close the window and stop its local server. Closing the last window also quits. |
 
-Press **Space** to play or pause and **← / →** to step. Use **검토 목록** to find flagged frames. When you export validation JSON, select a destination in the macOS save dialog. Treat exports as private if the recording contains sensitive information.
+Press **Space** to play or pause and **← / →** to step. Check **Loop** for continuous playback. Drag panel titles to rearrange the Viewer. Use **비교 · 필터** to overlay traces, then click a legend entry to toggle its visibility. Use **검토 목록** to find flagged frames. When you export validation JSON, select a destination in the macOS save dialog. Treat exports as private if the recording contains sensitive information.
 
 The app opens Workspace on launch. Register catalog items under **Datasets**, or choose **Viewer** for direct catalog access. See the [agent and workspace guide](../docs/agent-workflows.md) for CLI equivalents and input formats. **Open** only selects data for the current session. It leaves source files and the saved catalog unchanged. A plain folder lists supported files at its top level. Select the root of a LeRobot dataset to load its metadata.
 

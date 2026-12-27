@@ -1,6 +1,6 @@
 # RobotOps installation and first launch for agents
 
-Use this runbook for an initial installation, a first launch, or a restart of RobotOps 0.37.0. This runbook covers Linux workstations and Linux GPU servers. Windows setup is deferred. For macOS, use the [desktop guide](../macos/README.md). Use the same Git revision on all hosts when possible. Before updating existing installations, read the [upgrade procedure](security.md#upgrade-from-036).
+Use this runbook for an initial installation, a first launch, or a restart of RobotOps 0.38.0. This runbook covers Linux workstations and Linux GPU servers. Windows setup is deferred. For macOS, use the [desktop guide](../macos/README.md). Use the same Git revision on all hosts when possible. Before updating existing installations, read the [upgrade procedure](security.md#upgrade-from-036).
 
 ## 1. Identify the role before installing
 
@@ -66,7 +66,7 @@ ctl="$PWD/.venv/bin/robotctl"
 "$ctl" machine list
 ```
 
-Require `RobotOps 0.37.0` on each side for this release. If a newer revision was supplied, follow its setup guide. Check the reported paths before opening a viewer. Preserve any deployment overrides for `ROBOTOPS_WORKSPACE` and `ROBOTOPS_BENCH` (discovery roots), `ROBOTOPS_REPORTS` and `ROBOTOPS_ARTIFACTS`. Only `ROBOTOPS_HOME` can be set directly by a registered peer profile. Other remote overrides must be present in the noninteractive server environment. Use a pre-approved fixed launcher if necessary. Never use a dataset folder as state.
+Require `RobotOps 0.38.0` on each side for this release. If a newer revision was supplied, follow its setup guide. Check the reported paths before opening a viewer. Preserve any deployment overrides for `ROBOTOPS_WORKSPACE` and `ROBOTOPS_BENCH` (discovery roots), `ROBOTOPS_REPORTS` and `ROBOTOPS_ARTIFACTS`. Only `ROBOTOPS_HOME` can be set directly by a registered peer profile. Other remote overrides must be present in the noninteractive server environment. Use a pre-approved fixed launcher if necessary. Never use a dataset folder as state.
 
 ## 3. First-run validation
 
@@ -123,7 +123,7 @@ Verify that **Datasets** and **Machines** open. Leave the requested viewer alive
 
 ## 5. Connect the workstation to the Linux GPU server
 
-Use the client's **existing trusted SSH alias**. Check login, host key, noninteractive PATH and the exact absolute executable using the approved SSH client. For example, replace `gpu-lab` and the paths below with the verified values. Both the client and the remote command must report 0.37.0.
+Use the client's **existing trusted SSH alias**. Check login, host key, noninteractive PATH and the exact absolute executable using the approved SSH client. For example, replace `gpu-lab` and the paths below with the verified values. Both the client and the remote command must report 0.38.0.
 
 ```bash
 ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes gpu-lab /opt/robotops/.venv/bin/robotctl --version

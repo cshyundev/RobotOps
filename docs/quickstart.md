@@ -1,6 +1,6 @@
 # Review a CPU experiment
 
-This exercise uses a synthetic recording and a separate local queue. Start from the repository root. Pick a fresh directory if you have already created `puck-example`. If you just followed the README, reuse that folder and skip the export.
+This exercise uses a synthetic recording and a separate local queue. Start from the repository root. Pick a fresh directory if you have already created `puck-example`.
 
 ```sh
 ./robotctl selftest --export-project ./puck-example

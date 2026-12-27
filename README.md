@@ -6,7 +6,7 @@
 
 ![The synthetic puck transfer at frame 58, with the camera, tool path, confidence trace and warning visible together](docs/viewer.png)
 
-*The built-in example has a deliberate drop in tracking confidence at frames 57–59. The viewer currently uses Korean labels.*
+*A self-test recording shows a drop in tracking confidence at frames 57–59 alongside the gripper width. The viewer currently uses Korean labels.*
 
 ## First installation
 
@@ -38,7 +38,7 @@ Keep large recordings, models and jobs on the server. Open **Workspace → Machi
 ./robotctl view --machine gpu
 ```
 
-**Upgrading to 0.37.0** requires updating both sides of the SSH connection. [Finish pending jobs and reconnect](docs/security.md#upgrade-from-036) before using the new viewer. The [remote workflow](docs/machines.md) covers SSH prerequisites, custom executable paths, cache scope, job submission, reconnects and local integration tests.
+**Upgrading to 0.38.0** requires updating both sides of the SSH connection. [Finish pending jobs and reconnect](docs/security.md#upgrade-from-036) before using the new viewer. The [remote workflow](docs/machines.md) covers SSH prerequisites, custom executable paths, cache scope, job submission, reconnects and local integration tests.
 
 ## Job lineage
 
@@ -71,6 +71,17 @@ For a source checkout, use uv on Linux or macOS. Replace the path with a recordi
 ```
 
 The viewer reads NPZ, HDF5, Zarr, Parquet, MP4 and supported LeRobot layouts. Available panels depend on the recording. A video alone supports frame inspection. Calibrated recordings can also show camera frustums and project hand joints, robot links and trajectories onto images. World overlays require camera poses. See the [calibration example](examples/rig.cameras.json) and [interactive lens comparison](examples/frustum.html).
+
+## Arrange the Viewer
+
+The direct Viewer (⌘L), files opened with ⌘O and datasets in Workspace share the same panel controls.
+
+- Drag a title onto another panel's center to swap them or onto its edge to split. Drag dividers to resize. Double-click a title to expand or restore a panel. Close with **×** and use **＋ 패널 추가** to add it back.
+- In **비교 · 필터**, search for channels and axes, select up to eight traces per graph, and click **적용**. Toggle a line from its legend. Use a shared range for like units or separate ranges for comparing shapes. Add **신호 2** or **신호 3** for separate graphs. Click any chart to seek.
+- Use **Space** for playback and **← / →** for single steps. Enable **Loop** to repeat the recording, or start with `./robotctl view --loop`. Playback presents decoded camera groups together with the timeline. Under load it may skip intermediate rows. Step through individual rows for precise inspection.
+- Direct viewing remembers the panel tree in the browser tab and trace choices per recording in that tab. Workspace saves named layouts and trace choices in the owning machine's revision history.
+
+The standalone demo command and desktop demo mode were removed in 0.38. For offline checks, run `./robotctl selftest`. The [CPU exercise](docs/quickstart.md) uses the optional `selftest --export-project` fixture.
 
 ## From inspection to a repeatable check
 

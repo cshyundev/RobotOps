@@ -1,6 +1,6 @@
 # Remote workspaces
 
-RobotOps 0.37.0 lets a local viewer, script or stdio MCP client work with an installed copy on a research server. Each machine owns its recordings, release manifests, artifacts and job queue. Local inventory records point back to that owner. The same project or release ID on two machines can refer to different data.
+RobotOps 0.38.0 lets a local viewer, script or stdio MCP client work with an installed copy on a research server. Each machine owns its recordings, release manifests, artifacts and job queue. Local inventory records point back to that owner. The same project or release ID on two machines can refer to different data.
 
 For a fresh Linux workstation or GPU server setup, start with the [agent setup runbook](agent-setup.md).
 

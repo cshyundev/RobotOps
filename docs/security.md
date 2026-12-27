@@ -5,7 +5,7 @@ RobotOps runs with the OS permissions of the person launching it. Use a dedicate
 ## Upgrade from 0.36
 
 1. Check the active home, running workers and queued jobs on each side. Let old workers finish with their recorded code. Keep that checkout available for pending jobs. Changing the source can invalidate a queued job's source fingerprint.
-2. Close old viewers and disconnect peers. Upgrade both the client and peer to 0.37.0 before reconnecting. Protocol 2 requires matching versions. Check both with `robotctl --version`. Keep the original home, profiles and evidence. Existing v1 receipt files can be verified in place.
+2. Close old viewers and disconnect peers. Upgrade both the client and peer to 0.38.0 before reconnecting. Protocol 2 requires matching versions. Check both with `robotctl --version`. Keep the original home, profiles and evidence. Existing v1 receipt files can be verified in place.
 3. Reopen the viewer with its newly printed URL. Old bookmarks and bare paths no longer work. If an address is disclosed, stop the owning viewer and start a new one. Do not forward the browser port, put it behind a public proxy or paste the session URL into chat, logs or tickets.
 4. For optional metadata publication, follow [job lineage](lineage.md). Supply the matching destination and token only to the publishing command. A token exposed outside that process should be revoked at the registry.
 
@@ -21,7 +21,7 @@ RobotOps runs with the OS permissions of the person launching it. Use a dedicate
 
 Run `python -m pytest -q tests/test_viewer_access.py tests/test_machines.py tests/test_transfer.py tests/test_lineage.py` with the isolated SSH environment described in [Machines](machines.md). Include the browser and packaging checks in [development](development.md). Recheck dependencies with `uv audit --locked` and `npm audit` in `frontend`. Automated checks cover specific regressions and known advisories. Review changes to access rules, trust assumptions and dependencies before deployment.
 
-### Dependency review for 0.37.0
+### Dependency review for 0.38.0
 
 The locked Python environment includes Pillow 13.0.0. At release verification `uv audit --locked` still reported [GHSA-rr9w-vmjp-9cg9](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9) with no fixed release listed. The advisory concerns integer operations in `PIL.ImageMath`. RobotOps has no direct calls to that module. This review does not rule out indirect use by dependencies. Keep input sources trusted, avoid adding ImageMath expressions and recheck the advisory before deploying. Do not suppress the finding in automated checks.
 
