@@ -380,6 +380,78 @@ def test_files_and_paths(tmp_path):
         publish(root, dataset="external")
 
 
+def test_primitives_browser(tmp_path):
+    import subprocess
+    import sys
+
+    pw = pytest.importorskip("playwright.sync_api")
+    fixture(tmp_path / "primitives")
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "robotops.cli", "view", "--workspace", "--no-open"],
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        url = proc.stdout.readline().strip()
+        with pw.sync_playwright() as api:
+            browser = api.chromium.launch(args=["--enable-unsafe-swiftshader"])
+            page = browser.new_page(viewport=dict(width=1440, height=900))
+            errors = []
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.on(
+                "console",
+                lambda e: errors.append(e.text) if e.type == "error" else None,
+            )
+            page.set_default_timeout(9000)
+            page.goto(url + "#data/test@r1")
+            page.wait_for_selector('#photos[data-frame="0"]')
+            page.wait_for_selector(".streams canvas")
+            assert (
+                page.evaluate(
+                    'getComputedStyle(photos.find(p=>p.name==="mask").im).imageRendering'
+                )
+                == "pixelated"
+            )
+            assert (
+                page.evaluate("world.getObjectByName('3DGS').geometry.instanceCount")
+                == 1
+            )
+            assert page.evaluate(
+                "gl.info.render.triangles>=3 && gl.info.render.points>=5 && !gl.getContext().getError()"
+            )
+            assert page.evaluate(
+                "photos[0].canvas.getContext('2d').getImageData(25,22,1,1).data[3]>0"
+            )
+            assert (
+                page.evaluate(
+                    "Streams.segments(e.streams.find(s=>s.type==='bbox3d'),0).length"
+                )
+                == 12
+            )
+            page.uncheck("#overlayOn")
+            assert page.evaluate("photos.every(p=>p.canvas.hidden)")
+            page.check("#overlayOn")
+            page.select_option(".streams select", label="feat · embedding")
+            page.evaluate("setFrame(1)")
+            page.wait_for_function(
+                "document.querySelector('.streams strong')?.textContent.includes('0.000000')"
+            )
+            page.select_option(".streams select", label="caption · text")
+            page.evaluate("setFrame(2)")
+            page.wait_for_function(
+                "document.querySelector('.streams p')?.textContent==='끝'"
+            )
+            page.select_option(".streams select", label="mask · mask")
+            page.click(".streams button")
+            page.wait_for_selector(".streams pre")
+            assert "1   2" in page.locator(".streams pre").inner_text()
+            assert not errors
+            browser.close()
+    finally:
+        proc.terminate()
+        proc.wait(timeout=10)
+
+
 def test_variable_detections(tmp_path):
     source = tmp_path / "boxes.robotops.json"
     box = [1, 2, 3, 1, 2, 3, 0, 0, 0, 1]

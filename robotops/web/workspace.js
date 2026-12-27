@@ -29,6 +29,7 @@ var Workspace;
         ...Signals.panels(),
         checks: $("checksPanel"),
         notes: el("section", undefined, "panel notes"),
+        streams: el("section", undefined, "panel streams"),
         values: el("section", undefined, "panel values"),
     };
     const stash = el("div"), deck = node(".deck"), caption = el("div", undefined, "ws-caption");
@@ -635,9 +636,12 @@ var Workspace;
             setFrame(x.start);
         }));
     }
+    let track;
     function follow() {
         if (!e || !info)
             return;
+        if (!stash.contains(panels.streams))
+            track?.update(i);
         const sub = notes()
             .filter((x) => x.type === "subtask" && x.start <= i && i <= x.end)
             .map((x) => x.text);
@@ -669,15 +673,22 @@ var Workspace;
     function defaultLayout() {
         const ep = current();
         const image = ep.cameras.length > 0, scene = !!(ep.cloud ||
+            ep.streams?.some(Streams.spatial) ||
             Object.keys(ep.paths).length ||
             ep.calibration.items.length ||
             ep.robot);
         let left = scene ? "scene" : image ? "image" : "values";
         if (Object.keys(ep.signals).length)
             left = split(left, "signal", "y", 0.65);
-        const right = scene && image ? split("image", "notes", "y", 0.55) : "notes";
+        const extra = ep.streams?.length ? "streams" : "notes";
+        const right = scene && image ? split("image", extra, "y", 0.55) : extra;
+        if (ep.streams?.length &&
+            !scene &&
+            !image &&
+            !Object.keys(ep.signals).length)
+            left = "notes";
         return {
-            tree: split(left, right, "x", 0.59),
+            tree: split(left, right, "x", scene && !image && ep.streams?.length ? 0.72 : 0.59),
             revision: 0,
             name: "Default view",
             axis: 0,
@@ -725,6 +736,8 @@ var Workspace;
                 signal: settings.signal ?? null,
                 axis: settings.axis,
                 charts: settings.charts ?? {},
+                stream: settings.stream ?? null,
+                reference: settings.reference ?? 0,
                 author: "local",
             });
             if (!Object.hasOwn(info.layouts, name))
@@ -765,6 +778,7 @@ var Workspace;
             paint();
         if (!apply)
             return;
+        track?.restore(l.stream, l.reference);
         const camera = l.camera || $("camera").options[0]?.value;
         if (camera && $("camera").value !== camera) {
             $("camera").value = camera;
@@ -800,7 +814,7 @@ var Workspace;
         });
         click("derive", () => compose(release));
         click("addPanel", () => {
-            const shown = leaves(active.tree), unused = paneKeys.filter((p) => !shown.includes(p));
+            const shown = leaves(active.tree), unused = paneKeys.filter((p) => !shown.includes(p) && (p !== "streams" || !!track));
             if (!unused.length) {
                 toast(ui("All panels are open."));
                 return;
@@ -828,6 +842,13 @@ var Workspace;
             throw Error($("error").textContent || ui("Could not open recording."));
         if (!e.workspace)
             throw Error("No pinned selection");
+        track = Streams.inspector(panels.streams, e.streams || [], n, (s, row, reference) => api("primitive", {
+            ...selection(),
+            name: s.name,
+            row,
+            reference,
+            limit: 4096,
+        }));
         info = { ...e.workspace, frames: e.t.length };
         if (query.has("row") &&
             (!Number.isInteger(previous) || previous < 0 || previous >= info.frames))
@@ -864,12 +885,14 @@ var Workspace;
             const primary = charts.signal?.series[0];
             void commit(active.tree, active.name, {
                 ...active,
+                ...track?.settings(),
                 camera: $("camera").value || null,
                 signal: primary?.signal ?? null,
                 axis: primary?.axis ?? 0,
                 charts,
             }, true);
         };
+        panels.streams.addEventListener("stream-settings", saveSettings);
         $("camera").addEventListener("change", saveSettings);
         document.addEventListener("signal-settings", saveSettings);
         document.addEventListener("workspace-row", follow);
@@ -1025,7 +1048,12 @@ var Workspace;
             return machines();
         if (route === "settings") {
             const paths = await api("settings");
+            const loaders = await api("loaders").catch(() => null);
             shell(ui("Settings"), `<h1>${remoteMachine ? html(remoteMachine) : ui("Local")} ${ui("workspace")}</h1><div class="ws-box"><h2>${ui("Language and appearance")}</h2>${Preferences.button}</div><div class="ws-box"><h2>${ui("Storage")}</h2>${pre(paths)}<p>${ui("RobotOps reads external sources and stores projects, releases, drafts and layouts in SQLite on their host.")}</p></div>
+        ${loaders
+                ? `<div class="ws-box"><h2>${ui("Dataset loaders")}</h2>${pre(loaders)}<pre>robotctl loader schema
+robotctl loader list</pre></div>`
+                : ""}
         <div class="ws-box"><h2>${ui("CLI and AI tools")}</h2><p>${ui("Use the same ROBOTOPS_HOME. Restart after changing paths in the environment.")}</p><pre>robotctl workspace settings
 robotctl workspace schema
 robotctl mcp --probe</pre><a href="./">${ui("Open Viewer ↗")}</a></div>`);

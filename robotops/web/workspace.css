@@ -601,3 +601,59 @@ body {
 #machineRows .ws-item div {
   min-width: min(200px, 100%);
 }
+
+.ws-wide .panel.streams {
+  display: block;
+  overflow: auto;
+  padding: 12px 14px;
+  overflow-wrap: anywhere;
+}
+.streams .ws-tools {
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.streams select {
+  max-width: 100%;
+}
+.streams input {
+  width: 78px;
+}
+.streams .streamMeta,
+.streams small {
+  color: var(--muted);
+  font: 12px/1.6 monospace;
+}
+.streams canvas {
+  display: block;
+  width: 100%;
+  height: clamp(70px, 14vh, 180px);
+  image-rendering: pixelated;
+  margin: 10px 0 4px;
+  cursor: crosshair;
+}
+.streams strong,
+.streams button {
+  display: block;
+  margin-top: 12px;
+  color: var(--mint);
+}
+.streams pre {
+  overflow: auto;
+  font: 12px/1.65 monospace;
+  white-space: pre;
+}
+
+.geoStats {
+  margin: 18px 0;
+  font-variant-numeric: tabular-nums;
+}
+.geoStats div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+.geoStats b {
+  font: 13px/1.6 monospace;
+}

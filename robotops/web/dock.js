@@ -11,6 +11,7 @@ var Dock;
         signal3: ui("Signals 3"),
         checks: ui("Validation"),
         notes: ui("Text annotations"),
+        streams: ui("Streams"),
         values: ui("Values"),
     };
     Dock.leaves = (t) => typeof t === "string" ? [t] : [...Dock.leaves(t.first), ...Dock.leaves(t.second)];

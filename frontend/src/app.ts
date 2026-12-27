@@ -308,6 +308,8 @@ function cameras() {
       lab = el("span", name);
     const canvas = el("canvas", undefined, "reproject");
     canvas.hidden = true;
+    if (ep.streams?.some((s) => s.name === name && s.type === "mask"))
+      box.style.imageRendering = "pixelated";
     box.append(im, canvas, lab);
     $("photos").append(box);
     return {
@@ -499,21 +501,31 @@ function lensOptions() {
   const active = lenses.filter((l) => names.has(l.spec.name));
   const spaces = [];
   const located = active.some((l) => l.spec.poses);
-  if (ep.robot || dots.length || located)
+  if (ep.robot || dots.length || located || drawStreams)
     spaces.push(["world", ui("World · Overview")]);
   if (located) spaces.push(["follow", ui("World · Follow camera")]);
   for (const l of active)
     spaces.push([String(l.index), ui("Camera · ") + l.spec.name]);
   const previous = $("lensSpace").value;
   opts("lensSpace", spaces);
-  if (active.length && !located) $("lensSpace").value = String(active[0].index);
+  if (active.length && !located && !drawStreams)
+    $("lensSpace").value = String(active[0].index);
   else if (located && previous === "follow") $("lensSpace").value = "follow";
-  else if (located && worldRadius > 1 && !previous)
+  else if (located && worldRadius > 1 && !previous && !drawStreams)
     $("lensSpace").value = "follow";
   $("lensBar").hidden = !active.length;
   $("lensSpace").disabled = spaces.length < 2;
   const notes = [...(ep.calibration?.warnings || [])];
-  if (active.length < photos.length && lenses.length)
+  if (
+    photos.some(
+      (p) =>
+        !active.some((l) => l.spec.name === p.name) &&
+        !ep.streams?.some(
+          (s) => s.name === p.name && !["image", "video"].includes(s.type),
+        ),
+    ) &&
+    lenses.length
+  )
     notes.push(ui("Cameras without calibration are omitted."));
   warnLens(notes);
   setSpace();
@@ -707,24 +719,50 @@ function drawProjection(photo: Photo, lens?: Lens) {
   const { canvas, im, frame } = photo;
   canvas.hidden = true;
   delete canvas.dataset.frame;
-  if (!lens) return ui("No calibration");
-  if (!lens.poses) return ui("No pose");
+
   if (frame === undefined) return "";
   if (!im.naturalWidth) return ui("No image");
-  const cameraView = Projection.camera(lens, frame);
-  if (!cameraView) return ui("No calibration at this row");
-  const view = cameraView;
+
   const w = im.naturalWidth,
     h = im.naturalHeight;
   if (canvas.width !== w) canvas.width = w;
   if (canvas.height !== h) canvas.height = h;
   canvas.getContext("2d")!.clearRect(0, 0, w, h);
-  canvas.hidden = false;
-  canvas.dataset.frame = String(frame);
+
   const ctx = canvas.getContext("2d")!,
     scale = Math.max(0.6, Math.min(w, h) / 440);
   ctx.lineCap = ctx.lineJoin = "round";
-  let count = 0;
+  let count = Streams.boxes(ep.streams || [], photo.name, frame, ctx, scale);
+  function show() {
+    canvas.hidden = false;
+    canvas.dataset.frame = String(frame);
+  }
+  if (count) show();
+  if (!lens)
+    return count ||
+      ep.streams?.some(
+        (s) => s.name === photo.name && !["image", "video"].includes(s.type),
+      )
+      ? ""
+      : ui("No calibration");
+  if (!lens.poses) return count ? "" : ui("No pose");
+  const cameraView = Projection.camera(lens, frame);
+  if (!cameraView) return count ? "" : ui("No calibration at this row");
+  show();
+  const view = cameraView;
+  for (const s of ep.streams || []) {
+    if (
+      !Streams.projectable(s) ||
+      (s.type === "skeleton" && !$("skeletonOn").checked)
+    )
+      continue;
+    stroke(
+      Streams.segments(s, frame),
+      s.type === "bbox3d" ? "#ffbb61" : "#63ecca",
+      1.9,
+      0.95,
+    );
+  }
   function point(p: Point, color: string, r: number, weak = false) {
     const uv = view.point(p);
     if (!Projection.inside(uv)) return;
@@ -823,10 +861,18 @@ function redrawProjections() {
   if (!e) return;
   const items = e.calibration.items;
   const hasPoints = !!(e.robot || Object.keys(e.paths).length);
-  const show = items.length && hasPoints;
+  const show =
+    (items.length && (hasPoints || e.streams?.some(Streams.projectable))) ||
+    e.streams?.some((s) => s.type === "bbox2d");
   $("projectionBar").hidden = !show;
   const enabled = show && $("overlayOn").checked;
-  $("skeletonOn").disabled = !enabled || !(e.robot || e.hands.length);
+  $("skeletonOn").disabled =
+    !enabled ||
+    !(
+      e.robot ||
+      e.hands.length ||
+      e.streams?.some((s) => s.type === "skeleton")
+    );
   $("trail").disabled = !enabled;
   const skipped = [];
   for (const p of photos) {
@@ -856,7 +902,9 @@ function redrawProjections() {
 }
 for (const id of ["overlayOn", "skeletonOn", "trail"] as const)
   $(id).onchange = redrawProjections;
+let drawStreams: ReturnType<typeof Streams.attach> | undefined;
 function sceneInit() {
+  drawStreams = undefined;
   const ep = current();
 
   styleScene.length = 0;
@@ -889,7 +937,9 @@ function sceneInit() {
       : ep.labels.length
         ? ui("Task intervals")
         : ui("State and action");
-  if (!paths.length && !lenses.length && !ep.cloud?.length) {
+  const spatial = ep.streams?.some(Streams.spatial);
+  if (spatial) $("sceneTitle").textContent = ui("3D scene");
+  if (!paths.length && !lenses.length && !ep.cloud?.length && !spatial) {
     $("reset").disabled = true;
     let box = el("div", undefined, "blank");
     box.id = "detail";
@@ -937,9 +987,10 @@ function sceneInit() {
   }
   world = lenses.length ? new THREE.Group() : scene;
   if (world !== scene) scene.add(world);
-  world.name = paths.length
-    ? $("sceneTitle").textContent
-    : ui("Camera frustum");
+  world.name =
+    spatial || paths.length
+      ? $("sceneTitle").textContent
+      : ui("Camera frustum");
   const bounds = new THREE.Box3();
   for (const { spec } of lenses) {
     for (const m of spec.poses || [])
@@ -998,6 +1049,8 @@ function sceneInit() {
     $("legend").append(entry);
     if (!paths.length) world.name = ui("Point cloud");
   }
+  if (spatial) drawStreams = Streams.attach(ep.streams!, world, bounds);
+  if (bounds.isEmpty()) bounds.expandByPoint(new THREE.Vector3());
   viewFocus = bounds.getCenter(new THREE.Vector3());
   radius = Math.max(0.16, bounds.getSize(new THREE.Vector3()).length() * 0.6);
   let floor = bounds.min.z - 0.03;
@@ -1015,7 +1068,7 @@ function sceneInit() {
     radius = Math.max(0.42, radius + 0.15);
     if (!Number.isFinite(floor)) floor = -0.2;
   }
-  if (ep.cloud?.length || ep.family === "Scene") {
+  if (spatial || ep.cloud?.length || ep.family === "Scene") {
     cam.far = Math.max(200, radius * 100);
   }
   makeHands();
@@ -1086,6 +1139,10 @@ function render() {
     const point = v[i];
     m.visible = !!point;
     if (point) m.position.copy(point);
+  }
+  if (drawStreams) {
+    cam.updateMatrixWorld();
+    drawStreams(i, cam, gl);
   }
   gl.render(scene, cam);
 }

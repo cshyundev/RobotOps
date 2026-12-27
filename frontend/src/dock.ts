@@ -8,6 +8,7 @@ namespace Dock {
     | "signal3"
     | "checks"
     | "notes"
+    | "streams"
     | "values";
   export type Tree =
     | Panel
@@ -20,6 +21,7 @@ namespace Dock {
     signal3: ui("Signals 3"),
     checks: ui("Validation"),
     notes: ui("Text annotations"),
+    streams: ui("Streams"),
     values: ui("Values"),
   };
   export const leaves = (t: Tree): Panel[] =>

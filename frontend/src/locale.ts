@@ -1,4 +1,12 @@
 const korean = {
+  Displayed: "표시 수",
+  Triangles: "삼각형",
+  Streams: "스트림",
+  "Dataset loaders": "데이터셋 로더",
+  "Reference row": "기준 행",
+  "No sample": "해당 시각에 샘플 없음",
+  "No typed streams": "등록된 스트림 없음",
+  "Load values": "값 불러오기",
   Review: "검토 목록",
   "Similar frames": "비슷한 장면",
   "Job history": "실험 기록",
