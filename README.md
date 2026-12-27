@@ -6,17 +6,35 @@
 
 ![The synthetic puck transfer at frame 58, with the camera, tool path, confidence trace and warning visible together](docs/viewer.png)
 
-*A self-test recording shows a drop in tracking confidence at frames 57–59 alongside the gripper width. The viewer currently uses Korean labels.*
+*A self-test recording shows a drop in tracking confidence at frames 57–59 alongside the gripper width. The right-hand panel controls display settings.*
 
 ## First installation
 
 Give your setup agent [the installation and first-launch runbook](docs/agent-setup.md). It covers Linux workstations and headless Linux GPU servers, including a disposable CPU test, a separate CUDA check and a restart checklist. Windows setup is deferred.
 
+## Open in a browser
+
+Run `./robotctl view --workspace` for projects and datasets or `./robotctl view` for the recording catalog. Both open the default browser on this computer. In the Mac app, use **File → Open in Browser** (⌘B) while viewing a dataset or recording. Keep the app running. Reloading the app backend or switching its source ends that browser session. The private URL gives access to the session. Do not share it.
+
+## Display settings
+
+Click **Settings** in the upper right of Workspace or Viewer. English is the default. Choose **한국어** under **Language** to reload the interface in Korean. Source text, annotations, saved layout names and historical results retain their original language. New offline report controls use the language at export time.
+
+- **World coordinates** controls the up axis, floor grid and XYZ axes. Auto follows dataset conventions. The up-axis presets orient the world view only. Camera calibration, poses and projected pixel locations stay fixed.
+- **Paths and markers** controls trajectory lines, joint overlays and markers. Use **Auto** for the original per-path colors. **Point cloud** controls PLY color and size. **Trace colors** sets the palette by series order across charts.
+- **Restore display defaults** keeps the selected language. These local settings are independent of layout history and dataset releases. Reload other open tabs to see changes.
+
+```bash
+./robotctl preferences
+./robotctl preferences --language en --up z --axes on --point '#ff986d'
+./robotctl preferences --help
+```
+
 ## Workspace
 
-Launch **Workspace** on Mac (⌘3) or use `./robotctl view --workspace`. Keep the printed session URL private and use the new URL after every restart. Choose **Datasets → 카탈로그에서 등록** to register catalog entries. Open a dataset to see its camera, motion, point cloud, annotations and signals together. Drag panel titles to swap or split, drag dividers to resize and use **＋ 새 구성** for another named layout. Changes are saved outside the recordings.
+Launch **Workspace** on Mac (⌘3) or use `./robotctl view --workspace`. Keep the printed session URL private and use the new URL after every restart. Choose **Datasets → Register from catalog** to register catalog entries. Open a dataset to see its camera, motion, point cloud, annotations and signals together. Drag panel titles to swap or split, drag dividers to resize and use **＋ New layout** for another named layout. Changes are saved outside the recordings.
 
-**리니지** shows the source hashes, versions, parent inputs and project usage. A release pins a manifest, without copying or restoring source bytes. RobotOps blocks use when the original files change or cannot be checked. Combine releases and edited captions or subtasks in a new release. **Projects** links exact releases to external runs and locally rendered HTML reports. Existing job commands remain available.
+**Lineage** shows the source hashes, versions, parent inputs and project usage. A release pins a manifest, without copying or restoring source bytes. RobotOps blocks use when the original files change or cannot be checked. Combine releases and edited captions or subtasks in a new release. **Projects** links exact releases to external runs and locally rendered HTML reports. Existing job commands remain available.
 
 ```sh
 ./robotctl workspace settings
@@ -38,15 +56,15 @@ Keep large recordings, models and jobs on the server. Open **Workspace → Machi
 ./robotctl view --machine gpu
 ```
 
-**Upgrading to 0.38.0** requires updating both sides of the SSH connection. [Finish pending jobs and reconnect](docs/security.md#upgrade-from-036) before using the new viewer. The [remote workflow](docs/machines.md) covers SSH prerequisites, custom executable paths, cache scope, job submission, reconnects and local integration tests.
+**Upgrading to 0.39.0** requires updating both sides of the SSH connection. [Finish pending jobs and reconnect](docs/security.md#upgrade-from-036) before using the new viewer. The [remote workflow](docs/machines.md) covers SSH prerequisites, custom executable paths, cache scope, job submission, reconnects and local integration tests.
 
 ## Job lineage
 
-RobotOps checks the job snapshot and completed outputs locally. In a project, link a job ID when recording a run and select **작업 이력 검증** to check it again. Use `robotctl lineage JOB_ID` to save a receipt or `robotctl workspace job-lineage --json '{"job":"JOB_ID"}'` for a read-only check. See [verified job lineage](docs/lineage.md).
+RobotOps checks the job snapshot and completed outputs locally. In a project, link a job ID when recording a run and select **Verify job history** to check it again. Use `robotctl lineage JOB_ID` to save a receipt or `robotctl workspace job-lineage --json '{"job":"JOB_ID"}'` for a read-only check. See [verified job lineage](docs/lineage.md).
 
 ## Project results and central storage
 
-Find each result under **Projects → 실험 · 실행 → 결과물**. Review the inputs, source revisions and downstream uses before reusing it. Multiple repositories can contribute to a project, and the same repository can serve multiple projects. A shared result keeps its producing run. The global **Artifacts** index searches across projects.
+Find each result under **Projects → Experiments & runs → Outputs**. Review the inputs, source revisions and downstream uses before reusing it. Multiple repositories can contribute to a project, and the same repository can serve multiple projects. A shared result keeps its producing run. The global **Artifacts** index searches across projects.
 
 ```sh
 ./robotctl artifact schema
@@ -76,8 +94,8 @@ The viewer reads NPZ, HDF5, Zarr, Parquet, MP4 and supported LeRobot layouts. Av
 
 The direct Viewer (⌘L), files opened with ⌘O and datasets in Workspace share the same panel controls.
 
-- Drag a title onto another panel's center to swap them or onto its edge to split. Drag dividers to resize. Double-click a title to expand or restore a panel. Close with **×** and use **＋ 패널 추가** to add it back.
-- In **비교 · 필터**, search for channels and axes, select up to eight traces per graph, and click **적용**. Toggle a line from its legend. Use a shared range for like units or separate ranges for comparing shapes. Add **신호 2** or **신호 3** for separate graphs. Click any chart to seek.
+- Drag a title onto another panel's center to swap them or onto its edge to split. Drag dividers to resize. Double-click a title to expand or restore a panel. Close with **×** and use **＋ Add panel** to add it back.
+- In **Compare & filter**, search for channels and axes, select up to eight traces per graph, and click **Apply**. Toggle a line from its legend. Use a shared range for like units or separate ranges for comparing shapes. Add **Signals 2** or **Signals 3** for separate graphs. Click any chart to seek.
 - Use **Space** for playback and **← / →** for single steps. Enable **Loop** to repeat the recording, or start with `./robotctl view --loop`. Playback presents decoded camera groups together with the timeline. Under load it may skip intermediate rows. Step through individual rows for precise inspection.
 - Direct viewing remembers the panel tree in the browser tab and trace choices per recording in that tab. Workspace saves named layouts and trace choices in the owning machine's revision history.
 
@@ -95,7 +113,7 @@ The standalone demo command and desktop demo mode were removed in 0.38. For offl
 
 ## Run an experiment on macOS
 
-Open **Operations** (⌘2). In **전체 도구** (All tools), select `add` to register a file or dataset folder. In **새 실험** (New experiment), choose the registered recording, select frames and tasks, then click **설정에 반영** to fill the editor. Check the plan with **계획 확인**. Select **이 작업만 실행** to process that job or **큐에만 추가** to leave it for a worker. Follow progress and verify results under **작업 큐** (Queue).
+Open **Operations** (⌘2). In **All tools**, select `add` to register a file or dataset folder. In **New experiment**, choose the registered recording, select frames and tasks, then click **Update recipe** to fill the editor. Check the plan with **Check plan**. Select **Run this job** to process that job or **Queue only** to leave it for a worker. Follow progress and verify results under **Job queue**.
 
 The [desktop guide](macos/README.md) explains model setup, deployment and external integrations. Each operation invokes the same CLI used by scripts. Run `./robotctl commands` to inspect the machine-readable command and option list.
 

@@ -1,6 +1,6 @@
 # Remote workspaces
 
-RobotOps 0.38.0 lets a local viewer, script or stdio MCP client work with an installed copy on a research server. Each machine owns its recordings, release manifests, artifacts and job queue. Local inventory records point back to that owner. The same project or release ID on two machines can refer to different data.
+RobotOps 0.39.0 lets a local viewer, script or stdio MCP client work with an installed copy on a research server. Each machine owns its recordings, release manifests, artifacts and job queue. Local inventory records point back to that owner. The same project or release ID on two machines can refer to different data.
 
 For a fresh Linux workstation or GPU server setup, start with the [agent setup runbook](agent-setup.md).
 
@@ -8,7 +8,7 @@ For a fresh Linux workstation or GPU server setup, start with the [agent setup r
 
 1. Install the **same RobotOps version** on both sides. On a headless host use the Python 3.12 wheel in a dedicated environment or the source launcher. Run `robotctl --version` and `robotctl workspace settings` on the host. Prepare any models and register the host's datasets there. No Node.js, browser, Swift or Rust build is required for the Python peer.
 2. Use an existing trusted SSH alias with verified host keys and noninteractive login. The client needs OpenSSH with local Unix socket forwarding. The host must permit TCP forwarding to its own loopback interface. Confirm the remote login can run `robotctl` without interactive shell initialization or a banner on stdout. For a virtual environment, use its absolute executable path. RobotOps does not provision keys or accept passwords.
-3. On the Mac choose **Workspace → Machines → ＋ SSH 머신 등록**, enter a short machine ID and SSH alias, then **연결**. For custom paths use **Operations → 전체 도구 → machine** with action `add` and the JSON below. A local command-line client can use the same request.
+3. On the Mac choose **Workspace → Machines → ＋ Add SSH machine**, enter a short machine ID and SSH alias, then **Connect**. For custom paths use **Operations → All tools → machine** with action `add` and the JSON below. A local command-line client can use the same request.
 
 ```sh
 robotctl machine add --json '{"machine":"gpu","host":"gpu-lab","executable":"/opt/robotops/bin/robotctl","home":"/srv/robotops/state"}'
@@ -63,7 +63,7 @@ robotctl logs "$job" --machine gpu --follow --lines 80
 robotctl status --summary --machine gpu
 ```
 
-`submit` attempts to start a detached worker for this ID only. Use `--queue-only` to leave it for the host's worker. A busy worker or missing runtime may leave a job queued. Inspect the queue and use the existing worker controls on the host. In **Machines → 작업 큐**, select a recent job for bounded log polling, or submit an audit or two-frame flow job. The UI and `machine submit` default to queue only. Disconnecting never cancels a job. If a response is lost, inspect the remote queue or revision before any repeat submission. The pre-existing `remote` command remains available for the separate transfer-and-collect workflow.
+`submit` attempts to start a detached worker for this ID only. Use `--queue-only` to leave it for the host's worker. A busy worker or missing runtime may leave a job queued. Inspect the queue and use the existing worker controls on the host. In **Machines → Job queue**, select a recent job for bounded log polling, or submit an audit or two-frame flow job. The UI and `machine submit` default to queue only. Disconnecting never cancels a job. If a response is lost, inspect the remote queue or revision before any repeat submission. The pre-existing `remote` command remains available for the separate transfer-and-collect workflow.
 
 ## Connection lifecycle
 

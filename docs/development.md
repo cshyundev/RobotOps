@@ -51,3 +51,10 @@ The extension converts large numeric arrays to JSON. It is local to the checkout
 ## Desktop and release builds
 
 See [macOS](../macos/README.md) for application packaging. Build a wheel with `uv build --wheel`. The [agent guide](../AGENTS.md) describes release conventions.
+
+## Display and language
+
+- `robotops/preferences.py` defines the local CLI and HTTP preference contract. Keep browser updates on the local authenticated session and out of SSH, layout revisions and dataset release payloads. Add constrained fields and defaults here before extending `frontend/src/preferences.ts`. Keep `DisplayPreferences` in sync.
+- `frontend/src/locale.ts` owns the English UI keys, Korean dictionary and presentation of generated diagnostics. Mark dynamic labels with `ui()`. Translate static markup before data loads. Never pass user text, paths, IDs, layout names, captions, signal names, report payloads or annotation drafts through UI lookup. Reuse `ops.label` for native Operations controls.
+- Offline templates select `⟦English‖한국어⟧` labels through `report_ui.template` before inserting data. Use `@localized` for a consistent locale during report rendering. Keep labels separate from the JSON evidence.
+- Exercise both languages, source immutability, session access checks and the optional accelerated renderer. A display preference must never modify the raw geometry, calibration or projected pixel positions.

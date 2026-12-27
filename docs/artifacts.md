@@ -2,7 +2,7 @@
 
 An artifact is a named, versioned set of files from one producing project. Its run identifies the experiment. Another project can refer to that same artifact without duplicating the files or changing the producer. Git repositories describe code provenance and can be linked to multiple projects.
 
-Start in **Projects → 실험 · 실행**. Expand a run for its inputs, output files, settings and code. **결과물** includes produced, shared and consumed results. Follow a file set to inspect its producer, consuming runs, dependent releases, versions, checksums and metadata. Use **프로젝트에 공유** to establish a verified reference. The global **Artifacts** index supports search, type, repository and project filters, storage accounting and cleanup proposals. In the macOS Operations window, select `artifact` in **전체 도구** and supply an action and JSON or a request file.
+Start in **Projects → Experiments & runs**. Expand a run for its inputs, output files, settings and code. **Outputs** includes produced, shared and consumed results. Follow a file set to inspect its producer, consuming runs, dependent releases, versions, checksums and metadata. Use **Share with project** to establish a verified reference. The global **Artifacts** index supports search, type, repository and project filters, storage accounting and cleanup proposals. In the macOS Operations window, select `artifact` in **All tools** and supply an action and JSON or a request file.
 
 ## For agents operating in another checkout
 
