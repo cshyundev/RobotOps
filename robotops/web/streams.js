@@ -188,10 +188,17 @@ var Streams;
         label.append(ref);
         bar.append(picker, label);
         panel.append(bar, meta, body);
-        let active = 0, generation = 0;
+        let active = 0, generation = 0, rendered = "";
         const update = (row) => {
             active = row;
-            const s = streams[+picker.value], token = ++generation;
+            const s = streams[+picker.value];
+            // A decoded camera frame can arrive after a user has requested a raw
+            // slice. Only a new selection should invalidate an in-flight request.
+            const key = [picker.value, row, ref.value].join("/");
+            if (key === rendered)
+                return;
+            rendered = key;
+            const token = ++generation;
             label.hidden = s.type !== "embedding";
             const reference = label.hidden
                 ? undefined

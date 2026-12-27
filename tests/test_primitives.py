@@ -442,8 +442,12 @@ def test_primitives_browser(tmp_path):
                 "document.querySelector('.streams p')?.textContent==='끝'"
             )
             page.select_option(".streams select", label="mask · mask")
-            page.click(".streams button")
+            page.evaluate("""()=>{
+              document.querySelector(".streams button").click();
+              document.dispatchEvent(new Event("workspace-row"));
+            }""")
             page.wait_for_selector(".streams pre")
+            page.evaluate('document.dispatchEvent(new Event("workspace-row"))')
             assert "1   2" in page.locator(".streams pre").inner_text()
             assert not errors
             browser.close()
