@@ -1,0 +1,223 @@
+import AppKit
+import SwiftUI
+
+struct ToolPage: View {
+  @ObservedObject var ops: Operations
+  let schema: CommandSchema
+  @LocalState var query = ""
+  @LocalState var showHelp = false
+  var body: some View {
+    HStack(spacing: 0) {
+      VStack {
+        TextField("도구 검색 · \(schema.commands.count)개", text: $query).padding(
+          [.horizontal, .top], 12)
+        List(
+          selection: Binding(
+            get: { ops.command },
+            set: {
+              ops.tool($0)
+              showHelp = false
+            })
+        ) {
+          ForEach(
+            NSOrderedSet(array: schema.commands.map(\.group)).array as? [String] ?? [], id: \.self
+          ) { group in
+            let list = schema.commands.filter {
+              $0.group == group
+                && (query.isEmpty
+                  || ($0.name + $0.group + $0.description).localizedCaseInsensitiveContains(query))
+            }
+            if !list.isEmpty {
+              Section(group) {
+                ForEach(list) { command in
+                  VStack(alignment: .leading, spacing: 3) {
+                    Text(command.name).font(.system(.headline, design: .monospaced))
+                    Text(command.description).font(.caption).foregroundStyle(.secondary).lineLimit(
+                      2)
+                  }.padding(.vertical, 3).tag(command.name)
+                }
+              }
+            }
+          }
+        }.listStyle(.inset)
+      }.frame(width: 258)
+      Divider()
+      if let cmd = schema.commands.first(where: { $0.name == ops.command }) {
+        VStack(alignment: .leading, spacing: 14) {
+          HStack {
+            Text(cmd.name).font(.title.bold())
+            Text(cmd.group).foregroundStyle(.secondary)
+            Spacer()
+            Button("초기화") { ops.values = [:] }
+            Button("도움말", systemImage: "questionmark.circle") { showHelp.toggle() }
+          }
+          Text(cmd.description).font(.headline)
+          Divider()
+          ScrollView {
+            VStack(alignment: .leading, spacing: 13) {
+              if showHelp {
+                Text(cmd.help).font(.system(.callout, design: .monospaced)).textSelection(.enabled)
+                Divider()
+              }
+              if !cmd.required_groups.isEmpty {
+                Text("검증 대상 하나를 선택하세요. ID 또는 경로 중 한 칸만 입력합니다.").foregroundStyle(.secondary)
+              }
+              if cmd.name == "mcp" {
+                Text("MCP 클라이언트에 아래 설정을 추가하면 클라이언트가 서버를 시작합니다. 연결 시험은 임시 서버에서 도구 목록을 읽은 뒤 종료합니다.")
+                Button("클라이언트 설정 복사") { copyText(Runtime.mcpConfig) }
+                Text(Runtime.mcpConfig).font(.system(.caption, design: .monospaced)).textSelection(
+                  .enabled)
+              }
+              ForEach(cmd.fields) { field in control(field, cmd.name) }
+              if cmd.name == "mcp" && ops.values["probe"] != "1" {
+                Text("클라이언트 설정을 저장한 후 연결된 앱에서 불러오세요.").foregroundStyle(.secondary)
+              }
+              if cmd.fields.isEmpty { Text("추가 입력이 필요하지 않습니다.").foregroundStyle(.secondary) }
+            }.frame(maxWidth: .infinity, alignment: .leading).padding(.trailing, 8)
+          }
+          Divider()
+          if let args = cmd.arguments(ops.values) {
+            let call = args
+            HStack {
+              Text(preview(call)).font(.system(.callout, design: .monospaced)).textSelection(
+                .enabled
+              ).lineLimit(3)
+              Spacer()
+              if call == ["mcp"] {
+                Button("연결 설정 저장…") {
+                  if let file = choosePath(save: "robotops-mcp.json") {
+                    do {
+                      try Runtime.mcpConfig.write(to: file, atomically: true, encoding: .utf8)
+                    } catch { ops.failure = error.localizedDescription }
+                  }
+                }
+              } else {
+                Button(cmd.name == "mcp" ? "연결 시험" : "실행", systemImage: "play.fill") { run(call) }
+                  .buttonStyle(.borderedProminent).disabled(
+                    ops.history.contains { $0.code == nil && $0.args == call })
+              }
+            }
+          } else {
+            Text("필수 항목(*)과 선택 가능한 값, 상호 배타적인 옵션을 확인하세요.").foregroundStyle(.secondary)
+          }
+          Text("상대 경로 기준 · " + ops.cwd.path).font(.caption).textSelection(.enabled).foregroundStyle(
+            .secondary
+          ).lineLimit(1).truncationMode(.middle)
+        }.padding(20).id(cmd.name)
+      }
+    }
+  }
+  @ViewBuilder func control(_ f: Field, _ cmd: String) -> some View {
+    let b = Binding<String>(get: { ops.values[f.name] ?? "" }, set: { ops.values[f.name] = $0 })
+    let label = (f.option ?? f.name) + (f.required ? " *" : "")
+    VStack(alignment: .leading, spacing: 4) {
+      if f.flag {
+        Toggle(
+          label,
+          isOn: Binding(get: { !b.wrappedValue.isEmpty }, set: { b.wrappedValue = $0 ? "1" : "" }))
+      } else {
+        Text(label).font(.system(.body, design: .monospaced).bold())
+        HStack {
+          if !f.choices.isEmpty && !f.many {
+            Picker(label, selection: b) {
+              Text("기본값 " + f.default).tag("")
+              ForEach(f.choices, id: \.self) { Text($0).tag($0) }
+            }.labelsHidden()
+          } else {
+            TextField(
+              f.many ? "공백 또는 쉼표로 구분" : (f.default.isEmpty ? f.name : "기본값 " + f.default), text: b)
+            if [
+              "file", "path", "out", "before", "after", "audit", "index", "root", "folder",
+              "search", "signals", "base_dir", "export_project", "export_signals", "html",
+              "registry",
+            ].contains(f.name) {
+              Button("찾기…") { if let url = choosePath() { b.wrappedValue = url.path } }
+              if ["out", "html", "export_project", "export_signals"].contains(f.name) {
+                Button("새 경로…") {
+                  if let url = choosePath(save: defaultName(cmd, f.name)) {
+                    b.wrappedValue = url.path
+                  }
+                }
+              }
+            }
+            if f.name == "id"
+              && [
+                "worker", "wait", "logs", "status", "results", "verify", "export-job", "preview",
+                "retry", "resume", "cancel", "lineage",
+              ].contains(cmd)
+            {
+              Menu("작업 선택") {
+                ForEach(ops.jobs) { j in
+                  Button(j.id + " · " + (j.title ?? "")) { b.wrappedValue = j.id }
+                }
+              }.fixedSize()
+            }
+            if (f.name == "id" || f.name == "ids")
+              && ["similar", "check", "audit", "index", "issues", "export"].contains(cmd)
+            {
+              Menu("시연 선택") {
+                ForEach(ops.episodes) { e in
+                  Button(e.id + " · " + e.title) {
+                    if f.many {
+                      var ids = b.wrappedValue.split(whereSeparator: {
+                        $0.isWhitespace || $0 == ","
+                      }).map(String.init)
+                      if ids.contains(e.id) {
+                        ids.removeAll { $0 == e.id }
+                      } else {
+                        ids.append(e.id)
+                      }
+                      b.wrappedValue = ids.joined(separator: ", ")
+                    } else {
+                      b.wrappedValue = e.id
+                    }
+                  }
+                }
+              }.fixedSize().onAppear { Task { await ops.loadEpisodes() } }
+            }
+            if f.name == "task" && cmd == "download" {
+              Menu("모델 선택") {
+                ForEach(ops.models?.models ?? []) { m in
+                  Button(m.task) {
+                    b.wrappedValue = m.task
+                    ops.values["revision"] = m.tested
+                  }
+                }
+              }.onAppear { Task { await ops.loadModels() } }.fixedSize()
+            }
+            if f.allow_empty { Button("전체") { b.wrappedValue = "*" } }
+          }
+        }
+        if f.many && !f.choices.isEmpty { Text(f.choices.joined(separator: ", ")).font(.caption) }
+      }
+      if !f.hint.isEmpty { Text(f.hint).font(.callout).foregroundStyle(.secondary) }
+    }
+  }
+  func defaultName(_ command: String, _ name: String) -> String {
+    if name == "html" || ["report", "preview"].contains(command) { return command + ".html" }
+    return [
+      "demo": "RobotOps-starter", "inspect": "index.json", "audit": "Validation", "index": "Search",
+      "export-job": "result",
+    ][command] ?? command
+  }
+  func run(_ args: [String]) {
+    let cmd = args[0]
+    var notice = ""
+    switch cmd {
+    case "submit", "retry", "resume", "worker":
+      notice =
+        args.contains("--queue-only") || args.contains("--id")
+        ? "기존 워커가 작업을 실행할 수 있습니다." : "선택하지 않은 대기 작업도 실행될 수 있습니다."
+      notice += " 외부 프로그램이 포함된 설정은 신뢰할 수 있는지 먼저 확인하세요."
+    case "remote": if !args.contains("--dry-run") { notice = "SSH로 설정과 코드를 전송하고 원격 작업을 실행합니다." }
+    case "lineage": if args.contains("--publish") { notice = "지정한 레지스트리에 작업 이력을 게시합니다." }
+    case "remove", "relocate", "add":
+      if !args.contains("--dry-run") { notice = "저장된 데이터 등록 목록이 변경됩니다." }
+    case "download", "fetch": notice = "선택한 파일을 저장합니다. 네트워크를 사용할 수 있습니다."
+    case "cancel": notice = "선택한 작업에 취소를 요청합니다."
+    case "audit", "index", "watch": notice = "많은 파일을 처리하거나 기존 결과를 갱신할 수 있습니다."
+    default: break
+    }
+    if notice.isEmpty || ops.confirm("실행할까요?", notice + "\n" + preview(args)) { ops.perform(args) }
+  }
+}

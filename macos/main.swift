@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import WebKit
 
 private enum Mode: String {
@@ -10,6 +11,30 @@ private final class RobotOps: NSObject, NSApplicationDelegate, WKNavigationDeleg
   WKDownloadDelegate, NSToolbarDelegate
 {
   private var window: NSWindow!
+  private let operations = Operations()
+  private var panel: NSWindow?
+  @objc private func showViewer() {
+    window.makeKeyAndOrderFront(nil)
+  }
+  @objc private func showOperations() {
+    if panel == nil {
+      let root = Workspace(ops: operations, viewer: { [weak self] in self?.showViewer() })
+      let w = NSWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 1140, height: 790),
+        styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered,
+        defer: false)
+      w.identifier = NSUserInterfaceItemIdentifier("Operations")
+      w.title = "RobotOps — Operations"
+      w.isReleasedWhenClosed = false
+      w.contentView = NSHostingView(rootView: root)
+      w.minSize = NSSize(width: 935, height: 710)
+      w.center()
+      w.setFrameAutosaveName("RobotOpsOperations")
+      panel = w
+    }
+    panel?.makeKeyAndOrderFront(nil)
+  }
+
   private var web: WKWebView!
   private let progress = NSProgressIndicator()
   private let status = NSTextField(wrappingLabelWithString: "")
@@ -84,6 +109,12 @@ private final class RobotOps: NSObject, NSApplicationDelegate, WKNavigationDeleg
       withTitle: "Quit RobotOps", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"
     )
     let file = submenu("File")
+    file.addItem(withTitle: "Show Viewer", action: #selector(showViewer), keyEquivalent: "1")
+      .target = self
+    file.addItem(
+      withTitle: "Show Operations", action: #selector(showOperations), keyEquivalent: "2"
+    ).target = self
+    file.addItem(.separator())
     file.addItem(
       withTitle: "Open Recording or Folder…", action: #selector(pick), keyEquivalent: "o"
     ).target = self
@@ -105,6 +136,7 @@ private final class RobotOps: NSObject, NSApplicationDelegate, WKNavigationDeleg
   }
 
   private let tools: [(String, String, Selector)] = [
+    ("Operations", "slider.horizontal.3", #selector(showOperations)),
     ("Open", "folder", #selector(pick)), ("Library", "books.vertical", #selector(library)),
     ("Demo", "play.rectangle", #selector(demo)), ("Reload", "arrow.clockwise", #selector(refresh)),
   ]
@@ -163,27 +195,13 @@ private final class RobotOps: NSObject, NSApplicationDelegate, WKNavigationDeleg
     stack.isHidden = false
     progress.startAnimation(nil)
     status.stringValue = "Opening RobotOps…"
-    let resources = Bundle.main.resourceURL!
+    let resources = Runtime.resources
     let process = Process()
-    process.executableURL = resources.appendingPathComponent("runtime/bin/python3.12")
+    process.executableURL = Runtime.python
     process.currentDirectoryURL = resources
     process.arguments =
       ["-I", "-B", "-u", "-m", "robotops.desktop", next.rawValue] + (file.map { [$0.path] } ?? [])
-    var env = ProcessInfo.processInfo.environment.filter {
-      !$0.key.hasPrefix("PYTHON") && !$0.key.hasPrefix("DYLD_")
-    }
-    env["PYTHONNOUSERSITE"] = "1"
-    env["PYTHONDONTWRITEBYTECODE"] = "1"
-    env["PYTHONSAFEPATH"] = "1"
-    let folder = Bundle.main.bundleURL.deletingLastPathComponent()
-    let work = folder.deletingLastPathComponent().appendingPathComponent("work")
-    if FileManager.default.fileExists(atPath: folder.appendingPathComponent("RobotOps.html").path),
-      FileManager.default.fileExists(atPath: work.appendingPathComponent("state").path)
-    {
-      env["ROBOTOPS_HOME"] = env["ROBOTOPS_HOME"] ?? work.appendingPathComponent("state").path
-      env["ROBOTOPS_REPORTS"] = env["ROBOTOPS_REPORTS"] ?? folder.path
-    }
-    process.environment = env
+    process.environment = Runtime.environment
     let input = Pipe()
     let output = Pipe()
     process.standardInput = input
@@ -336,7 +354,18 @@ private final class RobotOps: NSObject, NSApplicationDelegate, WKNavigationDeleg
     fail("The display process stopped.")
   }
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
-  func applicationWillTerminate(_ notification: Notification) { stop() }
+  func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+    if operations.history.contains(where: { $0.process.isRunning && !$0.interruptible }) {
+      showOperations()
+      operations.failure = "실행 중인 명령이 있습니다. 완료 후 종료하거나 작업 큐에서 취소하세요."
+      return .terminateCancel
+    }
+    return .terminateNow
+  }
+  func applicationWillTerminate(_ notification: Notification) {
+    operations.cleanup()
+    stop()
+  }
 }
 
 MainActor.assumeIsolated {

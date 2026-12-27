@@ -32,6 +32,8 @@ def bundle_python(tmp, resources, rust):
         "sync",
         "--frozen",
         "--no-dev",
+        "--extra",
+        "models",
         "--no-install-project",
         "--link-mode",
         "copy",
@@ -65,6 +67,9 @@ def bundle_python(tmp, resources, rust):
     (wheel,) = tmp.glob("robotops_local-*.whl")
     with zipfile.ZipFile(wheel) as archive:
         archive.extractall(packages)
+    # The remote CLI stages a whitelisted source tree from the package parent.
+    for name in ("uv.lock", "pyproject.toml"):
+        shutil.copy2(ROOT / name, packages / name)
     if rust:
         run(deps / "bin/python", "native/build.py")
         (extension,) = (ROOT / "robotops").glob("_robotops_native.cpython-312-*.so")
@@ -74,7 +79,7 @@ def bundle_python(tmp, resources, rust):
         "-I",
         "-B",
         "-c",
-        "from robotops import desktop, wire; import av, pyarrow, h5py; "
+        "from robotops import desktop, wire; import av, pyarrow, h5py, torch, torchvision, transformers; "
         f"assert (wire.numeric is not None) == {rust!r}",
     )
 
@@ -113,7 +118,7 @@ def build(tmp, rust):
         f"arm64-apple-macosx{TARGET}",
         "-o",
         contents / "MacOS/RobotOps",
-        "macos/main.swift",
+        *sorted(p for p in (ROOT / "macos").glob("*.swift") if p.name != "Icon.swift"),
     )
     icons = tmp / "RobotOps.iconset"
     icons.mkdir()
