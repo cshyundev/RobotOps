@@ -58,6 +58,7 @@ def test_mcp(tmp_path, monkeypatch):
     item = workspace.execute(
         "register", dict(dataset="one", title="One", path=str(tmp_path / "one.npz"))
     )
+    workspace.execute("project", dict(project="qa", title="QA"))
     sel = dict(release="one@r1", episode=next(iter(item["episodes"])))
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
@@ -79,9 +80,33 @@ def test_mcp(tmp_path, monkeypatch):
                     "enqueue_inference",
                     "find_similar",
                     "list_issues",
+                    "artifact_query",
+                    "artifact_stage",
                     "workspace_query",
                     "workspace_edit",
                 }
+                reserve = await sess.call_tool(
+                    "artifact_stage",
+                    dict(action="begin", request=dict(project="qa", name="review")),
+                )
+                assert not reserve.isError
+                stage = json.loads(reserve.content[0].text)
+                (Path(stage["path"]) / "sample.txt").write_text("sample")
+                item = dict(artifact=stage["artifact"])
+                done = await sess.call_tool(
+                    "artifact_stage", dict(action="commit", request=item)
+                )
+                assert not done.isError
+                for action in ("inspect", "lineage", "verify"):
+                    got = await sess.call_tool(
+                        "artifact_query", dict(action=action, request=item)
+                    )
+                    assert not got.isError, got
+                assert (
+                    await sess.call_tool(
+                        "artifact_stage", dict(action="import", request={})
+                    )
+                ).isError
                 for action, body in [
                     ("schema", {}),
                     ("list", {}),

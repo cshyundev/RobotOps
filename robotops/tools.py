@@ -161,6 +161,48 @@ def workspace_edit(action: Literal["draft", "layout"], request: dict):
     return execute(action, request)
 
 
+@m.tool()
+def artifact_query(
+    action: Literal["schema", "search", "inspect", "verify", "usage", "lineage", "gc"],
+    request: dict | None = None,
+):
+    """Read central project results. Use exact artifact IDs and verify before reuse.
+    Search by project, experiment, run, tag, type or repository. gc only proposes.
+    File paths, imports and materialization are available via local CLI only."""
+    from .artifacts import execute
+
+    if action == "schema":
+        return {
+            k: v
+            for k, v in execute("schema", {}).items()
+            if k
+            in {
+                "search",
+                "inspect",
+                "verify",
+                "usage",
+                "lineage",
+                "gc",
+                "begin",
+                "commit",
+            }
+        }
+    if action not in {"search", "inspect", "verify", "usage", "lineage", "gc"}:
+        raise ValueError("Unsupported read")
+    return execute(action, request or {})
+
+
+@m.tool()
+def artifact_stage(action: Literal["begin", "commit"], request: dict):
+    """On request, reserve a new managed output folder or publish that staging ID.
+    Finish writing before commit. Never import an existing path using this tool."""
+    from .artifacts import execute
+
+    if action not in {"begin", "commit"}:
+        raise ValueError("Unsupported operation")
+    return execute(action, request)
+
+
 def run():
     m.run(transport="stdio")
 

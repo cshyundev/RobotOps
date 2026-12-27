@@ -25,7 +25,7 @@ enum Runtime {
   static var mcpConfig: String {
     let env = environment.filter {
       [
-        "ROBOTOPS_HOME", "ROBOTOPS_REPORTS", "ROBOTOPS_BENCH", "ROBOTOPS_WORKSPACE",
+        "ROBOTOPS_HOME", "ROBOTOPS_ARTIFACTS", "ROBOTOPS_REPORTS", "ROBOTOPS_BENCH", "ROBOTOPS_WORKSPACE",
         "PYTHONDONTWRITEBYTECODE", "PYTHONNOUSERSITE", "PYTHONSAFEPATH",
       ].contains($0.key)
     }
