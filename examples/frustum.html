@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RobotOps · 카메라 시야 비교</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0d141a;color:#eff5f6;font:16px/1.65 -apple-system,BlinkMacSystemFont,sans-serif;word-break:keep-all}
+main{width:min(1280px,92%);margin:38px auto}
+header,.tools{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header,small{font:13px ui-monospace,monospace;color:#7ee9c9}
+h1{font-size:clamp(28px,4vw,44px);letter-spacing:-.04em;margin:28px 0 0}
+h2{font-size:20px;margin:6px 0 0}
+p{color:#b2c4ce;margin:8px 0 16px}
+.tools{padding:12px 0;margin:0 0 10px}
+button{background:#1c2b35;border:1px solid #405563;color:#fff;border-radius:8px;padding:9px 14px;font:inherit;cursor:pointer}
+button:hover{border-color:#7ee9c9}
+input{accent-color:#7ee9c9;width:17px;height:17px;vertical-align:middle}
+#cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+article{background:#142029;border:1px solid #314450;border-radius:14px;overflow:hidden}
+article div{padding:18px 20px}
+article p{font-size:14px;margin-bottom:0}
+canvas{display:block;width:100%;height:clamp(235px,24vw,340px);background:radial-gradient(ellipse at center,#293f4c,#101920);touch-action:none;cursor:grab;outline-offset:-3px}
+canvas:active{cursor:grabbing}
+footer{margin-top:24px;color:#b2c4ce;font-size:14px}
+a{color:#7ee9c9}
+@media(max-width:830px){#cards{grid-template-columns:1fr}main{margin:22px auto}canvas{height:260px}}
+</style>
+<main>
+<header><strong>ROBOTOPS　/　3D VIEW</strong><a href="../README.md">보정 파일 사용법 ↗</a></header>
+<h1>카메라가 보는 공간</h1>
+<p>한 그림을 드래그하면 세 시야가 함께 회전합니다. 키보드로는 그림을 선택하고 방향키를 누르세요.</p>
+<section class="tools"><label><input id="show" type="checkbox" checked> 격자 영상 표시</label><div><button id="side">옆에서 보기</button> <button id="reset">시점 초기화</button></div></section>
+<section id="cards">
+<article><canvas tabindex="0" aria-label="핀홀 카메라"></canvas><div><small>01　/　PINHOLE</small><h2>핀홀 · 평면</h2><p>네 모서리를 지나는 광선이 영상 평면을 만납니다. 표시 거리는 광축을 따라 잽니다.</p></div></article>
+<article><canvas tabindex="0" aria-label="어안 카메라"></canvas><div><small>02　/　FISHEYE</small><h2>광각 어안 · 210°</h2><p>중심에서 멀어질수록 광선이 옆으로 퍼집니다. 옆에서 보면 가장자리가 카메라 뒤까지 이어집니다.</p></div></article>
+<article><canvas tabindex="0" aria-label="전방위 카메라"></canvas><div><small>03　/　EQUIRECTANGULAR</small><h2>전방위 · 360° × 180°</h2><p>영상의 가로 방향은 경도, 세로 방향은 위도에 대응합니다. 양 끝이 광축 반대편에서 만납니다.</p></div></article>
+</section>
+<footer>주황색 점은 광학 중심입니다. 실제 뷰어와 같은 코드에 합성 격자와 예시 보정값을 넣었습니다. 표면까지의 거리는 표시용이며 물체의 깊이를 나타내지 않습니다. <a href="rig.cameras.json">설정 예시 JSON</a></footer>
+</main>
+<script src="../robotops/web/three.min.js"></script><script src="../robotops/web/frustum.js"></script>
+<script>
+const lenses=[
+ {model:'pinhole',K:[360,0,320,0,360,200,0,0,1],size:[640,400]},
+ {model:'fisheye',K:[170,0,320,0,170,320,0,0,1],size:[640,640],fov_deg:210,D:[0,0,0,0]},
+ {model:'equirectangular'}
+];
+const views=[];
+let angle=-.62,height=.32,drag=null;
+function render(){
+ for(const {scene,gl,cam,obj} of views){
+  const canvas=gl.domElement,w=canvas.clientWidth,h=canvas.clientHeight;
+  gl.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();
+  cam.position.set(Math.cos(angle)*Math.cos(height),Math.sin(angle)*Math.cos(height),Math.sin(height)).multiplyScalar(3.8/Math.min(1,w/h));
+  cam.lookAt(0,0,0);obj.image.visible=document.getElementById('show').checked;gl.render(scene,cam);
+ }
+}
+document.querySelectorAll('canvas').forEach((canvas,i)=>{
+ const gl=new THREE.WebGLRenderer({canvas,antialias:true,alpha:true}),scene=new THREE.Scene();
+ gl.setPixelRatio(Math.min(2,devicePixelRatio));
+ const cam=new THREE.PerspectiveCamera(39,1,.01,40);cam.up.set(0,0,1);
+ const lens=lenses[i],obj=Frustum.build(lens,lens.K,'#8fe9ff');
+ obj.group.matrix.set(...Frustum.localMatrix);scene.add(obj.group);
+ const center=new THREE.Mesh(new THREE.SphereGeometry(.042,24,16),new THREE.MeshBasicMaterial({color:'#ffae60',depthTest:false,transparent:true}));
+ center.renderOrder=6;scene.add(center);
+ if(!i){scene.position.y=-.5}
+ const c=document.createElement('canvas'),ctx=c.getContext('2d');
+ const [w,h]=lens.size||[960,480];c.width=w;c.height=h;
+ const fill=ctx.createLinearGradient(0,0,w,h);fill.addColorStop(0,'#21788f');fill.addColorStop(.52,'#265279');fill.addColorStop(1,'#489f89');
+ ctx.fillStyle=fill;ctx.fillRect(0,0,w,h);
+ for(let y=0;y<8;y++)for(let x=0;x<12;x++){
+  ctx.fillStyle=(x+y)%2?'#b9ffea40':'#030b1724';ctx.fillRect(x*w/12,y*h/8,w/12,h/8);
+ }
+ ctx.strokeStyle='#ffda8b';ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(0,h/2);ctx.lineTo(w,h/2);ctx.stroke();
+ obj.texture.image=c;obj.texture.needsUpdate=true;
+ views.push({scene,gl,cam,obj});
+ canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY]};
+ canvas.onlostpointercapture=()=>drag=null;
+ canvas.onpointermove=e=>{
+  if(!drag)return;
+  angle-=(e.clientX-drag[0])*.012;height=Math.max(-1.5,Math.min(1.5,height+(e.clientY-drag[1])*.012));
+  drag=[e.clientX,e.clientY];render()
+ };
+ canvas.onkeydown=e=>{
+  if(!e.key.startsWith('Arrow'))return;e.preventDefault();
+  angle+=e.key==='ArrowLeft'?.12:e.key==='ArrowRight'?-.12:0;
+  height=Math.max(-1.5,Math.min(1.5,height+(e.key==='ArrowUp'?.12:e.key==='ArrowDown'?-.12:0)));
+  render()
+ };
+});
+document.getElementById('side').onclick=()=>{angle=height=0;render()};
+document.getElementById('reset').onclick=()=>{angle=-.62;height=.32;render()};
+document.getElementById('show').onchange=window.onresize=render;render();
+</script></html>

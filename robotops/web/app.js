@@ -63,13 +63,13 @@ async function choose(id,at=null,camName=null,reference=null){
   if(d.warnings?.length||!d.parts.length){
    const msg=d.warnings?.length?'로봇 형상 '+d.warnings.length+'개를 표시하지 못했습니다. '+d.warnings.slice(0,3).join(' / '):'URDF에 표시할 외형이 없습니다.';
    $('error').textContent=[$('error').textContent,msg].filter(Boolean).join('　');
-   $('sceneTitle').textContent=d.parts.length?'로봇 자세 · 일부 형상 누락':'3D 궤적 · 형상 없음';
+   world.name=d.parts.length?'로봇 자세 · 일부 형상 누락':'3D 궤적 · 형상 없음';if(!localLens)$('sceneTitle').textContent=world.name;
   }
   for(const part of d.parts){
    const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(part.v,3));g.setIndex(part.f);g.computeVertexNormals();
    const dark=/link0|hand|rubber|ankle|wrist|knee|elbow|finger/.test(part.link);
    const m=new THREE.Mesh(g,new THREE.MeshStandardMaterial({color:dark?0x506575:0xdce5eb,metalness:.16,roughness:.54,side:THREE.DoubleSide}));
-   m.matrixAutoUpdate=false;scene.add(m);meshes.push([m,d.matrix[part.link]]);
+   m.matrixAutoUpdate=false;world.add(m);meshes.push([m,d.matrix[part.link]]);
   }render()
  }
  }catch(err){if(tag===request){main.setAttribute('aria-busy','false');$('error').textContent=String(err);if(e?.id!==id){e=null;photos=[];$('title').textContent=id;$('crumb').textContent='불러오기 실패';$('facts').replaceChildren()}}}
@@ -148,14 +148,15 @@ function requestPhotos(index,replace=false){
   if(anim||group.want===index){
    group.forEach((p,k)=>{
     const im=images[k]||new Image();
-    p.im.replaceWith(im);p.im=im;
+    p.im.replaceWith(im);p.im=im;p.frame=index;
     p.lab.title=p.lab.textContent=p.name+'  ·  '+(images[k]?'':'읽기 실패 · ')+index;
    });
    $('photos').dataset.frame=String(index);
    const missing=images.filter(x=>!x).length;
    $('cameraStatus').textContent=missing?missing+'개 읽기 실패':'';
    $('cameraStatus').title=missing?'원본이 바뀌었다면 새로고침하세요.':'';
-   $('retryFrame').hidden=!missing
+   $('retryFrame').hidden=!missing;
+   if(lenses.length&&i===index&&scene)render()
   }
   if(group.want!==index)requestPhotos(group.want)
  })
@@ -168,15 +169,130 @@ function checklist(){
  let b=el('button'),s=el('span',c.key);s.append(el('small',c.note));b.append(el('em',c.status,c.status),s);
  if(c.count){b.append(el('strong',c.count+' ↗',c.status));b.onclick=()=>{stop();setFrame(c.frames.find(k=>k>i)??c.frames[0])}}return b}));
 }
+// Display only a matching decoded frame. Camera pose and K follow the
+// timeline even while the thumbnail decoder is behind during playback.
+let lenses=[],world,worldFocus,worldRadius,localLens=null;
+function warnLens(notes){
+ $('lensWarning').hidden=!notes.length;
+ $('lensWarning').textContent=notes.join(' · ');
+}
+function lensOptions(){
+ const names=new Set(photos.map(p=>p.name));
+ const active=lenses.filter(l=>names.has(l.spec.name));
+ const spaces=[];
+ const located=active.some(l=>l.spec.poses);
+ if(e.robot||dots.length||located)spaces.push(['world','월드 · 전체']);
+ if(located)spaces.push(['follow','월드 · 시야 중심']);
+ for(const l of active)spaces.push([String(l.index),'카메라 · '+l.spec.name]);
+ const previous=$('lensSpace').value;
+ opts('lensSpace',spaces);
+ if(active.length&&!located)$('lensSpace').value=String(active[0].index);
+ else if(located&&previous==='follow')$('lensSpace').value='follow';
+ else if(located&&worldRadius>1&&!previous)$('lensSpace').value='follow';
+ $('lensBar').hidden=!active.length;
+ $('lensSpace').disabled=spaces.length<2;
+ const notes=[...(e.calibration?.warnings||[])];
+ if(active.length<photos.length&&lenses.length)notes.push('보정 정보가 없는 영상은 시야에서 제외');
+ warnLens(notes);
+ setSpace();
+}
+function setSpace(){
+ localLens=lenses.find(l=>String(l.index)===$('lensSpace').value);
+ world.visible=!localLens;
+ $('legend').hidden=!!localLens;
+ $('sceneTitle').textContent=localLens?'카메라 기준':world.name;
+ if(localLens){
+  focus=new THREE.Vector3();
+  radius=.38;
+ }else{
+  focus=worldFocus;
+  radius=worldRadius;
+ }
+ $('lensMode').querySelector('[value="off"]').disabled=!!localLens;
+ if(localLens&&$('lensMode').value==='off')$('lensMode').value='wire';
+ reset();
+}
+function drawLenses(){
+ if(!lenses.length)return;
+ const texts=[],unplaced=[],mode=$('lensMode').value,depth=+$('lensDepth').value/100;
+ const follow=$('lensSpace').value==='follow';
+ const viewBounds=localLens||follow?new THREE.Box3():null;
+ $('lensMeters').textContent=Math.round(depth*100)+' cm';
+ $('lensDepth').disabled=mode==='off';
+ for(const l of lenses){
+  const spec=l.spec,p=photos.find(p=>p.name===spec.name);
+  if(l.obj)l.obj.group.visible=false;
+  if(!p||mode==='off'||(localLens&&l!==localLens))continue;
+  const pose=localLens?Frustum.localMatrix:Frustum.at(spec.poses,i);
+  const K=Frustum.at(spec.K,i);
+  if(!localLens&&!spec.poses){unplaced.push(spec.name);continue}
+  const title=(photos.length>1?spec.name+' · ':'')+Frustum.label(spec);
+  if(!pose||(!K&&spec.K)){
+   texts.push([title+' · 이 행의 보정값 없음','#ffc17c']);
+   continue;
+  }
+  if(!l.obj||l.K!==K){
+   if(l.obj){scene.remove(l.obj.group);Frustum.dispose(l.obj.group)}
+   l.K=K;l.obj=Frustum.build(spec,K,l.color);scene.add(l.obj.group);
+  }
+  const {group,image,texture}=l.obj;
+  image.material.opacity=!localLens&&photos.length>1 ? .43 : .72;
+  group.visible=true;
+  group.matrix.set(...pose).scale(new THREE.Vector3(depth,depth,depth));
+  group.matrixWorldNeedsUpdate=true;
+  if(viewBounds){
+   if(!image.geometry.boundingBox)image.geometry.computeBoundingBox();
+   viewBounds.union(image.geometry.boundingBox.clone().applyMatrix4(group.matrix));
+   viewBounds.expandByPoint(new THREE.Vector3().setFromMatrixPosition(group.matrix));
+  }
+  const matched=p.frame===i&&p.im.naturalWidth>0;
+  image.visible=mode==='image'&&matched;
+  if(image.visible&&l.obj.frameImage!==p.im){
+   // WebGL must allocate the decoded dimensions, not the CSS layout of the
+   // on-screen <img>. Keep only one staging canvas per active camera.
+   const frame=texture.image||document.createElement('canvas');
+   if(frame.width!==p.im.naturalWidth||frame.height!==p.im.naturalHeight){
+    if(texture.image)texture.dispose();
+    frame.width=p.im.naturalWidth;frame.height=p.im.naturalHeight;
+   }
+   frame.getContext('2d').drawImage(p.im,0,0);
+   texture.image=frame;texture.needsUpdate=true;l.obj.frameImage=p.im;
+  }
+  texts.push([title+(localLens&&!spec.poses?' · 월드 자세 없음':'')+
+   (mode==='image'&&!matched?(p.frame===i?' · 영상 없음':' · 영상 대기'):''),l.color]);
+ }
+ if(unplaced.length)texts.push(['자세 없음 '+unplaced.length+'대 · 카메라 기준 선택','#ffc17c']);
+ if(viewBounds&&!viewBounds.isEmpty()){
+  focus=viewBounds.getCenter(new THREE.Vector3());
+  radius=Math.max(.05,viewBounds.getSize(new THREE.Vector3()).length()*.56);
+ }else if(follow){
+  focus=worldFocus;radius=worldRadius;
+ }
+ $('lensInfo').hidden=!texts.length;
+ const message=JSON.stringify(texts);
+ if($('lensInfo').dataset.message!==message){
+  $('lensInfo').dataset.message=message;
+  $('lensInfo').replaceChildren(...texts.map(([name,color])=>{
+   const tag=el('span','● '+name);tag.style.color=color;return tag;
+  }));
+ }
+}
+$('lensSpace').onchange=()=>{if(e&&scene)setSpace()};
+$('lensMode').onchange=()=>{if(e)render()};
+$('lensDepth').oninput=()=>{if(e)render()};
 function sceneInit(){
- if(scene)scene.traverse(m=>{m.geometry?.dispose();m.material?.dispose()});
+ if(scene)Frustum.dispose(scene);
+ $('lensInfo').hidden=$('lensBar').hidden=true;
+ $('lensSpace').replaceChildren();localLens=null;
+ warnLens(e.calibration?.warnings||[]);
+ lenses=(e.calibration?.items||[]).map((spec,index)=>({spec,index,color:['#77d9ff','#ffbe76','#ceafff','#92f5c7'][index%4]}));
  meshes=[];dots=[];scene=null;let target=$('scene');target.querySelectorAll('.blank').forEach(x=>x.remove());
  if(gl)gl.domElement.style.display='none';
  $('legend').replaceChildren();$('reset').disabled=false;
  const validPoint=v=>Array.isArray(v)&&v.length===3&&v.every(Number.isFinite);
  let paths=Object.entries(e.paths).filter(([,vals])=>vals.length===n&&vals.some(validPoint));
  $('sceneTitle').textContent=e.robot?'로봇 자세 · URDF':paths.length?'3D 궤적':e.labels.length?'작업 구간':'상태와 행동';
- if(!paths.length){
+ if(!paths.length&&!lenses.length){
   $('reset').disabled=true;
   let box=el('div',undefined,'blank');box.id='detail';target.append(box);
   for(const [k,l] of e.labels.entries()){
@@ -191,7 +307,12 @@ function sceneInit(){
  gl.domElement.style.display='block';target.append(gl.domElement);gl.setPixelRatio(Math.min(2,devicePixelRatio));scene=new THREE.Scene();cam=new THREE.PerspectiveCamera(38,1,.005,200);cam.up.set(0,0,1);
  scene.add(new THREE.HemisphereLight(0xfaffff,0x9cb1ca,1.85));
  for(const [x,y,z,p] of [[3,-2,5,2.9],[-2,4,1,1.6]]){let l=new THREE.DirectionalLight(0xffffff,p);l.position.set(x,y,z);scene.add(l)}
+ world=lenses.length?new THREE.Group():scene;if(world!==scene)scene.add(world);
+ world.name=paths.length?$('sceneTitle').textContent:'카메라 시야';
  const bounds=new THREE.Box3();
+ for(const {spec} of lenses){
+  for(const m of spec.poses||[])if(m)bounds.expandByPoint(new THREE.Vector3(m[3],m[7],m[11]));
+ }
  paths.forEach(([name,vals],idx)=>{
   const pts=vals.map(v=>validPoint(v)?new THREE.Vector3(...v):null),color=palette[idx%4],segments=[];
   pts.forEach((p,k)=>{
@@ -200,23 +321,43 @@ function sceneInit(){
    if(k&&pts[k-1])segments.push(pts[k-1],p);
   });
   let line=new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(segments),new THREE.LineBasicMaterial({color,transparent:true,opacity:.78}));
-  scene.add(line);let dot=new THREE.Mesh(new THREE.SphereGeometry(.012,16,12),new THREE.MeshBasicMaterial({color}));scene.add(dot);dots.push([dot,pts]);
+  world.add(line);let dot=new THREE.Mesh(new THREE.SphereGeometry(.012,16,12),new THREE.MeshBasicMaterial({color}));world.add(dot);dots.push([dot,pts]);
   let s=el('span','● '+name+'  ');s.style.color=color;$('legend').append(s)
  });
  focus=bounds.getCenter(new THREE.Vector3());radius=Math.max(.16,bounds.getSize(new THREE.Vector3()).length()*.6);let floor=bounds.min.z-.03;
  if(e.family==='G1'){focus.set(0,0,-.14);radius=.86;floor=-.77}
  if(e.family==='UMI'){focus.set(.24,0,.34);radius=.58;floor=0}
- let g=new THREE.GridHelper(radius*4,24,0x537080,0x3d505c);g.rotation.x=Math.PI/2;g.position.copy(focus);g.position.z=floor;scene.add(g);
- reset()
+ if(lenses.length){
+  radius=Math.max(.42,radius+.15);
+  if(!Number.isFinite(floor))floor=-.2;
+ }
+ worldRadius=radius;worldFocus=focus;
+ let g=new THREE.GridHelper(radius*4,24,0x537080,0x3d505c);g.position.copy(focus);
+ if(e.family==='EgoDex')g.position.y=bounds.min.y-.03;
+ else if(e.family==='Mobile UMI')g.position.y=bounds.max.y+.03;
+ else{g.rotation.x=Math.PI/2;g.position.z=floor}
+ world.add(g);
+ lensOptions()
 }
-function reset(){yaw=-.78;pitch=.35;zoom=1;render()}
+function reset(){yaw=localLens?-1.06:-.78;pitch=.35;zoom=1;render()}
 function render(){
  if(!scene)return;
+ drawLenses();
  let w=$('scene').clientWidth,h=$('scene').clientHeight;
  if(gl.domElement.width!==Math.floor(w*gl.getPixelRatio())||gl.domElement.height!==Math.floor(h*gl.getPixelRatio()))gl.setSize(w,h,false);
  cam.aspect=w/h;cam.updateProjectionMatrix();
  let d=radius*3.2*zoom/Math.min(cam.aspect,1);
- cam.position.copy(focus).add(new THREE.Vector3(Math.cos(yaw)*Math.cos(pitch),Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch)).multiplyScalar(d));cam.lookAt(focus);
+ const direction=new THREE.Vector3(Math.cos(yaw)*Math.cos(pitch),Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch));
+ cam.up.set(0,0,1);
+ if(!localLens&&e.family==='EgoDex'){
+  direction.set(direction.x,direction.z,-direction.y);
+  cam.up.set(0,1,0);
+ }
+ if(!localLens&&e.family==='Mobile UMI'){
+  direction.set(direction.x,-direction.z,direction.y);
+  cam.up.set(0,-1,0);
+ }
+ cam.position.copy(focus).add(direction.multiplyScalar(d));cam.lookAt(focus);
  for(const [m,v] of meshes){m.matrix.set(...v[i],0,0,0,1);m.matrixWorldNeedsUpdate=true}
  for(const [m,v] of dots){m.visible=!!v[i];if(m.visible)m.position.copy(v[i])}gl.render(scene,cam)
 }
@@ -338,7 +479,7 @@ $('play').onclick=play;$('prev').onclick=()=>{stop();setFrame(i-1)};$('next').on
 $('idx').onchange=$('range').oninput=ev=>{stop();setFrame(+ev.target.value,ev.type==='input')};
 $('range').onchange=rememberFrame;
 $('jump').onclick=()=>{stop();setFrame(issues.find(k=>k>i)??issues[0])};
-$('camera').onchange=()=>{if(e){cameras();setFrame(i)}};
+$('camera').onchange=()=>{if(e){cameras();if(scene&&lenses.length)lensOptions();setFrame(i)}};
 $('speed').onchange=()=>{if(anim){stop();play()}};
 $('channel').onchange=()=>{dims();graph()};$('dim').onchange=()=>{plotData();graph()};
 $('plot').onclick=ev=>{stop();setFrame((ev.offsetX-16)/($('plot').clientWidth-32)*(n-1))};

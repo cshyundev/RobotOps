@@ -6,7 +6,13 @@
 <div id="error" role="alert"></div>
 <section id="recovery" hidden><p id="guide"></p><code>robotctl add sample /path/to/data</code><button id="reloadCatalog">목록 다시 읽기</button></section>
 <div class="stage"><section class="panel cameraPanel"><div class="bar"><b>카메라</b><button id="region" hidden>분할</button><small id="cameraStatus"></small><button id="retryFrame" title="현재 행의 카메라 다시 읽기" hidden>재시도</button><select id="camera" aria-label="카메라"></select></div><div id="photos" class="screen"></div></section>
-<section class="panel" id="three"><div class="bar"><b id="sceneTitle">3D 궤적</b><button id="reset">시점 초기화</button></div><div class="screen" id="scene"><div id="legend"></div></div></section></div>
+<section class="panel" id="three"><div class="bar"><b id="sceneTitle">3D 궤적</b><button id="reset">시점 초기화</button></div><div class="screen" id="scene"><div id="lensInfo" hidden></div><div id="legend"></div></div>
+<div id="lensBar" hidden>
+ <label>시야 <select id="lensMode" aria-label="카메라 시야"><option value="image">영상 + 윤곽</option><option value="wire">윤곽만</option><option value="off">숨기기</option></select></label>
+ <select id="lensSpace" aria-label="시야 좌표계"></select>
+ <label id="lensScale">크기 <input type="range" id="lensDepth" aria-label="시야 표시 거리" min="5" max="100" step="5" value="25"><output id="lensMeters" for="lensDepth">25 cm</output></label>
+</div>
+<div id="lensWarning" hidden></div></section></div>
 <section class="panel deck"><div class="controls"><button id="prev" title="이전 프레임">◀Ⅰ</button><button id="play" title="재생 또는 정지">▶</button><button id="next" title="다음 프레임">Ⅰ▶</button><select id="speed" aria-label="재생 배속"><option value=".25">¼×</option><option value=".5">½×</option><option selected value="1">1×</option><option value="2">2×</option></select><span class="time" id="time"></span><span class="space"></span><button id="jump">다음 이상 구간 ↗</button><input type="number" id="idx" min="0" aria-label="프레임 번호"><span id="end"></span></div>
 <div id="scrub"><canvas id="strip"></canvas><input type="range" id="range" aria-label="시간 탐색" min="0" value="0"></div><div id="sub"></div></section>
 <div class="stage bottom"><section class="panel"><div class="bar"><b>신호</b><select id="channel" aria-label="신호 선택"></select><select id="dim" aria-label="신호 축"></select></div><div id="value"></div><canvas id="plot"></canvas><div id="readout"></div></section>
@@ -25,4 +31,4 @@
   <small>현재 한 행만 CPU로 미리 봅니다. 저장한 설정은 robotctl submit으로 실행할 수 있습니다.</small>
  </div>
 </dialog>
-<script src="three.min.js"></script><script src="app.js"></script><script src="review.js"></script><script src="region.js"></script></body></html>
+<script src="three.min.js"></script><script src="frustum.js"></script><script src="app.js"></script><script src="review.js"></script><script src="region.js"></script></body></html>

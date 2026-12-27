@@ -107,3 +107,13 @@ aside.empty #family,aside.empty #filter,aside.empty #list{display:none}
 .auditDifferences{flex-basis:100%;max-width:100%}
 .auditDifferences summary{padding:6px 0;color:var(--amber);font-size:13px;cursor:pointer}
 .auditDifferences p{overflow-wrap:anywhere;max-height:10em;overflow:auto}
+#lensBar:not([hidden]){display:flex;gap:8px 12px;align-items:center;flex-wrap:wrap;padding:9px 12px;border-top:1px solid var(--line);font-size:12px;color:#bfccd4}
+#lensBar label{display:flex;gap:6px;align-items:center}
+#lensBar select{padding:4px 6px;max-width:150px;font-size:12px}
+#lensScale{flex:1;min-width:142px}
+#lensDepth{width:55px;flex:1;accent-color:#6be2bd;cursor:pointer;padding:0}
+#lensMeters{font:11px ui-monospace,monospace;min-width:43px;text-align:right}
+#lensInfo{position:absolute;top:9px;left:10px;max-width:calc(100% - 20px);background:#0a111bd6;color:#a8e4ff;z-index:2;padding:5px 8px;border-radius:5px;font:11px/1.5 ui-monospace,monospace;pointer-events:none;overflow-wrap:anywhere}
+#lensWarning{color:#ffc17c;padding:6px 12px;font-size:12px;overflow-wrap:anywhere}
+#lensInfo:not([hidden]){display:flex;flex-wrap:wrap;gap:2px 13px;max-height:30%;overflow:hidden}
+#lensInfo span{min-width:0}
