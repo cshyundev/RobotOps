@@ -20,6 +20,7 @@ POSITIONALS = {
     "add": ["name", "path"],
     "check": ["id"],
     "view": [],
+    "preferences": [],
     "audit": ["out"],
     "diff": ["before", "after"],
     "report": ["audit", "out"],
@@ -57,7 +58,7 @@ def command_parser():
 
     parser = argparse.ArgumentParser(
         prog="robotctl",
-        description="RobotOps · 로봇 시연 검사와 실험 관리",
+        description="RobotOps · Robotics data, validation and experiments",
         epilog=guide(),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -66,7 +67,7 @@ def command_parser():
         "--version",
         action="version",
         version=f"RobotOps {release()}",
-        help="RobotOps 버전 표시",
+        help="Show RobotOps version",
     )
     sub = parser.add_subparsers(dest="cmd", required=True, metavar="COMMAND")
     for name, args in POSITIONALS.items():
@@ -138,9 +139,9 @@ def _review_options(p, name):
         p.add_argument(
             "--deep",
             action="store_true",
-            help="저장된 전체 디코딩 결과 읽기"
+            help="Read saved full-decode results"
             if name == "issues"
-            else "영상 전체 디코딩 포함",
+            else "Decode all video frames",
         )
     if name == "export":
         p.add_argument(
@@ -206,10 +207,8 @@ def _review_options(p, name):
         p.add_argument("--limit", type=int, default=40)
         p.add_argument("--offset", type=int, default=0)
     if name == "audit":
-        p.add_argument("--ids", nargs="+", help="선택할 시연 ID 목록")
-        p.add_argument(
-            "--resume", action="store_true", help="변경되지 않은 검사 기록 재사용"
-        )
+        p.add_argument("--ids", nargs="+", help="Recording IDs")
+        p.add_argument("--resume", action="store_true", help="Reuse unchanged checks")
         p.add_argument(
             "--json",
             action="store_true",
@@ -275,24 +274,24 @@ def _search_options(p, name):
             "--samples",
             type=int,
             default=3,
-            help="시연별 대표 영상 수 (1~12, 기본 3)",
+            help="Frames per recording (1–12, default 3)",
         )
         p.add_argument(
             "--device",
             choices=("auto", "cpu", "mps", "cuda"),
             default="auto",
-            help="특징 추출 장치 선택 (기본 auto)",
+            help="Feature extraction device (default auto)",
         )
-        p.add_argument("--ids", nargs="+", help="선택할 시연 ID 목록")
+        p.add_argument("--ids", nargs="+", help="Recording IDs")
         p.add_argument(
             "--allow-partial",
             action="store_true",
-            help="일부 시연에 실패해도 색인 저장",
+            help="Keep the index even if some recordings fail",
         )
         p.add_argument(
             "--force",
             action="store_true",
-            help="시연별 색인 캐시를 쓰지 않고 대표 프레임 다시 읽기",
+            help="Read frames again without the recording cache",
         )
     if name == "lookup":
         p.add_argument("--kind")
@@ -303,6 +302,10 @@ def _search_options(p, name):
 
 
 def _viewer_options(p, name):
+    if name == "preferences":
+        from .preferences import options
+
+        options(p)
     if name == "catalog":
         p.add_argument("--family")
     if name == "view":

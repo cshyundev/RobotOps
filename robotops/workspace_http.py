@@ -10,17 +10,18 @@ from .workspace_schema import ReportRef, Selection
 
 
 def handle_post(handler, dynamic):
+    preferences = handler.path == "/preferences"
     origin = "http://" + handler.headers.get("Host", "")
     local = {
         f"http://{h}:{handler.server.server_port}" for h in ("localhost", "127.0.0.1")
     }
     if (
-        not dynamic
+        (not dynamic and not preferences)
         or origin not in local
         or handler.headers.get_all("Origin") != [origin]
         or handler.headers.get_all("X-RobotOps-Workspace") != ["1"]
         or len(handler.headers.get_all("X-RobotOps-Machine", [])) > 1
-        or not handler.path.startswith("/workspace/")
+        or (not preferences and not handler.path.startswith("/workspace/"))
         or handler.headers.get_content_type() != "application/json"
     ):
         return handler.send({}, code=403)
@@ -28,6 +29,12 @@ def handle_post(handler, dynamic):
         body = handler.read_object()
         if body is None:
             return
+        if preferences:
+            from .preferences import update
+
+            if "X-RobotOps-Machine" in handler.headers:
+                return handler.send({}, code=403)
+            return handler.send(update(body))
         action = urlparse(handler.path).path.removeprefix("/workspace/")
         machine = handler.headers.get("X-RobotOps-Machine")
         if machine is not None and (

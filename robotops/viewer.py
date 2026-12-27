@@ -346,8 +346,21 @@ def serve(
                     return workspace_http.forward(self, page, params)
                 if dynamic and page == "workspace-report":
                     return workspace_http.report(self, params)
-                if dynamic and page in ("workspace", "index.html"):
-                    html = (WEB / "index.html").read_text()
+                if page == "index.html" or (dynamic and page == "workspace"):
+                    import html as markup
+
+                    from .preferences import Preferences
+                    from .preferences import load as preferences
+
+                    data = dict(
+                        current=preferences(), defaults=Preferences().model_dump()
+                    )
+                    encoded = markup.escape(json.dumps(data))
+                    html = (
+                        (WEB / "index.html")
+                        .read_text()
+                        .replace("<body>", f'<body data-preferences="{encoded}">')
+                    )
                     if page == "workspace":
                         html = html.replace(
                             "</head>",
@@ -355,7 +368,7 @@ def serve(
                         ).replace(
                             "</body>", '<script src="workspace.js"></script></body>'
                         )
-                    else:
+                    elif dynamic:
                         html = html.replace(
                             "<nav>",
                             '<nav><a href="workspace" style="color:var(--mint);align-self:center">Workspace</a>',
@@ -364,7 +377,9 @@ def serve(
                 if page in (
                     "workspace.js",
                     "workspace.css",
-                    "index.html",
+                    "preferences.css",
+                    "preferences.js",
+                    "locale.js",
                     "style.css",
                     "app.js",
                     "dock.js",

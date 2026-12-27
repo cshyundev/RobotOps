@@ -229,6 +229,10 @@ def dispatch():
         show(r)
         if any(x["status"] == "FAIL" for x in r):
             sys.exit(2)
+    elif c == "preferences":
+        from .preferences import configure
+
+        show(configure(a))
     elif c == "view":
         import signal
         import threading
