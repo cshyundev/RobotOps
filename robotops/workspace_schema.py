@@ -1,0 +1,211 @@
+"""Strict request contracts shared by CLI, MCP and the local workspace."""
+
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+Id = Annotated[str, Field(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$")]
+Ref = Annotated[str, Field(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}@r[1-9][0-9]*$")]
+Title = Annotated[str, Field(min_length=1, max_length=160, pattern=r"\S")]
+Row = Annotated[int, Field(ge=0)]
+Panel = Literal["image", "scene", "signal", "checks", "notes", "values"]
+
+
+class Request(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
+
+
+class Dataset(Request):
+    """Register a local source and publish its initial immutable manifest."""
+
+    dataset: Id
+    title: Title
+    path: str | None = None
+    catalog_ids: list[str] = Field(default_factory=list, max_length=2000)
+
+
+class SourceRef(Request):
+    dataset: Id
+
+
+class Release(Request):
+    release: Ref
+
+
+class Check(Release):
+    """Compare content, including nested dependencies, even if file sizes match."""
+
+
+class Manifest(Release):
+    """Read the pinned file hashes and episode metadata, including stale versions."""
+
+    offset: Row = 0
+    limit: int = Field(default=100, ge=1, le=500)
+
+
+class Derive(Request):
+    """Pin whole episodes of one or more releases, optionally consuming exact drafts."""
+
+    dataset: Id
+    title: Title
+    parents: list[Ref] = Field(min_length=1, max_length=64)
+    episodes: list[Id] = Field(default_factory=list)
+    drafts: dict[Id, Row] = Field(default_factory=dict)
+    previous: Row = 0
+
+
+class Selection(Release):
+    episode: Id
+
+
+class ReadRows(Selection):
+    start: Row = 0
+    count: int = Field(default=1, ge=1, le=100)
+    channels: list[str] = Field(default_factory=list)
+
+
+class Note(Request):
+    type: Literal["subtask", "caption"]
+    start: Row
+    end: Row
+    text: str = Field(min_length=1, max_length=4096, pattern=r"\S")
+    author: Title = "local"
+
+
+class Draft(Selection):
+    """Replace the full draft. Both start and end are inclusive episode row indices."""
+
+    previous: Row
+    notes: list[Note] | None = Field(
+        max_length=10000, description="null discards this draft"
+    )
+
+
+class Split(Request):
+    direction: Literal["x", "y"]
+    ratio: float = Field(ge=0.05, le=0.95)
+    first: "Split | Panel"
+    second: "Split | Panel"
+
+
+class Layout(Selection):
+    """Save a named layout using the current revision as an optimistic lock."""
+
+    name: Title
+    previous: Row
+    tree: Split | Panel
+    signal: str | None = None
+    camera: str | None = None
+    axis: Row = 0
+    author: Title = "local"
+
+    @model_validator(mode="after")
+    def valid_tree(self):
+        leaves = set()
+
+        def walk(node, depth):
+            if isinstance(node, str):
+                if node in leaves:
+                    raise ValueError("A panel may appear once per view")
+                leaves.add(node)
+            else:
+                if depth >= 5:
+                    raise ValueError("Too many splits")
+                walk(node.first, depth + 1)
+                walk(node.second, depth + 1)
+
+        walk(self.tree, 0)
+        return self
+
+
+class ViewRef(Selection):
+    name: Title
+    revision: Row = 0
+
+
+class Project(Request):
+    project: Id
+    title: Title
+    goal: str = Field(default="", max_length=4096)
+
+
+class Link(Release):
+    project: Id
+    previous: Ref | None = None
+
+
+class Run(Request):
+    """Record an external execution without scheduling it. Pin exact linked inputs."""
+
+    project: Id
+    experiment: Title
+    run: Id
+    inputs: list[Ref] = Field(min_length=1)
+    settings: dict = Field(default_factory=dict)
+    code: str = ""
+    job: str | None = None
+    summary: str = Field(max_length=8192)
+
+
+class Report(Request):
+    """Register a standalone HTML report against immutable run IDs."""
+
+    project: Id
+    report: Id
+    title: Title
+    runs: list[Id] = Field(min_length=1)
+    path: str
+    method: Title
+
+
+class ReportRef(Request):
+    project: Id
+    report: Id
+
+
+class Overview(Request):
+    """List sources, releases, projects, runs and report metadata."""
+
+
+class Search(Request):
+    """Find saved text annotations in a published release."""
+
+    release: Ref
+    query: str = ""
+    type: Literal["subtask", "caption"] | None = None
+    offset: Row = 0
+
+
+class Resolve(Release):
+    """Verify all dependencies and return pinned episode locations for local use."""
+
+
+class Refresh(SourceRef):
+    """Publish the current source contents as a new version. Keep existing project pins."""
+
+    previous: Row
+
+
+ACTIONS = {
+    "list": Overview,
+    "register": Dataset,
+    "refresh": Refresh,
+    "derive": Derive,
+    "verify": Check,
+    "manifest": Manifest,
+    "resolve": Resolve,
+    "sample": ReadRows,
+    "inspect": Selection,
+    "search": Search,
+    "draft": Draft,
+    "layout": Layout,
+    "restore": ViewRef,
+    "project": Project,
+    "link": Link,
+    "run": Run,
+    "report": Report,
+    "read-report": ReportRef,
+}
+# File selection and arbitrary HTML ingestion stay on the CLI.
+WEB = frozenset(ACTIONS) - {"report", "read-report", "resolve"}
+READ = {"list", "verify", "manifest", "sample", "inspect", "search"}

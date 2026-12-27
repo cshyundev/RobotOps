@@ -238,6 +238,9 @@ def validate(e, deep=False, checks=()):
                     add(key, "FAIL", note, local)
                     continue
                 note = "RGB 0~1 → 0~255" if scale == 255 else "RGB 0~255"
+            elif name == "keyframes" and "keyframes" in e.meta:
+                size = len(e.meta["keyframes"])
+                note = "Timestamped frames"
             elif v.is_dir():
                 note, bad_images = _jpeg_errors(e, name, v, deep)
                 add(key, "FAIL" if bad_images else "PASS", note, bad_images)

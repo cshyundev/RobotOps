@@ -1,0 +1,167 @@
+import json
+import os
+import sys
+
+import numpy as np
+import pytest
+
+from robotops import cli, util
+from robotops.workspace import execute, transact
+
+
+@pytest.fixture
+def ws(tmp_path, monkeypatch):
+    monkeypatch.setattr(util, "STATE", tmp_path / "state")
+    root = tmp_path / "input"
+    root.mkdir()
+    np.savez(root / "trial.npz", t=np.arange(4), reward=np.arange(4.0))
+    (root / "annotation.txt").write_text("pick")
+    first = execute("register", dict(dataset="cup", title="Cup", path=str(root)))
+    return root, next(iter(first["episodes"]))
+
+
+def test_immutable_chain_and_same_stat_change(ws):
+    root, eid = ws
+    sel = dict(release="cup@r1", episode=eid)
+    note = dict(type="subtask", start=1, end=2, text="Grasp")
+    execute("draft", dict(**sel, previous=0, notes=[note]))
+    q = dict(dataset="train", title="training", parents=["cup@r1"], drafts={eid: 1})
+    execute("derive", q)
+    execute("derive", dict(dataset="public", title="views", parents=["train@r1"]))
+    assert execute("inspect", sel)["draft"] == dict(revision=2, notes=None)
+    assert execute("search", dict(release="public@r1", query="gras"))["total"] == 1
+    assert execute("search", dict(release="cup@r1"))["total"] == 0
+    f = root / "annotation.txt"
+    st = f.stat()
+    f.write_text("push")
+    os.utime(f, ns=(st.st_atime_ns, st.st_mtime_ns))
+    diff = execute("verify", dict(release="public@r1"))
+    assert diff["status"] == "mismatch" and diff["changes"][0]["path"] == str(f)
+    with pytest.raises(ValueError, match="mismatch"):
+        execute("inspect", dict(release="public@r1", episode=eid))
+    assert execute("refresh", dict(dataset="cup", previous=1))["release"] == "cup@r2"
+    (root / "other.txt").write_text("a")
+    assert execute("verify", dict(release="cup@r2"))["changes"][0]["before"] is None
+    f.unlink()
+    assert any(
+        c["after"] is None for c in execute("verify", dict(release="cup@r2"))["changes"]
+    )
+    root.rename(root.with_name("offline"))
+    assert execute("verify", dict(release="public@r1"))["status"] == "unknown"
+    assert execute("manifest", dict(release="cup@r1"))["total"] == 2
+
+
+def test_release_and_project_boundaries(ws, tmp_path):
+    root, eid = ws
+    ex = execute
+    for p in ["a", "b"]:
+        ex("project", dict(project=p, title=p))
+        ex("link", dict(project=p, release="cup@r1"))
+    run = dict(
+        project="a", experiment="motion", run="r1", inputs=["cup@r1"], summary="one"
+    )
+    ex("run", run)
+    page = tmp_path / "index.html"
+    page.write_text("<b>out</b>")
+    report = dict(
+        project="a",
+        report="one",
+        title="Test",
+        method="test",
+        path=str(page),
+        runs=["r1"],
+    )
+    ex("report", report)
+    with pytest.raises(ValueError):
+        ex("report", dict(report, project="b"))
+    page.unlink()
+    assert "out" in ex("read-report", dict(project="a", report="one"))["html"]
+    (root / "annotation.txt").write_text("move")
+    ex("refresh", dict(dataset="cup", previous=1))
+    ex("link", dict(project="a", release="cup@r2", previous="cup@r1"))
+    index = ex("list", {})
+    assert [x["release"] for x in index["link"]] == ["cup@r2", "cup@r1"]
+    assert index["run"][0]["inputs"] == ["cup@r1"]
+    with pytest.raises(ValueError):
+        ex("run", dict(run, run="r2"))
+
+
+def test_strict_scoped_editing_and_cli(ws, monkeypatch, capsys):
+    root, eid = ws
+    sel = dict(release="cup@r1", episode=eid)
+    with pytest.raises(ValueError):
+        execute(
+            "draft",
+            dict(
+                **sel,
+                previous=0,
+                notes=[dict(type="caption", start=0, end=4, text="oops")],
+            ),
+        )
+    lay = dict(**sel, name="A", previous=0, tree="notes")
+    execute("layout", lay)
+    with pytest.raises(ValueError):
+        execute("layout", lay)
+    with pytest.raises(ValueError):
+        execute(
+            "layout",
+            dict(
+                lay, tree=dict(direction="x", ratio=0.6, first="image", second="image")
+            ),
+        )
+    execute("layout", dict(lay, previous=1, tree="checks"))
+    assert execute("restore", dict(**sel, name="A", revision=1))["tree"] == "notes"
+    assert execute("inspect", sel)["layouts"]["A"][1]["tree"] == "checks"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "robotctl",
+            "workspace",
+            "sample",
+            "--json",
+            json.dumps(dict(**sel, start=2, channels=["reward"])),
+        ],
+    )
+    cli.main()
+    assert json.loads(capsys.readouterr().out)["channels"]["reward"] == [2.0]
+    assert sorted(x.name for x in root.iterdir()) == ["annotation.txt", "trial.npz"]
+    with pytest.raises(ValueError):
+        execute("register", dict(dataset="r", title="r", path=str(root)), web=True)
+    (root / "loop").symlink_to(root)
+    assert execute("verify", dict(release="cup@r1"))["status"] == "unknown"
+
+
+def test_compose_and_rollback(ws, tmp_path):
+    root, eid = ws
+    csv = tmp_path / "speed.csv"
+    csv.write_text("time_s,reward\\n1,4\\n2,9\\n".replace("\\n", "\n"))
+    second = execute("register", dict(dataset="other", title="speed", path=str(csv)))
+    eid2 = next(iter(second["episodes"]))
+    execute("draft", dict(release="cup@r1", episode=eid, previous=0, notes=[]))
+    req = dict(dataset="mix", parents=["cup@r1", "other@r1"], title="Mix")
+    with pytest.raises(ValueError):
+        execute("derive", dict(req, drafts={eid: 1, eid2: 2}))
+    response = execute("derive", dict(req, drafts={eid: 1}))
+    assert set(response["episodes"]) == {eid, eid2}
+    assert execute("sample", dict(release="mix@r1", episode=eid2, count=2))["channels"][
+        "reward"
+    ] == [4, 9]
+    scoped = execute(
+        "derive",
+        dict(dataset="single", parents=["mix@r1"], title="One", episodes=[eid2]),
+    )
+    assert set(scoped["episodes"]) == {eid2}
+
+
+def test_scene(tmp_path, monkeypatch):
+    monkeypatch.setattr(util, "STATE", tmp_path / "state")
+    folder = tmp_path / "scene"
+    folder.mkdir()
+    (folder / "trajectory.tum").write_text("1 0 0 0 0 0 0 1\n2 1 2 3 0 0 0 1\n")
+    (folder / "map.ply").write_text(
+        "ply\nformat ascii 1.0\nelement vertex 2\nproperty float x\nproperty float y\nproperty float z\nend_header\n1 2 3\n4 5 6\n"
+    )
+    r = execute("register", dict(dataset="vio", title="scene", path=str(folder)))
+    e, _ = transact(lambda s: s.open("vio@r1", next(iter(r["episodes"]))))
+    assert e.meta["point_count"] == 2 and e.paths["Camera"][1].tolist() == [1, 2, 3]

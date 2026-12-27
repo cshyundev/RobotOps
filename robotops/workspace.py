@@ -1,0 +1,464 @@
+"""Local research workspace. No source writes, shell execution or job scheduling."""
+
+import json
+import sqlite3
+from contextlib import closing
+from datetime import UTC, datetime
+from pathlib import Path
+
+from . import data, util
+from .workspace_inputs import boundary, digest, encode, recordings, scan, stamps
+from .workspace_schema import ACTIONS, WEB
+
+
+def now():
+    return datetime.now(UTC).isoformat()
+
+
+def schema():
+    return {name: cls.model_json_schema() for name, cls in ACTIONS.items()}
+
+
+class Store:
+    def __init__(self, db):
+        self.db = db
+
+    def get(self, group, key, default=None):
+        row = self.db.execute(
+            "SELECT doc FROM records WHERE kind=? AND id=?", (group, key)
+        ).fetchone()
+        if not row:
+            if default is not None:
+                return default
+            raise ValueError(f"Unknown {group}: {key}")
+        return json.loads(row[0])
+
+    def all(self, group):
+        return [
+            json.loads(x[0])
+            for x in self.db.execute(
+                "SELECT doc FROM records WHERE kind=? ORDER BY rowid", (group,)
+            )
+        ]
+
+    def write(self, group, key, obj, *, update=False):
+        sql = "INSERT INTO records VALUES(?,?,?)"
+        if update:
+            sql += " ON CONFLICT(kind,id) DO UPDATE SET doc=excluded.doc"
+        try:
+            self.db.execute(sql, (group, key, encode(obj)))
+        except sqlite3.IntegrityError as exc:
+            raise ValueError(f"Duplicate {group} {key}") from exc
+        return obj
+
+    def overview(self):
+        return {
+            key: self.all(key)
+            for key in ("dataset", "release", "project", "link", "run", "report")
+        }
+
+    def release(self, name):
+        r = self.get("release", name)
+        body = self.get("manifest", name)
+        if digest(body) != r["digest"]:
+            raise ValueError("Corrupt manifest: " + name)
+        return body
+
+    def publish(self, dataset, title, previous, body):
+        old = self.get("dataset", dataset, {})
+        if previous != old.get("version", 0):
+            raise ValueError("Dataset version conflict. Refresh first.")
+        version = previous + 1
+        ref = f"{dataset}@r{version}"
+        head = dict(dataset=dataset, title=title, version=version, release=ref)
+        self.write("dataset", dataset, head, update=True)
+        self.write("manifest", ref, body)
+        episodes = {
+            k: {a: v for a, v in val.items() if a != "notes"}
+            | {"annotations": len(val["notes"])}
+            for k, val in body["episodes"].items()
+        }
+        return self.write(
+            "release",
+            ref,
+            dict(
+                **head,
+                created=now(),
+                digest=digest(body),
+                parents=body.get("parents", {}),
+                episodes=episodes,
+            ),
+        )
+
+    def register(self, q):
+        if bool(q.path) == bool(q.catalog_ids):
+            raise ValueError("Select one local path or catalog_ids")
+        spec = q.model_dump()
+        if q.path:
+            path = Path(q.path).expanduser().absolute()
+            if path.is_symlink():
+                raise ValueError("Register the actual source, not a link")
+            spec["path"] = str(path.resolve(strict=True))
+        self.write("source", q.dataset, spec)
+        return self.source_release(spec, 0)
+
+    def source_release(self, spec, previous):
+        body, _ = scan(spec)
+        body["spec"] = spec
+        for entry in body["episodes"].values():
+            entry["notes"] = []
+        return self.publish(spec["dataset"], spec["title"], previous, body)
+
+    def refresh(self, q):
+        return self.source_release(self.get("source", q.dataset), q.previous)
+
+    def roots(self, ref):
+        todo = [ref]
+        seen = set()
+        while todo:
+            name = todo.pop()
+            if name in seen:
+                continue
+            seen.add(name)
+            m = self.release(name)
+            if "spec" in m:
+                yield name, m
+            for p, h in m.get("parents", {}).items():
+                if self.get("release", p)["digest"] != h:
+                    raise ValueError("Dependency digest mismatch")
+                todo.append(p)
+
+    def check(self, ref):
+        changes = []
+        unavailable = []
+        snapshot = {}
+        for name, root in self.roots(ref):
+            try:
+                current, stamp = scan(root["spec"])
+                snapshot[name] = stamp
+                old, new = root["files"], current["files"]
+                for p in sorted(old.keys() | new.keys()):
+                    if old.get(p) != new.get(p):
+                        changes.append(
+                            dict(
+                                release=name,
+                                path=p,
+                                before=old.get(p),
+                                after=new.get(p),
+                            )
+                        )
+                if {k: v["identity"] for k, v in root["episodes"].items()} != {
+                    k: v["identity"] for k, v in current["episodes"].items()
+                }:
+                    changes.append(
+                        dict(
+                            release=name, reason="episode membership or adapter changed"
+                        )
+                    )
+            except (OSError, ValueError, KeyError) as ex:
+                unavailable.append(dict(release=name, reason=str(ex)))
+        status = "mismatch" if changes else "unknown" if unavailable else "match"
+        return dict(
+            release=ref,
+            status=status,
+            changes=changes,
+            unavailable=unavailable,
+            checked=now(),
+        ), snapshot
+
+    def verified(self, ref):
+        check, stamp = self.check(ref)
+        if check["status"] != "match":
+            raise ValueError(f"Input {ref}: {check['status']}. Check workspace verify.")
+        return stamp
+
+    def verify(self, q):
+        return self.check(q.release)[0]
+
+    def manifest(self, q):
+        m = self.release(q.release)
+        files = sorted(m.pop("files", {}).items())
+        return dict(
+            **m,
+            release=q.release,
+            digest=self.get("release", q.release)["digest"],
+            files=dict(files[q.offset : q.offset + q.limit]),
+            total=len(files),
+        )
+
+    def resolve(self, q):
+        self.verified(q.release)
+        return dict(
+            release=q.release,
+            digest=self.get("release", q.release)["digest"],
+            episodes=self.release(q.release)["episodes"],
+            sources={r: s["spec"] for r, s in self.roots(q.release)},
+        )
+
+    def source(self, ref, eid):
+        item = self.release(ref)["episodes"][eid]
+        spec = self.release(item.get("origin", ref))["spec"]
+        return next(s for s in recordings(spec) if s.id == item["source"])
+
+    def open(self, ref, eid):
+        snapshot = self.verified(ref)
+        src = self.source(ref, eid)
+        ep = data.load(src)
+        if not len(ep):
+            raise ValueError("Empty episode")
+        scopes = []
+        for name, m in self.roots(ref):
+            roots = boundary(m["spec"], recordings(m["spec"]))
+            if stamps(roots) != snapshot[name]:
+                raise ValueError("Source changed during read")
+            scopes.append((roots, snapshot[name]))
+        return ep, scopes
+
+    def derive(self, q):
+        if self.get("source", q.dataset, {}):
+            raise ValueError("Choose a separate derived dataset ID")
+        if len(set(q.parents)) != len(q.parents):
+            raise ValueError("Duplicate parent")
+        parents = {}
+        entries = {}
+        sources = {}
+        for ref in q.parents:
+            self.verified(ref)
+            parents[ref] = self.get("release", ref)["digest"]
+            for eid, ep in self.release(ref)["episodes"].items():
+                if q.episodes and eid not in q.episodes:
+                    continue
+                if eid in entries:
+                    raise ValueError("Duplicate episode across inputs: " + eid)
+                entries[eid] = {"origin": ref, **ep}
+                sources[eid] = ref
+        if (
+            not entries
+            or set(q.episodes) - entries.keys()
+            or set(q.drafts) - entries.keys()
+        ):
+            raise ValueError("Invalid episode selection")
+        for eid, version in q.drafts.items():
+            ident = sources[eid] + "/" + eid
+            d = self.get("draft", ident)
+            if d["revision"] != version or d["notes"] is None:
+                raise ValueError("Draft changed. Reload.")
+            entries[eid]["notes"] = d["notes"]
+            self.write(
+                "draft", ident, dict(revision=version + 1, notes=None), update=True
+            )
+        return self.publish(
+            q.dataset, q.title, q.previous, dict(parents=parents, episodes=entries)
+        )
+
+    def search(self, q):
+        hits = [
+            dict(episode=eid, **n)
+            for eid, ep in self.release(q.release)["episodes"].items()
+            for n in ep["notes"]
+            if (not q.type or n["type"] == q.type)
+            and q.query.casefold() in n["text"].casefold()
+        ]
+        return dict(total=len(hits), items=hits[q.offset : q.offset + 100])
+
+    def saved(self, ref, eid):
+        ident = ref + "/" + eid
+        entry = self.release(ref)["episodes"][eid]
+        return dict(
+            annotations=entry["notes"],
+            draft=self.get("draft", ident, dict(revision=0, notes=None)),
+            layouts=self.get("layouts", ident, {}),
+        )
+
+    def inspect(self, q):
+        e, _ = self.open(q.release, q.episode)
+        return dict(
+            **self.saved(q.release, q.episode),
+            frames=len(e),
+            clock=e.clock,
+            cameras=list(e.cameras),
+            paths=list(e.paths),
+            channels={
+                k: dict(shape=list(v.shape), dtype=str(v.dtype))
+                for k, v in e.arrays.items()
+            },
+            points=e.meta.get("point_count", 0),
+        )
+
+    def sample(self, q):
+        from .viewer import clean
+
+        e, _ = self.open(q.release, q.episode)
+        if q.start >= len(e):
+            raise ValueError("Row out of bounds")
+        sl = slice(q.start, q.start + q.count)
+        rows = {}
+        for name in q.channels or e.arrays:
+            a = e.arrays[name]
+            if not a.ndim or len(a) != len(e) or a[sl].size > 12800:
+                continue
+            rows[name] = (
+                a[sl].tolist() if a.dtype.kind in "iu" else clean(a[sl], precision=12)
+            )
+        return dict(clock=e.clock, start=q.start, t=e.t[sl].tolist(), channels=rows)
+
+    def draft(self, q):
+        current = self.saved(q.release, q.episode)["draft"]
+        if q.previous != current["revision"]:
+            raise ValueError("Draft conflict. Reload.")
+        if q.notes is not None:
+            ep, _ = self.open(q.release, q.episode)
+            if any(n.start > n.end or n.end >= len(ep) for n in q.notes):
+                raise ValueError("Invalid annotation bounds")
+        return self.write(
+            "draft",
+            q.release + "/" + q.episode,
+            dict(revision=q.previous + 1, notes=q.model_dump()["notes"]),
+            update=True,
+        )
+
+    def layout(self, q):
+        history = self.saved(q.release, q.episode)["layouts"]
+        versions = history.setdefault(q.name, [])
+        if q.previous != len(versions):
+            raise ValueError("Layout conflict. Reload.")
+        if q.signal is not None or q.camera is not None:
+            ep, _ = self.open(q.release, q.episode)
+            if q.signal is not None:
+                arr = ep.arrays.get(q.signal)
+                if (
+                    arr is None
+                    or not arr.ndim
+                    or len(arr) != len(ep)
+                    or arr.ndim > 3
+                    or arr[0].size > 128
+                    or q.axis >= arr[0].size
+                ):
+                    raise ValueError("Invalid signal or dimension")
+            if q.camera not in (None, "*") and q.camera not in ep.cameras:
+                raise ValueError("Unknown camera")
+        record = dict(
+            **q.model_dump(exclude={"previous"}), revision=q.previous + 1, created=now()
+        )
+        versions.append(record)
+        self.write("layouts", q.release + "/" + q.episode, history, update=True)
+        return record
+
+    def restore(self, q):
+        versions = self.saved(q.release, q.episode)["layouts"][q.name]
+        return versions[q.revision - 1]
+
+    def project(self, q):
+        return self.write("project", q.project, q.model_dump())
+
+    def link(self, q):
+        self.get("project", q.project)
+        dataset = self.get("release", q.release)["dataset"]
+        key = q.project + "/" + dataset
+        if self.get("link", key, {}).get("release") != q.previous:
+            raise ValueError("Project link conflict. Specify previous.")
+        self.verified(q.release)
+        return self.write(
+            "link",
+            key,
+            dict(project=q.project, dataset=dataset, release=q.release),
+            update=True,
+        )
+
+    def run(self, q):
+        self.get("project", q.project)
+        manifests = {}
+        for ref in q.inputs:
+            release = self.get("release", ref)
+            if self.get("link", q.project + "/" + release["dataset"])["release"] != ref:
+                raise ValueError("Use an exact project pin")
+            self.verified(ref)
+            manifests[ref] = release["digest"]
+        if q.job:
+            from .jobs import status
+
+            status(q.job)
+        return self.write(
+            "run",
+            q.project + "/" + q.run,
+            dict(
+                **q.model_dump(),
+                manifests=manifests,
+                registered=now(),
+                verification="checked-at-registration",
+            ),
+        )
+
+    def report(self, q):
+        for run in q.runs:
+            self.get("run", q.project + "/" + run)
+        path = Path(q.path).expanduser()
+        if (
+            path.suffix.lower() not in {".htm", ".html"}
+            or not path.is_file()
+            or path.stat().st_size > 16 * 1024**2
+        ):
+            raise ValueError("Use standalone UTF-8 HTML up to 16 MiB")
+        html = path.read_text(encoding="utf-8")
+        ident = q.project + "/" + q.report
+        self.write("html", ident, html)
+        return self.write(
+            "report",
+            ident,
+            dict(
+                **q.model_dump(exclude={"path"}), digest=digest(html), registered=now()
+            ),
+        )
+
+    def read_report(self, q):
+        key = q.project + "/" + q.report
+        info = self.get("report", key)
+        html = self.get("html", key)
+        if digest(html) != info["digest"]:
+            raise ValueError("Report digest mismatch")
+        return dict(**info, html=html)
+
+
+def transact(fn, write=False):
+    root = util.STATE / "workspace"
+    root.mkdir(parents=True, exist_ok=True, mode=0o700)
+    try:
+        with (
+            closing(sqlite3.connect(root / "catalog.sqlite", timeout=30)) as conn,
+            conn,
+        ):
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS records(kind TEXT,id TEXT,doc TEXT,PRIMARY KEY(kind,id))"
+            )
+            conn.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+            return fn(Store(conn))
+    except sqlite3.Error as exc:
+        raise ValueError(f"Workspace storage: {exc}") from exc
+
+
+def execute(action, request, *, web=False):
+    if action == "schema" and not web:
+        return schema()
+    if action not in ACTIONS or (web and action not in WEB):
+        raise ValueError("Unknown workspace action")
+    q = ACTIONS[action].model_validate(request)
+    if web and action == "register" and q.path is not None:
+        raise ValueError("File selection requires the local CLI")
+    if action == "list":
+        return transact(lambda s: s.overview())
+    return transact(
+        lambda s: getattr(s, action.replace("-", "_"))(q),
+        action
+        in {
+            "project",
+            "link",
+            "run",
+            "report",
+            "register",
+            "refresh",
+            "derive",
+            "draft",
+            "layout",
+        },
+    )

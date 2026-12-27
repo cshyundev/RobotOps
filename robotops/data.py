@@ -100,7 +100,12 @@ class Episode:
                 frame = frame.astype(np.uint8) * scale
             return Image.fromarray(frame.astype(np.uint8, copy=False))
         if v.is_dir():
-            with Image.open(v / f"{i}.jpg") as im:
+            file = (
+                self.meta["keyframes"][i]
+                if cam == "keyframes" and "keyframes" in self.meta
+                else v / f"{i}.jpg"
+            )
+            with Image.open(file) as im:
                 return im.convert("RGB")
         return video_frame(v, i + self.meta.get("offsets", {}).get(cam, 0))
 
@@ -650,6 +655,10 @@ def load(src):
     def nominal(n, rate):
         return Episode(src, np.arange(n) / rate, "nominal")
 
+    if fam in {"Table", "Scene"}:
+        from .workspace_inputs import scene, table
+
+        return scene(src) if fam == "Scene" else table(src)
     if fam == "UMI":
         with np.load(p, allow_pickle=False) as d:
             rgb = d["camera0_rgb"]

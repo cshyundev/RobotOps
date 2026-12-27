@@ -54,6 +54,7 @@ def command_parser():
     sub = parser.add_subparsers(dest="cmd", required=True, metavar="COMMAND")
     for name, args in {
         "commands": [],
+        "workspace": [],
         "catalog": [],
         "similar": ["id"],
         "issues": [],
@@ -104,6 +105,15 @@ def command_parser():
         )
         for key in args:
             p.add_argument(key)
+        if name == "workspace":
+            from .workspace_schema import ACTIONS
+
+            p.add_argument("action", choices=["schema", *ACTIONS])
+            src = p.add_mutually_exclusive_group()
+            src.add_argument("--json", help="Request object as JSON")
+            src.add_argument(
+                "--file", help="Read a JSON object from a file or - for stdin"
+            )
         if name in ("check", "audit", "issues"):
             p.add_argument(
                 "--deep",
@@ -384,6 +394,18 @@ def dispatch():
         from .cli_help import schema
 
         show(schema(commands))
+    elif c == "workspace":
+        from .workspace import execute
+
+        body = (
+            (json.load(sys.stdin) if a.file == "-" else read(a.file))
+            if a.file
+            else json.loads(a.json or "{}")
+        )
+        result = execute(a.action, body)
+        show(result)
+        if a.action == "verify" and result["status"] != "match":
+            sys.exit(3)
     elif c == "catalog":
         show(
             [
