@@ -313,7 +313,7 @@ namespace Workspace {
     return items
       .map(
         (a) =>
-          `<a class="ws-item asset-row" href="#artifact/${a.artifact}/${project || a.project}"><div><b>${html(a.name)}</b> ${chip("v" + a.version)}<small>${html([a.project, a.experiment, a.run].filter(Boolean).join("  /  "))}　·　${html(a.created.slice(0, 10))}</small></div><div class="asset-type">${html(a.type)}<small>${html(a.tags.map((t) => "#" + t).join(" "))}</small></div><div class="asset-size">${bytes(a.bytes)}<small>${a.files} files</small></div><span>›</span></a>`,
+          `<a class="ws-item asset-row" href="#project/${project || a.project}/artifacts/${a.artifact}"><div><b>${html(a.name)}</b> ${chip("v" + a.version)}<small>${html([a.project, a.experiment, a.run].filter(Boolean).join("  /  "))}　·　${html(a.created.slice(0, 10))}</small></div><div class="asset-type">${html(a.type)}<small>${html(a.tags.map((t) => "#" + t).join(" "))}</small></div><div class="asset-size">${bytes(a.bytes)}<small>${a.files} files</small></div><span>›</span></a>`,
       )
       .join("");
   }
@@ -329,7 +329,12 @@ namespace Workspace {
         .map((id) => {
           const a = items.find((x) => x.artifact === id);
           return link(
-            "artifact/" + id + "/" + (project || a?.project || ""),
+            "project/" +
+              (project && a?.projects.includes(project)
+                ? project
+                : a?.project || "") +
+              "/artifacts/" +
+              id,
             a ? a.name + " v" + a.version : id,
             "ws-chip",
           );
@@ -469,6 +474,19 @@ namespace Workspace {
       draw();
     };
   }
+  function projectTabs(project: string, tab: string) {
+    return [
+      ["home", "개요"],
+      ["inputs", "릴리스"],
+      ["runs", "실험 · 실행"],
+      ["artifacts", "결과물"],
+      ["reports", "Reports"],
+    ]
+      .map(([k, s]) =>
+        link("project/" + project + "/" + k, s, tab === k ? "selected" : ""),
+      )
+      .join("");
+  }
   async function detail(id: string, context?: string) {
     const [a, trace, all] = await Promise.all([
       assetApi<FileSet>("inspect", { artifact: id }),
@@ -487,8 +505,8 @@ namespace Workspace {
       "—";
     const files = Object.entries(a.manifest);
     shell(
-      a.name,
-      `<div class="ws-row"><h1>${html(a.name)} ${chip("v" + a.version)}</h1>${btn("checkAsset", "무결성 검사")}</div>
+      index.project.find((p) => p.project === project)?.title || project,
+      `<div class="ws-row"><h1>${html(a.name)} ${chip("v" + a.version)}</h1>${btn("shareAsset", "프로젝트에 공유")}${btn("checkAsset", "무결성 검사")}</div>
     <p>${html(a.type)}　·　${bytes(a.bytes)}　·　${html(a.retention)}　·　${html(a.created)}　<span id="assetStatus"></span></p>
     <div class="ws-box"><h2>생성 경로</h2><p>${trace.producer ? runLink(trace.producer) : link("project/" + a.project + "/artifacts", a.project)}　${html(trace.producer?.summary || "")}</p>
     <p>입력 릴리스　${refs(Object.keys(a.datasets))}</p><p>입력 결과물　${badgeList(Object.keys(trace.parents), all, project)}</p>
@@ -497,9 +515,27 @@ namespace Workspace {
     <div class="ws-box"><div class="ws-row"><h2>파일 ${a.files}개</h2><select id="filePick">${files.map(([name, info]) => opt(name, name + " · " + bytes(info.size))).join("")}</select></div><div id="assetPreview"></div><code id="fileSha"></code></div>
     <details class="ws-box"><summary>메타데이터 · 코드 · SHA-256</summary>${pre({ id, digest: a.digest, tags: a.tags, metadata: a.metadata, repositories: a.repositories, inputs: a.inputs, datasets: a.datasets })}</details>
     <div class="ws-box"><h2>버전 이력</h2>${badgeList(a.versions, all, project)}</div>`,
-      link("project/" + project + "/artifacts", "프로젝트 결과물") +
-        link("artifacts", "전체 결과물"),
+      projectTabs(project, "artifacts"),
     );
+    click("shareAsset", () => {
+      const targets = index.project.filter(
+        (p) => p.project !== a.project && !trace.shared.includes(p.project),
+      );
+      if (!targets.length) {
+        toast("추가로 공유할 프로젝트가 없습니다.");
+        return;
+      }
+      modal(
+        "결과물 공유",
+        `<p>${html(a.name)} v${a.version}을 참조로 연결합니다. 생성 실행과 파일은 유지됩니다.</p><select id="shareTarget">${targets.map((p) => opt(p.project, p.title)).join("")}</select>`,
+        async () => {
+          const target = value("shareTarget");
+          await assetApi("share", { artifact: id, project: target });
+          go("project/" + target + "/artifacts/" + id);
+        },
+        "검증 후 공유",
+      );
+    });
     click("checkAsset", async () => {
       const v = await assetApi<{ status: string; failed: string[] }>("verify", {
         artifact: id,
@@ -568,6 +604,7 @@ namespace Workspace {
       );
       return;
     }
+    if (tab === "artifacts" && focus) return detail(focus, p.project);
     const project = p.project,
       links = index.link.filter((x) => x.project === project),
       reports = index.report.filter((x) => x.project === project),
@@ -579,17 +616,7 @@ namespace Workspace {
     const snapshots = index.snapshots.filter((s) =>
       repos.includes(s.repository),
     );
-    const tabs = [
-      ["home", "개요"],
-      ["inputs", "릴리스"],
-      ["runs", "실험 · 실행"],
-      ["artifacts", "결과물"],
-      ["reports", "Reports"],
-    ]
-      .map(([k, s]) =>
-        link("project/" + project + "/" + k, s, tab === k ? "selected" : ""),
-      )
-      .join("");
+    const tabs = projectTabs(project, tab);
     const records = runs
       .map(
         (x) =>
@@ -603,7 +630,7 @@ namespace Workspace {
     const reportCards = reports
       .map(
         (x) =>
-          `<details class="ws-box"><summary>${html(x.title)}</summary><p>${html(x.method)}　·　${link("project/" + project + "/runs", x.runs.join(", "))}</p><code>SHA-256　${html(x.digest)}</code>
+          `<details class="ws-box"><summary>${html(x.title)}</summary><p>${html(x.method)}　·　${x.runs.map((r) => link("project/" + project + "/runs/" + r, r)).join(", ")}</p><p>연결 실행의 입출력　${badgeList([...new Set([...results.filter((a) => a.project === project && a.run && x.runs.includes(a.run)).map((a) => a.artifact), ...runs.filter((r) => x.runs.includes(r.run)).flatMap((r) => Object.keys(r.artifact_pins || {}))])], results, project)}</p><code>SHA-256　${html(x.digest)}</code>
  <p>${[...new Set(runs.filter((r) => x.runs.includes(r.run)).flatMap((r) => r.inputs))].map((ref) => link("data/" + ref, ref) + "　" + link("lineage/" + ref, "리니지") + ` <span data-evidence="${ref}">검증 전</span>`).join("　")}</p><iframe loading="lazy" sandbox="allow-scripts" title="Report" src="/workspace-report?project=${project}&amp;report=${x.report}"></iframe></details>`,
       )
       .join("");

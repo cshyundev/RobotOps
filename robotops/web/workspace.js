@@ -154,7 +154,7 @@ var Workspace;
     }
     function assetRows(items, project) {
         return items
-            .map((a) => `<a class="ws-item asset-row" href="#artifact/${a.artifact}/${project || a.project}"><div><b>${html(a.name)}</b> ${chip("v" + a.version)}<small>${html([a.project, a.experiment, a.run].filter(Boolean).join("  /  "))}　·　${html(a.created.slice(0, 10))}</small></div><div class="asset-type">${html(a.type)}<small>${html(a.tags.map((t) => "#" + t).join(" "))}</small></div><div class="asset-size">${bytes(a.bytes)}<small>${a.files} files</small></div><span>›</span></a>`)
+            .map((a) => `<a class="ws-item asset-row" href="#project/${project || a.project}/artifacts/${a.artifact}"><div><b>${html(a.name)}</b> ${chip("v" + a.version)}<small>${html([a.project, a.experiment, a.run].filter(Boolean).join("  /  "))}　·　${html(a.created.slice(0, 10))}</small></div><div class="asset-type">${html(a.type)}<small>${html(a.tags.map((t) => "#" + t).join(" "))}</small></div><div class="asset-size">${bytes(a.bytes)}<small>${a.files} files</small></div><span>›</span></a>`)
             .join("");
     }
     const assetOptions = (items) => items
@@ -164,7 +164,12 @@ var Workspace;
         return (ids
             .map((id) => {
             const a = items.find((x) => x.artifact === id);
-            return link("artifact/" + id + "/" + (project || a?.project || ""), a ? a.name + " v" + a.version : id, "ws-chip");
+            return link("project/" +
+                (project && a?.projects.includes(project)
+                    ? project
+                    : a?.project || "") +
+                "/artifacts/" +
+                id, a ? a.name + " v" + a.version : id, "ws-chip");
         })
             .join(" ") || "—");
     }
@@ -264,6 +269,17 @@ var Workspace;
             draw();
         };
     }
+    function projectTabs(project, tab) {
+        return [
+            ["home", "개요"],
+            ["inputs", "릴리스"],
+            ["runs", "실험 · 실행"],
+            ["artifacts", "결과물"],
+            ["reports", "Reports"],
+        ]
+            .map(([k, s]) => link("project/" + project + "/" + k, s, tab === k ? "selected" : ""))
+            .join("");
+    }
     async function detail(id, context) {
         const [a, trace, all] = await Promise.all([
             assetApi("inspect", { artifact: id }),
@@ -275,7 +291,7 @@ var Workspace;
         const refs = (keys) => keys.map((ref) => link("lineage/" + ref, ref, "ws-chip")).join(" ") ||
             "—";
         const files = Object.entries(a.manifest);
-        shell(a.name, `<div class="ws-row"><h1>${html(a.name)} ${chip("v" + a.version)}</h1>${btn("checkAsset", "무결성 검사")}</div>
+        shell(index.project.find((p) => p.project === project)?.title || project, `<div class="ws-row"><h1>${html(a.name)} ${chip("v" + a.version)}</h1>${btn("shareAsset", "프로젝트에 공유")}${btn("checkAsset", "무결성 검사")}</div>
     <p>${html(a.type)}　·　${bytes(a.bytes)}　·　${html(a.retention)}　·　${html(a.created)}　<span id="assetStatus"></span></p>
     <div class="ws-box"><h2>생성 경로</h2><p>${trace.producer ? runLink(trace.producer) : link("project/" + a.project + "/artifacts", a.project)}　${html(trace.producer?.summary || "")}</p>
     <p>입력 릴리스　${refs(Object.keys(a.datasets))}</p><p>입력 결과물　${badgeList(Object.keys(trace.parents), all, project)}</p>
@@ -283,8 +299,19 @@ var Workspace;
     <p>공유 프로젝트　${trace.shared.map((p) => link("project/" + p + "/artifacts", p)).join(" · ") || "—"}</p></div>
     <div class="ws-box"><div class="ws-row"><h2>파일 ${a.files}개</h2><select id="filePick">${files.map(([name, info]) => opt(name, name + " · " + bytes(info.size))).join("")}</select></div><div id="assetPreview"></div><code id="fileSha"></code></div>
     <details class="ws-box"><summary>메타데이터 · 코드 · SHA-256</summary>${pre({ id, digest: a.digest, tags: a.tags, metadata: a.metadata, repositories: a.repositories, inputs: a.inputs, datasets: a.datasets })}</details>
-    <div class="ws-box"><h2>버전 이력</h2>${badgeList(a.versions, all, project)}</div>`, link("project/" + project + "/artifacts", "프로젝트 결과물") +
-            link("artifacts", "전체 결과물"));
+    <div class="ws-box"><h2>버전 이력</h2>${badgeList(a.versions, all, project)}</div>`, projectTabs(project, "artifacts"));
+        click("shareAsset", () => {
+            const targets = index.project.filter((p) => p.project !== a.project && !trace.shared.includes(p.project));
+            if (!targets.length) {
+                toast("추가로 공유할 프로젝트가 없습니다.");
+                return;
+            }
+            modal("결과물 공유", `<p>${html(a.name)} v${a.version}을 참조로 연결합니다. 생성 실행과 파일은 유지됩니다.</p><select id="shareTarget">${targets.map((p) => opt(p.project, p.title)).join("")}</select>`, async () => {
+                const target = value("shareTarget");
+                await assetApi("share", { artifact: id, project: target });
+                go("project/" + target + "/artifacts/" + id);
+            }, "검증 후 공유");
+        });
         click("checkAsset", async () => {
             const v = await assetApi("verify", {
                 artifact: id,
@@ -347,27 +374,21 @@ var Workspace;
             }));
             return;
         }
+        if (tab === "artifacts" && focus)
+            return detail(focus, p.project);
         const project = p.project, links = index.link.filter((x) => x.project === project), reports = index.report.filter((x) => x.project === project), runs = index.run.filter((x) => x.project === project);
         const results = await assets(project);
         const repos = index.repo_links
             .filter((r) => r.project === project)
             .map((r) => r.repository);
         const snapshots = index.snapshots.filter((s) => repos.includes(s.repository));
-        const tabs = [
-            ["home", "개요"],
-            ["inputs", "릴리스"],
-            ["runs", "실험 · 실행"],
-            ["artifacts", "결과물"],
-            ["reports", "Reports"],
-        ]
-            .map(([k, s]) => link("project/" + project + "/" + k, s, tab === k ? "selected" : ""))
-            .join("");
+        const tabs = projectTabs(project, tab);
         const records = runs
             .map((x) => `<details class="ws-box run-evidence" id="run-${x.run}" ${x.run === focus ? "open" : ""}><summary>${html(x.experiment)}　${chip(x.run)} <span class="run-count">결과물 ${results.filter((a) => a.project === project && a.run === x.run).length}개</span></summary><p>${html(x.summary)}</p>${x.inputs.map((ref) => link("data/" + ref, ref) + "　" + link("lineage/" + ref, "리니지")).join("　")}<p>등록 시 확인 · ${html(x.registered)}</p><p>입력 결과물　${badgeList(Object.keys(x.artifact_pins || {}), results, project)}</p>${assetRows(results.filter((a) => a.project === project && a.run === x.run), project)}<details><summary>코드와 설정</summary>${pre({ code: x.code, revisions: x.revisions, settings: x.settings, job: x.job, manifests: x.manifests })}</details></details>`)
             .join("");
         const inputs = links.map((x) => datasetRow(rel(x.release))).join("");
         const reportCards = reports
-            .map((x) => `<details class="ws-box"><summary>${html(x.title)}</summary><p>${html(x.method)}　·　${link("project/" + project + "/runs", x.runs.join(", "))}</p><code>SHA-256　${html(x.digest)}</code>
+            .map((x) => `<details class="ws-box"><summary>${html(x.title)}</summary><p>${html(x.method)}　·　${x.runs.map((r) => link("project/" + project + "/runs/" + r, r)).join(", ")}</p><p>연결 실행의 입출력　${badgeList([...new Set([...results.filter((a) => a.project === project && a.run && x.runs.includes(a.run)).map((a) => a.artifact), ...runs.filter((r) => x.runs.includes(r.run)).flatMap((r) => Object.keys(r.artifact_pins || {}))])], results, project)}</p><code>SHA-256　${html(x.digest)}</code>
  <p>${[...new Set(runs.filter((r) => x.runs.includes(r.run)).flatMap((r) => r.inputs))].map((ref) => link("data/" + ref, ref) + "　" + link("lineage/" + ref, "리니지") + ` <span data-evidence="${ref}">검증 전</span>`).join("　")}</p><iframe loading="lazy" sandbox="allow-scripts" title="Report" src="/workspace-report?project=${project}&amp;report=${x.report}"></iframe></details>`)
             .join("");
         shell(p.title, `<p>${html(p.goal)}</p>${repos.map(chip).join("")}${p.repositories?.map((r) => `<code>${html(r)}</code>`).join(" ") || ""}${tab === "home" || tab === "inputs" ? '<div class="ws-row"><h2>연결된 릴리스</h2>' + btn("link", "연결 관리") + "</div>" + inputs : ""}

@@ -265,7 +265,7 @@ def perform(s, action, q):
 def execute(action, request, *, web=False):
     if action == "schema" and not web:
         return {name: cls.model_json_schema() for name, cls in ACTIONS.items()}
-    if action not in ACTIONS or web and action not in READ:
+    if action not in ACTIONS or web and action not in READ | {"share"}:
         raise ValueError("Unsupported artifact action")
     q = ACTIONS[action].model_validate(request)
     if action == "scan":

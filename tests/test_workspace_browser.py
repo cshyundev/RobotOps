@@ -156,6 +156,17 @@ def test_workspace_browser(tmp_path, monkeypatch):
             page.wait_for_selector(".run-evidence[open] .asset-row")
             page.click('.ws-top a[href="#project/review/home"]')
             page.wait_for_selector("#addRun")
+            execute("project", dict(project="compare", title="Compare"))
+            page.click(".ws-content > .asset-row")
+            page.click("#shareAsset")
+            page.select_option("#shareTarget", "compare")
+            page.click("#confirm")
+            page.wait_for_url("**#project/compare/artifacts/*")
+            page.wait_for_selector("#checkAsset")
+            page.click('.ws-box a[href="#project/review/runs/first"]')
+            page.wait_for_selector("#run-first")
+            page.click('.ws-top a[href="#project/review/home"]')
+            page.wait_for_selector("#addRun")
             report = tmp_path / "qa.html"
             report.write_text("""<b>QA result</b><script>
                 try{parent.document.body.innerText='unexpected'}catch(e){document.body.append(' isolated')}
