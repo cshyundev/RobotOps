@@ -445,7 +445,7 @@ def test_primitives_browser(tmp_path):
             )
             page.uncheck("#overlayOn")
             assert page.evaluate("photos.every(p=>p.canvas.hidden)")
-            page.check("#overlayOn")
+            # Keep the overlay off across navigation and a fresh context.
             page.select_option(".streams select", label="feat · embedding")
             page.evaluate("setFrame(1)")
             page.wait_for_function(
@@ -483,6 +483,20 @@ def test_primitives_browser(tmp_path):
                     )
                     == 1
                 )
+            # A new browser context has no previous origin storage.
+            with page.expect_response("**/workspace/remember-view"):
+                page.evaluate("""()=>{yaw=1.15;pitch=-0.6;zoom=2.5;render();
+                    document.dispatchEvent(new Event("viewport-change"))}""")
+            page.wait_for_timeout(350)
+            page.close()
+            fresh = browser.new_page()
+            fresh.set_default_timeout(7000)
+            fresh.goto(url)
+            fresh.wait_for_selector('#board #photos[data-frame="2"]')
+            assert not fresh.is_checked("#overlayOn")
+            assert fresh.evaluate("[yaw,pitch,zoom]") == [1.15, -0.6, 2.5]
+            fresh.goto(url + "#data/test@r1?row=0")
+            fresh.wait_for_selector('#board #photos[data-frame="0"]')
             assert not errors
             browser.close()
     finally:

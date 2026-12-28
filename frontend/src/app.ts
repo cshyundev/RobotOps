@@ -155,6 +155,11 @@ async function choose(
     const path = uri("episode", id) + (reference ? "&" + query(reference) : "");
     let obj = await get<Episode>(path, signal);
     if (tag !== request) return;
+    if (at === null && obj.workspace) {
+      const row = obj.workspace.viewport?.row ?? 0;
+      at =
+        Number.isSafeInteger(row) && row >= 0 && row < obj.t.length ? row : 0;
+    }
     if (
       at !== null &&
       (!Number.isSafeInteger(at) || at < 0 || at >= obj.t.length)

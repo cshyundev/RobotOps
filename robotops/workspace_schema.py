@@ -43,6 +43,61 @@ class Release(Request):
     release: Ref
 
 
+class ViewerState(Request):
+    release: Ref | None = None
+    episode: Id | None = None
+
+    @model_validator(mode="after")
+    def complete(self):
+        if (self.release is None) != (self.episode is None):
+            raise ValueError("Provide both release and episode")
+        return self
+
+
+class PlotRange(Request):
+    first: Row
+    last: Row
+
+    @model_validator(mode="after")
+    def ordered(self):
+        if self.first >= self.last:
+            raise ValueError("Choose increasing row bounds")
+        return self
+
+
+class Viewport(Request):
+    release: Ref
+    episode: Id
+    digest: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
+    row: Row
+    yaw: float = -0.78
+    pitch: float = Field(default=0.35, ge=-1.48, le=1.48)
+    zoom: float = Field(default=1, ge=0.1, le=5)
+    space: str = Field(default="", pattern=r"^(world|follow|[0-9]{0,6})$")
+    mode: Literal["off", "wire", "image"] = "image"
+    depth: int = Field(default=25, ge=5, le=100, multiple_of=5)
+    trail: Literal["0", "30", "90", "all"] = "30"
+    speed: Literal[".25", ".5", "1", "2"] = "1"
+    loop: bool = False
+    overlay: bool = True
+    skeleton: bool = True
+    notes: Literal["all", "subtask", "caption"] = "all"
+    ranges: dict[Literal["signal", "signal2", "signal3"], PlotRange] = Field(
+        default_factory=dict
+    )
+
+
+class RememberView(Request):
+    project: Id | None = None
+    viewer: Viewport | None = None
+
+    @model_validator(mode="after")
+    def single(self):
+        if (self.project is None) == (self.viewer is None):
+            raise ValueError("Choose a project or a viewer")
+        return self
+
+
 class Check(Release):
     """Compare content, including nested dependencies, even if file sizes match."""
 
@@ -326,6 +381,8 @@ LIFE = {
 ACTIONS = {
     **LIFE,
     "list": Overview,
+    "viewer-state": ViewerState,
+    "remember-view": RememberView,
     "register": Dataset,
     "refresh": Refresh,
     "derive": Derive,
@@ -355,6 +412,7 @@ READ = frozenset(
     {
         *LIFE_READ,
         "list",
+        "viewer-state",
         "loaders",
         "loader-schema",
         "primitive",
@@ -371,6 +429,7 @@ WEB = (
     | (LIFE.keys() - {"release-export"})
     | {
         "register",
+        "remember-view",
         "refresh",
         "derive",
         "draft",

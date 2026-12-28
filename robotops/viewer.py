@@ -526,9 +526,15 @@ def serve(
                         obj["id"] = id
                         obj["frame_batch"] = True
                         _, ref, eid = id.split(":", 2)
+                        from .workspace import execute as query_workspace
                         from .workspace import transact
 
                         obj["workspace"] = transact(lambda s: s.saved(ref, eid))
+                        saved = query_workspace(
+                            "viewer-state", dict(release=ref, episode=eid)
+                        )["viewer"]
+                        if saved and saved["digest"] == revision:
+                            obj["workspace"]["viewport"] = saved
                     if "job" in params:
                         try:
                             warning = check_job_frame(

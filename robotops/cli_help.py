@@ -91,7 +91,7 @@ NOTES = {
     "machine": "robotctl machine schema · robotctl machine list · robotctl machine inventory",
     "artifact": "robotctl artifact schema · robotctl artifact search · robotctl artifact gc --dry-run",
     "release": "robotctl release create --file recipe.json --ttl 7d · robotctl release cleanup --dry-run · robotctl release delete-plan train@r1",
-    "workspace": "robotctl workspace schema · robotctl workspace list · robotctl workspace register --file dataset.json",
+    "workspace": "robotctl workspace schema · robotctl workspace list · robotctl workspace viewer-state · robotctl workspace register --file dataset.json",
     "submit": 'A worker can run other queued jobs. To run one, stop other workers and use\n  id=$(robotctl submit job.yaml --queue-only) && robotctl worker --id "$id"',
     "worker": "The default worker processes all eligible jobs. With --id, exit codes are 0 for success, 2 for failure or cancellation, 3 for unavailable jobs or missing packages.",
     "watch": "Read progress once with --once.\n  robotctl watch ./Validation --once",

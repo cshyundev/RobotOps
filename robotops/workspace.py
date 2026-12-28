@@ -705,6 +705,27 @@ def execute(action, request, *, web=False):
         or getattr(q, "loader", None) is not None
     ):
         raise ValueError("File selection requires the local CLI")
+    if action in {"remember-view", "viewer-state"}:
+        from . import activity
+
+        if action == "viewer-state":
+            return activity.state(q)
+
+        def validate(store):
+            if q.project:
+                store.get("project", q.project)
+            else:
+                v = q.viewer
+                meta = store.get("release", v.release)
+                if (
+                    store.get("deleted", v.release, {})
+                    or meta["digest"] != v.digest
+                    or v.episode not in meta["episodes"]
+                ):
+                    raise ValueError("Unknown or stale viewport")
+
+        transact(validate)
+        return activity.remember(q)
     if action in LIFE:
         return transact(
             lambda s: lifecycle.dispatch(s, action, q, web), action not in LIFE_READ

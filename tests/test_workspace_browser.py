@@ -121,6 +121,21 @@ def test_workspace_browser(tmp_path, monkeypatch):
             )
             page.evaluate("setFrame(0)")
             page.wait_for_selector('#photos[data-frame="0"]')
+            page.locator("#signalPanel .plot-range").click()
+            bounds = page.locator("dialog[open] input[type=number]")
+            bounds.first.fill("1")
+            bounds.last.fill("3")
+            page.locator("dialog[open] form button").first.click()
+            page.check("#loop")
+            page.select_option("#speed", "2")
+            page.click('.ws-side a.chosen[href="#datasets"]')
+            page.wait_for_selector(".ws-item")
+            page.click('.ws-item[href="#data/trial@r1"]')
+            playwright.expect(page.locator("#signalPanel .plot-range")).to_have_text(
+                "1–3"
+            )
+            assert page.is_checked("#loop")
+            assert page.locator("#speed").input_value() == "2"
             page.click("#clone")
             page.fill("#viewName", "QA")
             page.click("#confirm")

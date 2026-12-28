@@ -312,3 +312,35 @@ def test_nested_source_cache_notices_membership_and_links(ws):
     file.symlink_to(root / "trial.npz")
     with pytest.raises(ValueError, match="unknown"):
         execute("sample", q)
+
+
+def test_owner_resume_is_separate_from_layout_and_source(ws, monkeypatch, tmp_path):
+    _, eid = ws
+    sel = dict(release="cup@r1", episode=eid)
+    digest = execute("manifest", dict(release="cup@r1"))["digest"]
+    state = dict(
+        **sel,
+        digest=digest,
+        row=2,
+        zoom=1.5,
+        ranges={"signal": {"first": 1, "last": 3}},
+    )
+    before = execute("inspect", sel)
+    execute("remember-view", {"viewer": state})
+    assert execute("viewer-state", sel)["viewer"]["row"] == 2
+    for change in (
+        dict(zoom=8),
+        dict(digest="a" * 64),
+        dict(episode="invalid"),
+        dict(yaw=float("nan")),
+        dict(ranges={"signal": {"first": 2, "last": 1}}),
+    ):
+        with pytest.raises(ValueError):
+            execute("remember-view", {"viewer": state | change})
+    execute("project", dict(project="review", title="Review"))
+    execute("remember-view", dict(project="review"))
+    resumed = execute("viewer-state", {})
+    assert resumed["last"] == "project" and resumed["viewer"]["row"] == 2
+    assert execute("inspect", sel) == before
+    monkeypatch.setattr(util, "STATE", tmp_path / "other")
+    assert execute("viewer-state", {})["last"] is None

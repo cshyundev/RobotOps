@@ -28,7 +28,32 @@ namespace Workspace {
     revision: number;
     notes: Note[] | null;
   }
+  interface Viewport {
+    release: string;
+    episode: string;
+    digest: string;
+    row: number;
+    yaw: number;
+    pitch: number;
+    zoom: number;
+    space: string;
+    mode: string;
+    depth: number;
+    overlay: boolean;
+    skeleton: boolean;
+    trail: string;
+    loop: boolean;
+    speed: string;
+    notes: string;
+    ranges: Signals.Ranges;
+  }
+  interface Resume {
+    last: "project" | "viewer" | null;
+    project: string | null;
+    viewer: Viewport | null;
+  }
   export interface Info {
+    viewport?: Viewport;
     layouts: Record<string, Layout[]>;
     draft: Draft;
     annotations: Note[];
@@ -184,6 +209,7 @@ namespace Workspace {
       ].includes(action)
         ? signal
         : undefined,
+      keepalive: action === "remember-view",
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -663,6 +689,7 @@ namespace Workspace {
       return;
     }
     if (tab === "artifacts" && focus) return detail(focus, p.project);
+    void api("remember-view", { project: p.project }).catch(fail);
     const project = p.project,
       links = index.link.filter((x) => x.project === project),
       reports = index.report.filter((x) => x.project === project),
@@ -1100,12 +1127,6 @@ namespace Workspace {
   // Coalesce picker changes during a slow SSH save, retaining the new
   // revision as the optimistic lock for the final selection.
   let pendingSettings: Layout | null = null;
-  const pref = () =>
-    "robotops:" +
-    (remoteMachine ? remoteMachine + ":" : "") +
-    release.release +
-    "/" +
-    eid;
   async function commit(
     tree: Tree,
     name = active.name,
@@ -1299,9 +1320,7 @@ namespace Workspace {
 
     const id = "ws:" + r.release + ":" + eid;
     const query = new URLSearchParams(location.hash.split("?")[1] || "");
-    const previous = Number(
-      query.get("row") ?? sessionStorage.getItem(pref() + ":row") ?? 0,
-    );
+    const previous = query.has("row") ? Number(query.get("row")) : null;
     const { signal } = routeController;
     await choose(id, previous, null, null, signal);
     signal.throwIfAborted();
@@ -1323,7 +1342,7 @@ namespace Workspace {
     );
     info = { ...e.workspace, frames: e.t.length };
     if (
-      query.has("row") &&
+      previous !== null &&
       (!Number.isInteger(previous) || previous < 0 || previous >= info.frames)
     )
       throw Error(ui("Check the row range."));
@@ -1351,8 +1370,10 @@ namespace Workspace {
       use(entry);
       toast(ui("Historical layout. Save a copy to edit it."));
     }
-    renderNotes();
     if (!version) use(picked ?? versions[0]);
+    restoreView(info.viewport);
+    renderNotes();
+    follow();
     const saveSettings = () => {
       const charts = Signals.settings();
       const primary = charts.signal?.series[0];
@@ -1371,6 +1392,28 @@ namespace Workspace {
       );
     };
     mounted = true;
+    lastPayload = "";
+    rememberRow();
+    const tick = window.setInterval(rememberRow, 1500);
+    signal.addEventListener("abort", () => window.clearInterval(tick), {
+      once: true,
+    });
+    let debounce = 0;
+    const schedule = () => {
+      window.clearTimeout(debounce);
+      debounce = window.setTimeout(rememberRow, 250);
+    };
+    for (const type of [
+      "change",
+      "pointerup",
+      "wheel",
+      "viewport-change",
+      "workspace-row",
+    ])
+      document.addEventListener(type, schedule, { signal, passive: true });
+    signal.addEventListener("abort", () => window.clearTimeout(debounce), {
+      once: true,
+    });
     panels.streams.addEventListener("stream-settings", saveSettings, {
       signal,
     });
@@ -1953,6 +1996,28 @@ namespace Workspace {
     stash.append(...Object.values(panels));
   }
   async function start() {
+    if (!location.hash) {
+      const [catalog, saved] = await Promise.all([
+        api<Index>("list"),
+        optional(api<Resume>("viewer-state")),
+      ]);
+      index = catalog;
+      const v = saved?.viewer;
+      const r = index.release.find((x) => x.release === v?.release);
+      const target =
+        saved?.last === "project" &&
+        index.project.some((p) => p.project === saved.project)
+          ? "project/" + saved.project
+          : saved?.last === "viewer" &&
+              v &&
+              r?.digest === v.digest &&
+              Object.hasOwn(r.episodes, v.episode)
+            ? "data/" + v.release + "/" + v.episode
+            : "";
+      if (!target) return datasets();
+      history.replaceState(null, "", "#" + target);
+      routeKey = location.hash;
+    }
     const [route, id, ep] = location.hash.slice(1).split("?")[0].split("/");
     if (route === "machines" && remoteMachine) {
       location.replace("workspace#machines");
@@ -2006,8 +2071,63 @@ robotctl mcp --probe</pre><a href="./">${ui("Open Viewer ↗")}</a></div>`,
       );
     }
   }
+  let lastPayload = "";
   function rememberRow() {
-    if (mounted && e) sessionStorage.setItem(pref() + ":row", String(i));
+    if (!mounted || !e) return;
+    const viewer: Viewport = {
+      ...selection(),
+      digest: release.digest,
+      row: i,
+      yaw: scene ? yaw : -0.78,
+      pitch: scene ? pitch : 0.35,
+      zoom: scene ? zoom : 1,
+      space: $("lensSpace").value,
+      mode: $("lensMode").value,
+      depth: Number($("lensDepth").value),
+      trail: $("trail").value,
+      overlay: $("overlayOn").checked,
+      skeleton: $("skeletonOn").checked,
+      loop: $("loop").checked,
+      speed: $("speed").value,
+      notes: filter,
+      ranges: Signals.ranges(),
+    };
+    const payload = JSON.stringify(viewer);
+    if (lastPayload === payload) return;
+    lastPayload = payload;
+    void api("remember-view", { viewer }).catch((err) => {
+      if (!cancelled(err) && lastPayload === payload) {
+        lastPayload = "";
+        fail(err);
+      }
+    });
+  }
+  function restoreView(v?: Viewport) {
+    if (v?.digest !== release.digest) v = undefined;
+    $("loop").checked = v?.loop ?? false;
+    $("speed").value = v?.speed ?? "1";
+    $("trail").value = v?.trail ?? "30";
+    $("overlayOn").checked = v?.overlay ?? true;
+    $("skeletonOn").checked = v?.skeleton ?? true;
+    $("lensDepth").value = String(v?.depth ?? 25);
+    $("lensMode").value = v?.mode ?? "image";
+    filter = v?.notes ?? "all";
+    Signals.restoreRanges(v?.ranges);
+    if (scene && v) {
+      if (
+        v.space &&
+        [...$("lensSpace").options].some((x) => x.value === v.space)
+      ) {
+        $("lensSpace").value = v.space;
+        setSpace();
+      }
+      yaw = v.yaw;
+      pitch = v.pitch;
+      zoom = v.zoom;
+    }
+    redrawProjections();
+    graph();
+    render();
   }
   function detach() {
     rememberRow();
@@ -2060,5 +2180,8 @@ robotctl mcp --probe</pre><a href="./">${ui("Open Viewer ↗")}</a></div>`,
   initialize();
   window.addEventListener("hashchange", navigate);
   window.addEventListener("pagehide", rememberRow);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) rememberRow();
+  });
   void navigate();
 }

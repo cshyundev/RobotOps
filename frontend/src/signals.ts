@@ -2,6 +2,7 @@
 // relative seconds only for display, like the viewer's original signal picker.
 namespace Signals {
   type Id = "signal" | "signal2" | "signal3";
+  export type Ranges = Partial<Record<Id, { first: number; last: number }>>;
   interface Series {
     signal: string;
     axis: number;
@@ -71,6 +72,8 @@ namespace Signals {
     private legend: HTMLElement;
     private compare: HTMLButtonElement;
     private lines: ReturnType<typeof column>[] = [];
+    window?: { first: number; last: number };
+    private rangeButton = el("button", "", "plot-range");
     private cache: HTMLCanvasElement | null = null;
     private bounds: [number, number][] = [];
     private numbers: HTMLElement[] = [];
@@ -88,13 +91,90 @@ namespace Signals {
       this.compare.onclick = () => picker(this);
       this.channel.onchange = () => this.select(0);
       this.axis.onchange = () => this.select(Number(this.axis.value));
+      if (location.pathname.endsWith("/workspace")) {
+        panel.querySelector(".plot-range")?.remove();
+        this.compare.after(this.rangeButton);
+        this.rangeButton.onclick = () => this.pickRange();
+      }
       this.plot.onclick = (ev) => {
+        const { first, last } = this.window ?? { first: 0, last: n - 1 };
         stop();
         setFrame(
-          ((ev.offsetX - 16) / Math.max(1, this.plot.clientWidth - 32)) *
-            (n - 1),
+          first +
+            Math.max(
+              0,
+              Math.min(
+                1,
+                (ev.offsetX - 16) / Math.max(1, this.plot.clientWidth - 32),
+              ),
+            ) *
+              (last - first),
         );
       };
+    }
+    range(value?: Ranges[Id]) {
+      this.window =
+        value &&
+        value.first < value.last &&
+        value.last < n &&
+        (value.first || value.last !== n - 1)
+          ? value
+          : undefined;
+      this.cache = null;
+      this.rangeButton.disabled = n < 2;
+      this.rangeButton.textContent = this.window
+        ? `${this.window.first}–${this.window.last}`
+        : isKorean
+          ? "범위"
+          : "Range";
+      this.rangeButton.title = isKorean
+        ? "그래프 표시 구간"
+        : "Visible row range";
+    }
+    private pickRange() {
+      stop();
+      const box = el("dialog", undefined, "dock-dialog"),
+        form = el("form");
+      const { first, last } = this.window ?? { first: 0, last: n - 1 };
+      const field = (label: string, v: number) => {
+        const item = el("label", label),
+          input = el("input");
+        input.type = "number";
+        input.required = true;
+        input.min = "0";
+        input.max = String(n - 1);
+        input.value = String(v);
+        item.append(input);
+        form.append(item);
+        return input;
+      };
+      const lo = field(isKorean ? "시작 행" : "First row", first),
+        hi = field(isKorean ? "끝 행" : "Last row", last);
+      const sync = () => {
+        lo.max = String(hi.valueAsNumber - 1);
+        hi.min = String(lo.valueAsNumber + 1);
+      };
+      lo.oninput = hi.oninput = sync;
+      sync();
+      const apply = el("button", isKorean ? "적용" : "Apply"),
+        all = el("button", isKorean ? "전체" : "All rows");
+      const update = (v?: Ranges[Id]) => {
+        this.range(v);
+        this.draw();
+        box.close();
+        document.dispatchEvent(new Event("viewport-change"));
+      };
+      form.onsubmit = (ev) => {
+        ev.preventDefault();
+        update({ first: lo.valueAsNumber, last: hi.valueAsNumber });
+      };
+      all.type = "button";
+      all.onclick = () => update();
+      form.append(apply, all);
+      box.append(form);
+      box.onclose = () => box.remove();
+      document.body.append(box);
+      box.showModal();
     }
     private select(axis: number) {
       // Replacing the primary trace preserves other comparisons.
@@ -222,7 +302,9 @@ namespace Signals {
       }
       const series = this.spec.series;
       const primary = series.findIndex((s) => !s.hidden);
-      const x = (k: number) => 16 + ((w - 32) * k) / Math.max(1, n - 1);
+      const { first, last } = this.window ?? { first: 0, last: n - 1 };
+      const x = (k: number) =>
+        16 + ((w - 32) * (k - first)) / Math.max(1, last - first);
       const y = (v: number, j: number) => {
         const [lo, hi] = this.bounds[j],
           f = Number.isFinite(hi - lo) ? 1 : 0.5;
@@ -244,29 +326,37 @@ namespace Signals {
           c.lineWidth = 1.5;
           c.beginPath();
           let on = false;
-          line.data.forEach((v, k) => {
+          for (let k = first; k <= last; k++) {
+            const v = line.data[k];
             if (v === null || !Number.isFinite(v)) {
               on = false;
-              return;
+              continue;
             }
             c[on ? "lineTo" : "moveTo"](x(k), y(v, j));
             on = true;
-          });
+          }
           c.stroke();
           if (j === primary) {
             c.fillStyle = "#ffb966";
             for (const k of issues)
-              if (Number.isFinite(line.data[k]))
+              if (k >= first && k <= last && Number.isFinite(line.data[k]))
                 c.fillRect(x(k) - 1, y(line.data[k]!, j) - 2, 4, 4);
           }
         });
       });
       ctx.fillStyle = "#e1f5ef";
-      ctx.fillRect(x(i), 6, 1, h - 12);
+      if (i >= first && i <= last) ctx.fillRect(x(i), 6, 1, h - 12);
       lines.forEach((line, j) => {
         const v = line.data[i];
         if (this.numbers[j]) this.numbers[j].textContent = line.at(i);
-        if (series[j].hidden || v === null || !Number.isFinite(v)) return;
+        if (
+          i < first ||
+          i > last ||
+          series[j].hidden ||
+          v === null ||
+          !Number.isFinite(v)
+        )
+          return;
         ctx.fillStyle = colors[j];
         ctx.beginPath();
         ctx.arc(x(i), y(v, j), 3.5, 0, Math.PI * 2);
@@ -408,6 +498,14 @@ namespace Signals {
       signal3: charts.get("signal3")!.panel,
     };
   }
+  export function ranges(): Ranges {
+    return Object.fromEntries(
+      [...charts].filter(([, c]) => c.window).map(([id, c]) => [id, c.window]),
+    );
+  }
+  export function restoreRanges(values: Ranges = {}) {
+    charts.forEach((c, id) => c.range(values[id]));
+  }
   export function settings(): Settings {
     return Object.fromEntries(
       [...charts]
@@ -429,6 +527,7 @@ namespace Signals {
   let keys: string[] = [];
   export function load(sorted: string[]) {
     keys = sorted;
+    restoreRanges();
     ids.forEach((id, index) => charts.get(id)!.configure(keys, index));
     if (!location.pathname.endsWith("/workspace")) {
       try {
