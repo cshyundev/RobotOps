@@ -49,6 +49,10 @@ namespace Dock {
     }
   });
 
+  export function unmount() {
+    resize.disconnect();
+  }
+
   export function mount(
     root: HTMLElement,
     tree: Tree,

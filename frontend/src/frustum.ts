@@ -192,7 +192,11 @@ const Frustum = (() => {
   }
   function dispose(group: THREE.Object3D) {
     group.traverse((x) => {
-      if (x instanceof THREE.Mesh || x instanceof THREE.Line) {
+      if (
+        x instanceof THREE.Mesh ||
+        x instanceof THREE.Line ||
+        x instanceof THREE.Points
+      ) {
         x.geometry.dispose();
         const materials: THREE.Material[] = Array.isArray(x.material)
           ? x.material

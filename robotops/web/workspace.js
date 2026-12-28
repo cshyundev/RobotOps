@@ -34,12 +34,29 @@ var Workspace;
     };
     const stash = el("div"), deck = node(".deck"), caption = el("div", undefined, "ws-caption");
     let timeout = 0;
+    let routeController = new AbortController();
+    let mounted = false, navigateAfterSave = false;
+    const scrollPositions = new Map();
+    let routeKey = "";
+    const cancelled = (err) => err instanceof DOMException && err.name === "AbortError";
+    async function optional(result) {
+        try {
+            return await result;
+        }
+        catch (err) {
+            if (cancelled(err))
+                throw err;
+            return null;
+        }
+    }
     function toast(s) {
         clearTimeout(timeout);
         notice.textContent = s;
         timeout = window.setTimeout(() => (notice.textContent = ""), 5000);
     }
     function fail(reason) {
+        if (cancelled(reason))
+            return;
         const msg = reason instanceof Error ? reason.message : String(reason);
         if (dialog.open)
             node(".ws-problem").textContent = msg;
@@ -47,7 +64,24 @@ var Workspace;
             toast(msg);
     }
     async function api(action, body = {}) {
+        const { signal } = routeController;
         const r = await fetch("workspace/" + action, {
+            signal: [
+                "list",
+                "manifest",
+                "inspect",
+                "verify",
+                "primitive",
+                "notifications",
+                "release-list",
+                "cleanup",
+                "machine/list",
+                "machine/inventory",
+                "artifact/search",
+                "artifact/preview",
+            ].includes(action)
+                ? signal
+                : undefined,
             method: "POST",
             headers: {
                 "Content-Type": "application/json",
@@ -59,6 +93,7 @@ var Workspace;
             body: JSON.stringify(body),
         });
         const data = await r.json();
+        signal.throwIfAborted();
         if (!r.ok)
             throw Error(data.error || "Workspace request failed");
         return data;
@@ -89,11 +124,12 @@ var Workspace;
     }
     function go(path) {
         if (location.hash === "#" + path)
-            location.reload();
+            void navigate();
         else
             location.hash = path;
     }
     function shell(title, content, tabs = "", wide = false) {
+        app.inert = false;
         const section = location.hash === "#machines"
             ? "machines"
             : location.hash.startsWith("#project")
@@ -124,7 +160,7 @@ var Workspace;
  ${Releases.controls()}${rows.length ? rows.map((d) => datasetRow(rel(d.release))).join("") : `<div class="ws-box"><h2>${ui("Register your first dataset")}</h2><p>${ui("Select catalog recordings or provide a local path via the CLI. Sources stay unchanged.")}</p><code>robotctl workspace register --file dataset.json</code></div>`}`);
         void Releases.machines().catch(fail);
         click("catalogAdd", async () => {
-            const { episodes } = await get(ownerPath("catalog?details=1"));
+            const { episodes } = await get(ownerPath("catalog?details=1"), routeController.signal);
             modal(ui("Publish first release from catalog"), input("ds", ui("Dataset ID (letters, numbers, _ or -)")) +
                 input("name", ui("Name")) +
                 `<label>${ui("Select one or more recordings")}<select multiple id="sources">${episodes.map((d) => opt(d.id, d.title + " / " + d.id)).join("")}</select></label><p>${ui("Calculates full hashes for the selection and calibration files. Register new files with add on their host.")}</p>`, async () => {
@@ -262,7 +298,15 @@ var Workspace;
             camera.updateProjectionMatrix();
             draw();
         });
-        document.addEventListener("cloud-style", draw);
+        routeController.signal.addEventListener("abort", () => {
+            obs.disconnect();
+            g.dispose();
+            dots.material.dispose();
+            renderer.dispose();
+        }, { once: true });
+        document.addEventListener("cloud-style", draw, {
+            signal: routeController.signal,
+        });
         obs.observe(canvas);
         canvas.onpointerdown = (ev) => canvas.setPointerCapture(ev.pointerId);
         canvas.onpointermove = (ev) => {
@@ -447,7 +491,7 @@ var Workspace;
                     release: r.release,
                     previous: links.find((x) => x.dataset === r.dataset)?.release,
                 });
-                location.reload();
+                void navigate();
             }, ui("Confirm links")));
         if (tab === "runs" || tab === "home")
             click("addRun", () => modal(ui("Register run"), input("study", ui("Experiment")) +
@@ -475,7 +519,7 @@ var Workspace;
                         ...node("#inputs").selectedOptions,
                     ].map((o) => o.value),
                 });
-                location.reload();
+                void navigate();
             }));
     }
     const selection = () => ({ release: release.release, episode: eid });
@@ -773,6 +817,8 @@ var Workspace;
         finally {
             writing = false;
             node("#layoutPick").disabled = false;
+            if (navigateAfterSave)
+                queueMicrotask(navigate);
         }
     }
     function use(l, rebuild = true, apply = true) {
@@ -842,11 +888,14 @@ var Workspace;
         shell(r.title, `<div id="workspaceTools" class="ws-tools"></div><div id="board"><p>${ui("Verifying release against sources…")}</p></div>`, tabs(false), true);
         const stage = node(".ws-wide");
         stage.append($("error"), deck);
-        deck.insertBefore(el("div"), $("scrub")).id = "noteTrack";
+        if (!document.getElementById("noteTrack"))
+            deck.insertBefore(el("div"), $("scrub")).id = "noteTrack";
         const id = "ws:" + r.release + ":" + eid;
         const query = new URLSearchParams(location.hash.split("?")[1] || "");
         const previous = Number(query.get("row") ?? sessionStorage.getItem(pref() + ":row") ?? 0);
-        await choose(id, previous);
+        const { signal } = routeController;
+        await choose(id, previous, null, null, signal);
+        signal.throwIfAborted();
         if (!e || e.id !== id)
             throw Error($("error").textContent || ui("Could not open recording."));
         if (!e.workspace)
@@ -901,14 +950,20 @@ var Workspace;
                 charts,
             }, true);
         };
-        panels.streams.addEventListener("stream-settings", saveSettings);
-        $("camera").addEventListener("change", saveSettings);
-        document.addEventListener("signal-settings", saveSettings);
-        document.addEventListener("workspace-row", follow);
-        window.addEventListener("pagehide", () => sessionStorage.setItem(pref() + ":row", String(i)));
-        new MutationObserver(follow).observe($("photos"), {
+        mounted = true;
+        panels.streams.addEventListener("stream-settings", saveSettings, {
+            signal,
+        });
+        $("camera").addEventListener("change", saveSettings, { signal });
+        document.addEventListener("signal-settings", saveSettings, { signal });
+        document.addEventListener("workspace-row", follow, { signal });
+        const observer = new MutationObserver(follow);
+        observer.observe($("photos"), {
             attributes: true,
             attributeFilter: ["data-frame"],
+        });
+        signal.addEventListener("abort", () => observer.disconnect(), {
+            once: true,
         });
     }
     function resources({ metrics: m }) {
@@ -995,7 +1050,7 @@ var Workspace;
                 machine: value("machineName"),
                 host: value("machineHost"),
             });
-            location.reload();
+            void navigate();
         }, ui("Register")));
         all.forEach(({ machine, enabled }, i) => {
             const act = async (action) => {
@@ -1003,7 +1058,7 @@ var Workspace;
                     toast(machine + ui(" · Requesting…"));
                     await api("machine/" + action, { machine });
                 }
-                location.reload();
+                void navigate();
             };
             click("sync" + i, () => act(enabled ? "sync" : "connect"));
             if (i && enabled) {
@@ -1062,7 +1117,7 @@ var Workspace;
         const state = (r) => `<span class="life-status ${r.pending ? "pending" : html(r.status)}">${html(labels[r.pending ? "pending" : r.status])}</span>`;
         const policy = () => api("release-defaults");
         const body = (r) => ({ release: r.release });
-        const reload = () => location.reload();
+        const reload = () => void navigate();
         const times = (r) => `<p>${tr("Created", "생성")} ${date(r.created)}　·　${tr("Last use", "최근 사용")} ${date(r.last_used)}　·　${tr("Expires", "만료")} ${date(r.expires)}</p>`;
         Releases.controls = () => `<div class="life-nav">${link("datasets", tr("All", "전체"))}${link("sources", tr("Sources", "원본"))}${link("releases", tr("Releases", "릴리스"))}${link("cleanup", tr("Cleanup", "정리"))}${link("history", tr("Deleted", "삭제 기록"))}<select id="lifeHost" aria-label="Machine">${opt(remoteMachine || "", host())}</select></div>`;
         async function machines() {
@@ -1093,7 +1148,7 @@ var Workspace;
         }
         Releases.machines = machines;
         async function fields() {
-            const p = await policy().catch(() => null);
+            const p = await optional(policy());
             if (!p)
                 return "";
             return (input("lifeTTL", tr("Keep for idle days (7d), until YYYY-MM-DD, or forever", "미사용 기한(7d), 만료일(YYYY-MM-DD) 또는 forever"), p.days + "d") +
@@ -1239,8 +1294,10 @@ var Workspace;
             result.items.forEach((x) => click("notice" + x.id, () => manage(x.release)));
         }
         async function badge() {
-            const result = await api("notifications");
             const b = node("#lifeAlerts");
+            const result = await api("notifications");
+            if (!b?.isConnected)
+                return;
             b.textContent =
                 tr("Alerts", "알림") + (result.unread ? " · " + result.unread : "");
             b.classList.toggle("life-unread", !!result.unread);
@@ -1249,8 +1306,10 @@ var Workspace;
             click("lifeAlerts", inbox);
             if (node("#manageRelease"))
                 click("manageRelease", () => manage(release.release));
-            void badge().catch(() => {
-                node("#lifeAlerts").hidden = true;
+            const button = node("#lifeAlerts");
+            void badge().catch((err) => {
+                if (!cancelled(err))
+                    button.hidden = true;
             });
         }
         Releases.attach = attach;
@@ -1261,7 +1320,7 @@ var Workspace;
         Releases.refresh = refresh;
     })(Releases || (Releases = {}));
     window.setInterval(Releases.refresh, 60000);
-    async function start() {
+    function initialize() {
         const home = node(".frame");
         document.title = "RobotOps Workspace";
         stash.hidden = true;
@@ -1270,19 +1329,20 @@ var Workspace;
         node("header").style.display = "none";
         document.body.append(app, stash, dialog, notice);
         stash.append(...Object.values(panels));
+    }
+    async function start() {
         const [route, id, ep] = location.hash.slice(1).split("?")[0].split("/");
         if (route === "machines" && remoteMachine) {
             location.replace("workspace#machines");
             return;
         }
-        index = await api("list");
         if (route === "machines")
             return machines();
         if (["releases", "history", "cleanup"].includes(route))
             return Releases.page(route);
         if (route === "settings") {
             const paths = await api("settings");
-            const loaders = await api("loaders").catch(() => null);
+            const loaders = await optional(api("loaders"));
             shell(ui("Settings"), `<h1>${remoteMachine ? html(remoteMachine) : ui("Local")} ${ui("workspace")}</h1><div class="ws-box"><h2>${ui("Language and appearance")}</h2>${Preferences.button}</div><div class="ws-box"><h2>${ui("Storage")}</h2>${btn("lifeSettings", isKorean ? "릴리스 보관 설정" : "Release defaults")}${pre(paths)}<p>${ui("RobotOps reads external sources and stores projects, releases, drafts and layouts in SQLite on their host.")}</p></div>
         ${loaders
                 ? `<div class="ws-box"><h2>${ui("Dataset loaders")}</h2>${pre(loaders)}<pre>robotctl loader schema
@@ -1296,6 +1356,10 @@ robotctl mcp --probe</pre><a href="./">${ui("Open Viewer ↗")}</a></div>`);
         }
         if (route === "artifacts")
             return globalResults();
+        // Episode membership is immutable. The episode endpoint revalidates the
+        // release and returns live drafts and layouts even when the index is reused.
+        if (route !== "data" || !index?.release.some((r) => r.release === id))
+            index = await api("list");
         if (route === "artifact")
             return detail(id, ep);
         if (route === "projects" || route === "project")
@@ -1312,11 +1376,68 @@ robotctl mcp --probe</pre><a href="./">${ui("Open Viewer ↗")}</a></div>`);
             await viewer();
         }
         catch (error) {
+            if (cancelled(error))
+                return;
+            detach();
             shell(release.title, `<div class="ws-box"><h2>${ui("Could not open recording.")}</h2><p>${html(error)}</p>${link("lineage/" + id + "/" + eid, ui("Check sources in Lineage"))}</div>`, tabs(false));
         }
     }
-    window.addEventListener("hashchange", () => location.reload());
-    start().catch((err) => {
-        app.innerHTML = `<div class="ws-content"><a href="workspace#machines">← Machines</a>　${link("datasets", "Datasets")}<p>${html(err)}</p></div>`;
-    });
+    function rememberRow() {
+        if (mounted && e)
+            sessionStorage.setItem(pref() + ":row", String(i));
+    }
+    function detach() {
+        rememberRow();
+        mounted = false;
+        routeController.abort();
+        routeController = new AbortController();
+        Dock.unmount();
+        leaveRecording();
+        track = undefined;
+        filter = "all";
+        for (const open of document.querySelectorAll("dialog[open]"))
+            open.close();
+        dialog.replaceChildren();
+        stash.append($("error"), deck, ...Object.values(panels));
+        node("#noteTrack")?.replaceChildren();
+        caption.textContent = "";
+        panels.notes.replaceChildren();
+        panels.streams.replaceChildren();
+        panels.values.replaceChildren();
+    }
+    async function navigate() {
+        if (writing || pendingSettings) {
+            navigateAfterSave = true;
+            return;
+        }
+        navigateAfterSave = false;
+        const body = app.querySelector(".ws-body");
+        if (body) {
+            scrollPositions.set(routeKey, body.scrollTop);
+            if (scrollPositions.size > 64)
+                scrollPositions.delete(scrollPositions.keys().next().value);
+        }
+        routeKey = location.hash;
+        detach();
+        app.inert = true;
+        const { signal } = routeController;
+        try {
+            await start();
+            if (signal.aborted)
+                return;
+            const current = app.querySelector(".ws-body");
+            if (current)
+                current.scrollTop = scrollPositions.get(routeKey) ?? 0;
+        }
+        catch (err) {
+            if (signal.aborted || cancelled(err))
+                return;
+            app.inert = false;
+            app.innerHTML = `<div class="ws-content"><a href="workspace#machines">← Machines</a>　${link("datasets", "Datasets")}<p>${html(err)}</p></div>`;
+        }
+    }
+    initialize();
+    window.addEventListener("hashchange", navigate);
+    window.addEventListener("pagehide", rememberRow);
+    void navigate();
 })(Workspace || (Workspace = {}));

@@ -13,8 +13,9 @@ const opts = (id, items) => $(id).replaceChildren(...items.map(([k, v]) => new O
 function query(fields) {
     return new URLSearchParams(Object.entries(fields).map(([k, v]) => [k, String(v)]));
 }
-async function get(path) {
-    const r = await fetch(path), j = await r.json();
+async function get(path, signal) {
+    const r = await fetch(path, { signal }), j = await r.json();
+    signal?.throwIfAborted();
     if (!r.ok)
         throw Error(diagnostic(j.error || String(r.status)));
     return j;
@@ -85,7 +86,7 @@ function list() {
         return b;
     }));
 }
-async function choose(id, at = null, camName = null, reference = null) {
+async function choose(id, at = null, camName = null, reference = null, signal) {
     const tag = ++request;
     stop(false);
     clearTimeout(timer);
@@ -112,7 +113,7 @@ async function choose(id, at = null, camName = null, reference = null) {
     $("title").textContent = ui("Loading…");
     try {
         const path = uri("episode", id) + (reference ? "&" + query(reference) : "");
-        let obj = await get(path);
+        let obj = await get(path, signal);
         if (tag !== request)
             return;
         if (at !== null &&
@@ -170,7 +171,7 @@ async function choose(id, at = null, camName = null, reference = null) {
             ? at
             : (issues[0] ?? Math.floor(n * 0.35)));
         if (e.robot && (scene || e.calibration.items.length)) {
-            const d = await get(uri("mesh", id) + "&rev=" + e.revision);
+            const d = await get(uri("mesh", id) + "&rev=" + e.revision, signal);
             if (tag !== request)
                 return;
             rig = d;
@@ -851,6 +852,42 @@ function redrawProjections() {
 for (const id of ["overlayOn", "skeletonOn", "trail"])
     $(id).onchange = redrawProjections;
 let drawStreams;
+// Detach session data but retain the WebGL renderer and its context.
+function leaveRecording() {
+    ++request;
+    stop(false);
+    clearTimeout(timer);
+    cancelPhotos();
+    e = null;
+    photos = [];
+    n = i = 0;
+    clockOK = false;
+    issues = [];
+    plots = [];
+    labelFrames = [];
+    rig = null;
+    handLines = [];
+    markerLayer = null;
+    drawStreams = undefined;
+    styleScene.length = 0;
+    lenses = [];
+    localLens = null;
+    meshes = [];
+    dots = [];
+    if (scene) {
+        Frustum.dispose(scene);
+        if (world !== scene)
+            world.clear();
+        scene.clear();
+        scene = null;
+        gl.renderLists.dispose();
+        gl.domElement.style.display = "none";
+    }
+    $("photos").replaceChildren();
+    delete $("photos").dataset.frame;
+    $("cameraStatus").textContent = "";
+    $("error").textContent = "";
+}
 function sceneInit() {
     drawStreams = undefined;
     const ep = current();

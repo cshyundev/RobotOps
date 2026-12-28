@@ -26,7 +26,8 @@ def test_workspace_browser(tmp_path, monkeypatch):
         t=np.arange(5),
         reward=np.arange(5.0),
         grip=np.arange(10.0).reshape(5, 2),
-        left=np.zeros((5, 24, 32, 3), dtype=np.uint8),
+        left=np.zeros((5, 360, 640, 3), dtype=np.uint8),
+        right=np.full((5, 360, 640, 3), 100, dtype=np.uint8),
     )
     monkeypatch.setattr(jobs, "ROOT", util.STATE / "jobs")
     key = jobs.submit(
@@ -90,8 +91,36 @@ def test_workspace_browser(tmp_path, monkeypatch):
             ).to_be_visible()
             playwright.expect(sidebar.locator('a[href^="#data/"]')).to_have_count(0)
             playwright.expect(sidebar).not_to_contain_text("공용 데이터셋")
+            # Leave while a slow episode is still in flight. Its completion
+            # must not replace the destination or reload the document.
+            page.evaluate("window.navigationProbe = 1")
+            held = []
+            page.route("**/episode?*", lambda route: held.append(route), times=1)
+            with page.expect_request("**/episode?*"):
+                page.click('.ws-item[href="#data/trial@r1"]')
+            page.click('.ws-side a.chosen[href="#datasets"]')
+            page.wait_for_selector(".ws-item")
+            held[0].continue_()
+            assert page.evaluate("window.navigationProbe") == 1
             page.click('.ws-item[href="#data/trial@r1"]')
             page.wait_for_selector('#board [data-panel="image"]')
+            # Playback previews and precise seeks use separate cache entries.
+            page.wait_for_selector('#photos[data-frame="0"]')
+            with page.expect_request("**/frames?*preview=1*") as batch:
+                page.click("#play")
+            assert batch.value.url.count("&cam=") == 2
+            page.wait_for_selector('#photos[data-frame="1"]')
+            assert page.evaluate("photos.every(p => p.im.naturalWidth === 576)")
+            with page.expect_request("**/frames?*preview=0*"):
+                page.click("#play")
+            playwright.expect(page.locator("#photos img").first).to_have_js_property(
+                "naturalWidth", 640
+            )
+            assert page.evaluate(
+                "photos.every(p => p.frame === i && p.im.naturalWidth === 640)"
+            )
+            page.evaluate("setFrame(0)")
+            page.wait_for_selector('#photos[data-frame="0"]')
             page.click("#clone")
             page.fill("#viewName", "QA")
             page.click("#confirm")
@@ -140,8 +169,17 @@ def test_workspace_browser(tmp_path, monkeypatch):
             page.select_option("#anchor", "signal")
             page.click("#confirm")
             saved(9)
-            page.select_option("[data-panel=signal2] .channel", "grip")
+            # Navigation waits for both the current write and a coalesced edit.
+            writes = []
+            page.route(
+                "**/workspace/layout", lambda route: writes.append(route), times=1
+            )
+            with page.expect_request("**/workspace/layout"):
+                page.select_option("[data-panel=signal2] .channel", "grip")
             page.select_option("[data-panel=signal2] .dim", "1")
+            page.click('.ws-side a.chosen[href="#datasets"]')
+            writes[0].continue_()
+            page.click('.ws-item[href="#data/trial@r1"]')
             saved(11)
             page.reload()
             saved(11)

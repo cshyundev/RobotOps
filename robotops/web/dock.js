@@ -29,6 +29,10 @@ var Dock;
             render();
         }
     });
+    function unmount() {
+        resize.disconnect();
+    }
+    Dock.unmount = unmount;
     function mount(root, tree, panels, stash, commit, follow = () => { }) {
         let expanded = null;
         function dock(src, target, zone) {

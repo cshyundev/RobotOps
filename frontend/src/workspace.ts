@@ -139,18 +139,51 @@ namespace Workspace {
     deck = node(".deck"),
     caption = el("div", undefined, "ws-caption");
   let timeout = 0;
+  let routeController = new AbortController();
+  let mounted = false,
+    navigateAfterSave = false;
+  const scrollPositions = new Map<string, number>();
+  let routeKey = "";
+  const cancelled = (err: unknown) =>
+    err instanceof DOMException && err.name === "AbortError";
+  async function optional<T>(result: Promise<T>) {
+    try {
+      return await result;
+    } catch (err) {
+      if (cancelled(err)) throw err;
+      return null;
+    }
+  }
   function toast(s: string) {
     clearTimeout(timeout);
     notice.textContent = s;
     timeout = window.setTimeout(() => (notice.textContent = ""), 5000);
   }
   function fail(reason: unknown) {
+    if (cancelled(reason)) return;
     const msg = reason instanceof Error ? reason.message : String(reason);
     if (dialog.open) node(".ws-problem").textContent = msg;
     else toast(msg);
   }
   async function api<T>(action: string, body: unknown = {}): Promise<T> {
+    const { signal } = routeController;
     const r = await fetch("workspace/" + action, {
+      signal: [
+        "list",
+        "manifest",
+        "inspect",
+        "verify",
+        "primitive",
+        "notifications",
+        "release-list",
+        "cleanup",
+        "machine/list",
+        "machine/inventory",
+        "artifact/search",
+        "artifact/preview",
+      ].includes(action)
+        ? signal
+        : undefined,
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -162,6 +195,7 @@ namespace Workspace {
       body: JSON.stringify(body),
     });
     const data = await r.json();
+    signal.throwIfAborted();
     if (!r.ok) throw Error(data.error || "Workspace request failed");
     return data;
   }
@@ -191,10 +225,11 @@ namespace Workspace {
     if (!dialog.open) dialog.showModal();
   }
   function go(path: string) {
-    if (location.hash === "#" + path) location.reload();
+    if (location.hash === "#" + path) void navigate();
     else location.hash = path;
   }
   function shell(title: string, content: string, tabs = "", wide = false) {
+    app.inert = false;
     const section =
       location.hash === "#machines"
         ? "machines"
@@ -232,6 +267,7 @@ namespace Workspace {
     click("catalogAdd", async () => {
       const { episodes } = await get<{ episodes: EpisodeInfo[] }>(
         ownerPath("catalog?details=1"),
+        routeController.signal,
       );
       modal(
         ui("Publish first release from catalog"),
@@ -465,7 +501,19 @@ namespace Workspace {
       camera.updateProjectionMatrix();
       draw();
     });
-    document.addEventListener("cloud-style", draw);
+    routeController.signal.addEventListener(
+      "abort",
+      () => {
+        obs.disconnect();
+        g.dispose();
+        dots.material.dispose();
+        renderer.dispose();
+      },
+      { once: true },
+    );
+    document.addEventListener("cloud-style", draw, {
+      signal: routeController.signal,
+    });
     obs.observe(canvas);
     canvas.onpointerdown = (ev) => canvas.setPointerCapture(ev.pointerId);
     canvas.onpointermove = (ev) => {
@@ -711,7 +759,7 @@ namespace Workspace {
               release: r.release,
               previous: links.find((x) => x.dataset === r.dataset)?.release,
             });
-            location.reload();
+            void navigate();
           },
           ui("Confirm links"),
         ),
@@ -746,7 +794,7 @@ namespace Workspace {
                 ...node<HTMLSelectElement>("#inputs").selectedOptions,
               ].map((o) => o.value),
             });
-            location.reload();
+            void navigate();
           },
         ),
       );
@@ -1120,6 +1168,7 @@ namespace Workspace {
     } finally {
       writing = false;
       node<HTMLSelectElement>("#layoutPick").disabled = false;
+      if (navigateAfterSave) queueMicrotask(navigate);
     }
   }
   function use(l: Layout, rebuild = true, apply = true) {
@@ -1245,14 +1294,17 @@ namespace Workspace {
     );
     const stage = node(".ws-wide");
     stage.append($("error"), deck);
-    deck.insertBefore(el("div"), $("scrub")).id = "noteTrack";
+    if (!document.getElementById("noteTrack"))
+      deck.insertBefore(el("div"), $("scrub")).id = "noteTrack";
 
     const id = "ws:" + r.release + ":" + eid;
     const query = new URLSearchParams(location.hash.split("?")[1] || "");
     const previous = Number(
       query.get("row") ?? sessionStorage.getItem(pref() + ":row") ?? 0,
     );
-    await choose(id, previous);
+    const { signal } = routeController;
+    await choose(id, previous, null, null, signal);
+    signal.throwIfAborted();
     if (!e || e.id !== id)
       throw Error($("error").textContent || ui("Could not open recording."));
     if (!e.workspace) throw Error("No pinned selection");
@@ -1318,16 +1370,20 @@ namespace Workspace {
         true,
       );
     };
-    panels.streams.addEventListener("stream-settings", saveSettings);
-    $("camera").addEventListener("change", saveSettings);
-    document.addEventListener("signal-settings", saveSettings);
-    document.addEventListener("workspace-row", follow);
-    window.addEventListener("pagehide", () =>
-      sessionStorage.setItem(pref() + ":row", String(i)),
-    );
-    new MutationObserver(follow).observe($("photos"), {
+    mounted = true;
+    panels.streams.addEventListener("stream-settings", saveSettings, {
+      signal,
+    });
+    $("camera").addEventListener("change", saveSettings, { signal });
+    document.addEventListener("signal-settings", saveSettings, { signal });
+    document.addEventListener("workspace-row", follow, { signal });
+    const observer = new MutationObserver(follow);
+    observer.observe($("photos"), {
       attributes: true,
       attributeFilter: ["data-frame"],
+    });
+    signal.addEventListener("abort", () => observer.disconnect(), {
+      once: true,
     });
   }
   interface Machine {
@@ -1480,7 +1536,7 @@ namespace Workspace {
             machine: value("machineName"),
             host: value("machineHost"),
           });
-          location.reload();
+          void navigate();
         },
         ui("Register"),
       ),
@@ -1491,7 +1547,7 @@ namespace Workspace {
           toast(machine + ui(" · Requesting…"));
           await api("machine/" + action, { machine });
         }
-        location.reload();
+        void navigate();
       };
       click("sync" + i, () => act(enabled ? "sync" : "connect"));
       if (i && enabled) {
@@ -1609,7 +1665,7 @@ namespace Workspace {
       `<span class="life-status ${r.pending ? "pending" : html(r.status)}">${html(labels[r.pending ? "pending" : r.status])}</span>`;
     const policy = () => api<Policy>("release-defaults");
     const body = (r: Entry) => ({ release: r.release });
-    const reload = () => location.reload();
+    const reload = () => void navigate();
     const times = (r: Entry) =>
       `<p>${tr("Created", "생성")} ${date(r.created)}　·　${tr("Last use", "최근 사용")} ${date(r.last_used)}　·　${tr("Expires", "만료")} ${date(r.expires)}</p>`;
     export const controls = () =>
@@ -1646,7 +1702,7 @@ namespace Workspace {
         ?.classList.add("on");
     }
     export async function fields() {
-      const p = await policy().catch(() => null);
+      const p = await optional(policy());
       if (!p) return "";
       return (
         input(
@@ -1864,8 +1920,9 @@ namespace Workspace {
       );
     }
     async function badge() {
-      const result = await api<Inbox>("notifications");
       const b = node("#lifeAlerts");
+      const result = await api<Inbox>("notifications");
+      if (!b?.isConnected) return;
       b.textContent =
         tr("Alerts", "알림") + (result.unread ? " · " + result.unread : "");
       b.classList.toggle("life-unread", !!result.unread);
@@ -1874,8 +1931,9 @@ namespace Workspace {
       click("lifeAlerts", inbox);
       if (node("#manageRelease"))
         click("manageRelease", () => manage(release.release));
-      void badge().catch(() => {
-        node("#lifeAlerts").hidden = true;
+      const button = node("#lifeAlerts");
+      void badge().catch((err) => {
+        if (!cancelled(err)) button.hidden = true;
       });
     }
     export function refresh() {
@@ -1884,7 +1942,7 @@ namespace Workspace {
   }
 
   window.setInterval(Releases.refresh, 60000);
-  async function start() {
+  function initialize() {
     const home = node(".frame");
     document.title = "RobotOps Workspace";
     stash.hidden = true;
@@ -1893,18 +1951,19 @@ namespace Workspace {
     node("header").style.display = "none";
     document.body.append(app, stash, dialog, notice);
     stash.append(...Object.values(panels));
+  }
+  async function start() {
     const [route, id, ep] = location.hash.slice(1).split("?")[0].split("/");
     if (route === "machines" && remoteMachine) {
       location.replace("workspace#machines");
       return;
     }
-    index = await api<Index>("list");
     if (route === "machines") return machines();
     if (["releases", "history", "cleanup"].includes(route))
       return Releases.page(route);
     if (route === "settings") {
       const paths = await api<Record<string, string>>("settings");
-      const loaders = await api("loaders").catch(() => null);
+      const loaders = await optional(api("loaders"));
       shell(
         ui("Settings"),
         `<h1>${remoteMachine ? html(remoteMachine) : ui("Local")} ${ui("workspace")}</h1><div class="ws-box"><h2>${ui("Language and appearance")}</h2>${Preferences.button}</div><div class="ws-box"><h2>${ui("Storage")}</h2>${btn("lifeSettings", isKorean ? "릴리스 보관 설정" : "Release defaults")}${pre(paths)}<p>${ui("RobotOps reads external sources and stores projects, releases, drafts and layouts in SQLite on their host.")}</p></div>
@@ -1922,6 +1981,10 @@ robotctl mcp --probe</pre><a href="./">${ui("Open Viewer ↗")}</a></div>`,
       return;
     }
     if (route === "artifacts") return globalResults();
+    // Episode membership is immutable. The episode endpoint revalidates the
+    // release and returns live drafts and layouts even when the index is reused.
+    if (route !== "data" || !index?.release.some((r) => r.release === id))
+      index = await api<Index>("list");
     if (route === "artifact") return detail(id, ep);
     if (route === "projects" || route === "project")
       return projectPage(id, ep, location.hash.split("/")[3]);
@@ -1934,6 +1997,8 @@ robotctl mcp --probe</pre><a href="./">${ui("Open Viewer ↗")}</a></div>`,
     try {
       await viewer();
     } catch (error) {
+      if (cancelled(error)) return;
+      detach();
       shell(
         release.title,
         `<div class="ws-box"><h2>${ui("Could not open recording.")}</h2><p>${html(error)}</p>${link("lineage/" + id + "/" + eid, ui("Check sources in Lineage"))}</div>`,
@@ -1941,8 +2006,59 @@ robotctl mcp --probe</pre><a href="./">${ui("Open Viewer ↗")}</a></div>`,
       );
     }
   }
-  window.addEventListener("hashchange", () => location.reload());
-  start().catch((err) => {
-    app.innerHTML = `<div class="ws-content"><a href="workspace#machines">← Machines</a>　${link("datasets", "Datasets")}<p>${html(err)}</p></div>`;
-  });
+  function rememberRow() {
+    if (mounted && e) sessionStorage.setItem(pref() + ":row", String(i));
+  }
+  function detach() {
+    rememberRow();
+    mounted = false;
+    routeController.abort();
+    routeController = new AbortController();
+    Dock.unmount();
+    leaveRecording();
+    track = undefined;
+    filter = "all";
+    for (const open of document.querySelectorAll<HTMLDialogElement>(
+      "dialog[open]",
+    ))
+      open.close();
+    dialog.replaceChildren();
+    stash.append($("error"), deck, ...Object.values(panels));
+    node("#noteTrack")?.replaceChildren();
+    caption.textContent = "";
+    panels.notes.replaceChildren();
+    panels.streams.replaceChildren();
+    panels.values.replaceChildren();
+  }
+  async function navigate() {
+    if (writing || pendingSettings) {
+      navigateAfterSave = true;
+      return;
+    }
+    navigateAfterSave = false;
+    const body = app.querySelector(".ws-body");
+    if (body) {
+      scrollPositions.set(routeKey, body.scrollTop);
+      if (scrollPositions.size > 64)
+        scrollPositions.delete(scrollPositions.keys().next().value!);
+    }
+    routeKey = location.hash;
+    detach();
+    app.inert = true;
+    const { signal } = routeController;
+    try {
+      await start();
+      if (signal.aborted) return;
+      const current = app.querySelector(".ws-body");
+      if (current) current.scrollTop = scrollPositions.get(routeKey) ?? 0;
+    } catch (err) {
+      if (signal.aborted || cancelled(err)) return;
+      app.inert = false;
+      app.innerHTML = `<div class="ws-content"><a href="workspace#machines">← Machines</a>　${link("datasets", "Datasets")}<p>${html(err)}</p></div>`;
+    }
+  }
+  initialize();
+  window.addEventListener("hashchange", navigate);
+  window.addEventListener("pagehide", rememberRow);
+  void navigate();
 }

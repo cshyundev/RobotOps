@@ -464,6 +464,25 @@ def test_primitives_browser(tmp_path):
             page.wait_for_selector(".streams pre")
             page.evaluate('document.dispatchEvent(new Event("workspace-row"))')
             assert "1   2" in page.locator(".streams pre").inner_text()
+            # Returning to a 3D recording reuses the same renderer, but not
+            # the old scene, data buffers, or layout event handlers.
+            page.evaluate("window.priorRenderer = gl")
+            for _ in range(2):
+                page.click('.ws-side a[href="#datasets"].chosen')
+                page.wait_for_selector(".ws-item")
+                assert page.evaluate("gl.info.memory.geometries") == 0
+                page.click('.ws-item[href="#data/test@r1"]')
+                page.wait_for_selector('#board #photos[data-frame="2"]')
+                assert page.locator("#noteTrack").count() == 1
+                assert page.evaluate(
+                    "gl === window.priorRenderer && !gl.getContext().getError()"
+                )
+                assert (
+                    page.evaluate(
+                        "world.getObjectByName('3DGS').geometry.instanceCount"
+                    )
+                    == 1
+                )
             assert not errors
             browser.close()
     finally:

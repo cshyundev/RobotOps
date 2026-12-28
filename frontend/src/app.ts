@@ -22,9 +22,10 @@ function query(fields: Reference) {
     Object.entries(fields).map(([k, v]) => [k, String(v)]),
   );
 }
-async function get<T>(path: string): Promise<T> {
-  const r = await fetch(path),
+async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
+  const r = await fetch(path, { signal }),
     j = await r.json();
+  signal?.throwIfAborted();
   if (!r.ok) throw Error(diagnostic(j.error || String(r.status)));
   return j;
 }
@@ -124,6 +125,7 @@ async function choose(
   at: number | null = null,
   camName: string | null = null,
   reference: Reference | null = null,
+  signal?: AbortSignal,
 ) {
   const tag = ++request;
   stop(false);
@@ -151,7 +153,7 @@ async function choose(
   $("title").textContent = ui("Loading…");
   try {
     const path = uri("episode", id) + (reference ? "&" + query(reference) : "");
-    let obj = await get<Episode>(path);
+    let obj = await get<Episode>(path, signal);
     if (tag !== request) return;
     if (
       at !== null &&
@@ -223,7 +225,7 @@ async function choose(
         : (issues[0] ?? Math.floor(n * 0.35)),
     );
     if (e.robot && (scene || e.calibration.items.length)) {
-      const d = await get<Rig>(uri("mesh", id) + "&rev=" + e.revision);
+      const d = await get<Rig>(uri("mesh", id) + "&rev=" + e.revision, signal);
       if (tag !== request) return;
       rig = d;
       redrawProjections();
@@ -975,6 +977,41 @@ function redrawProjections() {
 for (const id of ["overlayOn", "skeletonOn", "trail"] as const)
   $(id).onchange = redrawProjections;
 let drawStreams: ReturnType<typeof Streams.attach> | undefined;
+// Detach session data but retain the WebGL renderer and its context.
+function leaveRecording() {
+  ++request;
+  stop(false);
+  clearTimeout(timer);
+  cancelPhotos();
+  e = null;
+  photos = [];
+  n = i = 0;
+  clockOK = false;
+  issues = [];
+  plots = [];
+  labelFrames = [];
+  rig = null;
+  handLines = [];
+  markerLayer = null;
+  drawStreams = undefined;
+  styleScene.length = 0;
+  lenses = [];
+  localLens = null;
+  meshes = [];
+  dots = [];
+  if (scene) {
+    Frustum.dispose(scene);
+    if (world !== scene) world.clear();
+    scene.clear();
+    scene = null;
+    gl.renderLists.dispose();
+    gl.domElement.style.display = "none";
+  }
+  $("photos").replaceChildren();
+  delete $("photos").dataset.frame;
+  $("cameraStatus").textContent = "";
+  $("error").textContent = "";
+}
 function sceneInit() {
   drawStreams = undefined;
   const ep = current();
