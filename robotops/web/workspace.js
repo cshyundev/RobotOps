@@ -103,7 +103,7 @@ var Workspace;
                     : "datasets";
         app.innerHTML = `<div class="ws-side"><a class="ws-brand" href="#datasets"><span>◈</span> RobotOps</a>
  <small>${remoteMachine ? "REMOTE · " + html(remoteMachine) : "WORKSPACE"}</small>${link("projects", "▤　Projects", section === "projects" ? "chosen" : "")}${link("datasets", "▱　Datasets", section === "datasets" ? "chosen" : "")}
- ${link("artifacts", "◫　Artifacts", section === "artifacts" ? "chosen" : "")} <a href="workspace#machines" class="${section === "machines" ? "chosen" : ""}">▣　Machines</a> <small>${ui("Shared datasets")}</small><div class="ws-shortcuts">${index.dataset.map((d) => link("data/" + d.release, d.title, d.release === release?.release ? "chosen" : "")).join("")}</div>
+ ${link("artifacts", "◫　Artifacts", section === "artifacts" ? "chosen" : "")} <a href="workspace#machines" class="${section === "machines" ? "chosen" : ""}">▣　Machines</a>
  <div class="ws-foot">${link("settings", "⚙　" + ui("Settings"))}${remoteMachine ? '<a href="workspace">←　Local workspace</a>' : '<a href="./">↗　Viewer</a>'}<small>●　${remoteMachine ? "SSH · " + html(remoteMachine) : "LOCAL WORKSPACE"}</small></div></div>
  <div class="ws-body"><div class="ws-top"><strong>${remoteMachine ? chip("SSH · " + remoteMachine) + "　" : ""}${html(title)}</strong>${tabs}${btn("lifeAlerts", isKorean ? "알림" : "Alerts")}${Preferences.button}</div><div class="${wide ? "ws-wide" : "ws-content"}">${content}</div></div>`;
         Releases.attach();

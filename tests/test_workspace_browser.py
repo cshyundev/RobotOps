@@ -84,7 +84,13 @@ def test_workspace_browser(tmp_path, monkeypatch):
                     page.request.post(local, headers=auth, data=patch).status == status
                 )
             page.goto(url)
-            page.click(".ws-item")
+            sidebar = page.locator(".ws-side")
+            playwright.expect(
+                sidebar.locator('a.chosen[href="#datasets"]')
+            ).to_be_visible()
+            playwright.expect(sidebar.locator('a[href^="#data/"]')).to_have_count(0)
+            playwright.expect(sidebar).not_to_contain_text("공용 데이터셋")
+            page.click('.ws-item[href="#data/trial@r1"]')
             page.wait_for_selector('#board [data-panel="image"]')
             page.click("#clone")
             page.fill("#viewName", "QA")

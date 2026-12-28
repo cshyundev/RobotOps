@@ -25,14 +25,11 @@ body {
 .ws a:hover {
   color: #b2f5e1;
 }
-.ws-side,
-.ws-shortcuts {
+.ws-side {
   display: flex;
   flex-direction: column;
   gap: 4px;
   min-width: 0;
-}
-.ws-side {
   background: #171b20;
   border-right: 1px solid var(--edge);
   padding: 0 13px 16px;
@@ -74,14 +71,6 @@ body {
   letter-spacing: 0.07em;
   margin: 23px 12px 7px;
   color: #8c9aa9;
-}
-.ws-shortcuts a {
-  font-size: 13px;
-}
-.ws-shortcuts a:before {
-  content: "▪";
-  margin-right: 9px;
-  color: var(--mint);
 }
 .ws-foot a {
   display: block;
@@ -451,8 +440,7 @@ body {
     height: 50px;
   }
   .ws-side small,
-  .ws-foot,
-  .ws-shortcuts {
+  .ws-foot {
     display: none;
   }
   .ws-side a {
