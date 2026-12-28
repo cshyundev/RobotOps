@@ -149,6 +149,26 @@ def test_mcp(tmp_path, monkeypatch):
                         "workspace_edit", dict(action="report", request={})
                     )
                 ).isError
+                out = await sess.call_tool(
+                    "workspace_edit",
+                    dict(
+                        action="derive",
+                        request=dict(
+                            dataset="subset", title="Subset", parents=[sel["release"]]
+                        ),
+                    ),
+                )
+                assert not out.isError, out
+                out = await sess.call_tool(
+                    "workspace_query",
+                    dict(action="release-info", request=dict(release="subset@r1")),
+                )
+                assert not out.isError and json.loads(out.content[0].text)["days"] == 7
+                assert (
+                    await sess.call_tool(
+                        "workspace_edit", dict(action="delete-release", request={})
+                    )
+                ).isError
                 similar = await sess.call_tool(
                     "find_similar", dict(episode_id="one", frame=1)
                 )

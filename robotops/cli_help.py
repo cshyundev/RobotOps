@@ -35,6 +35,8 @@ GROUPS = {
         "artifact": "Manage central artifacts and provenance",
         "loader": "Register and validate versioned dataset adapters",
         "agent": "Set up project instructions for AI assistants",
+        "release": "Manage retention, export and safe cleanup",
+        "notifications": "Review release and storage alerts",
         "workspace": "Manage projects, releases, layouts and reports",
         "catalog": "List recordings and datasets",
         "sources": "Check registered sources and coverage",
@@ -88,6 +90,7 @@ DESCRIPTIONS = {name: text for group in GROUPS.values() for name, text in group.
 NOTES = {
     "machine": "robotctl machine schema · robotctl machine list · robotctl machine inventory",
     "artifact": "robotctl artifact schema · robotctl artifact search · robotctl artifact gc --dry-run",
+    "release": "robotctl release create --file recipe.json --ttl 7d · robotctl release cleanup --dry-run · robotctl release delete-plan train@r1",
     "workspace": "robotctl workspace schema · robotctl workspace list · robotctl workspace register --file dataset.json",
     "submit": 'A worker can run other queued jobs. To run one, stop other workers and use\n  id=$(robotctl submit job.yaml --queue-only) && robotctl worker --id "$id"',
     "worker": "The default worker processes all eligible jobs. With --id, exit codes are 0 for success, 2 for failure or cancellation, 3 for unavailable jobs or missing packages.",
@@ -129,7 +132,9 @@ def schema(commands):
         return dict(
             name=action.dest,
             option=action.option_strings[-1] if action.option_strings else None,
-            required=action.required and group is None,
+            required=action.required
+            and group is None
+            and (bool(action.option_strings) or action.nargs != "?"),
             flag=isinstance(action, argparse._StoreTrueAction),
             many=action.nargs in ("+", "*"),
             allow_empty=action.nargs == "*",

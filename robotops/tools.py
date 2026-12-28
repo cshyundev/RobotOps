@@ -125,6 +125,11 @@ def workspace_query(
         "search",
         "restore",
         "job-lineage",
+        "release-info",
+        "release-list",
+        "cleanup",
+        "notifications",
+        "release-defaults",
     ],
     request: dict | None = None,
 ):
@@ -150,6 +155,12 @@ def workspace_query(
                 "search",
                 "restore",
                 "job-lineage",
+                "release-info",
+                "release-list",
+                "cleanup",
+                "notifications",
+                "release-defaults",
+                "derive",
                 "draft",
                 "layout",
             }
@@ -165,9 +176,14 @@ def workspace_query(
         "search",
         "restore",
         "job-lineage",
+        "release-info",
+        "release-list",
+        "cleanup",
+        "notifications",
+        "release-defaults",
     }:
         raise ValueError("Unsupported query")
-    out = execute(action, request or {})
+    out = execute(action, request or {}, web=action == "release-info")
     if action == "verify":
         return {k: out[k] for k in ("release", "status", "checked")} | {
             k: len(out[k]) for k in ("changes", "unavailable")
@@ -176,12 +192,17 @@ def workspace_query(
 
 
 @m.tool()
-def workspace_edit(action: Literal["draft", "layout"], request: dict):
+def workspace_edit(action: Literal["draft", "layout", "derive"], request: dict):
     """On request, save a draft or a named view. Inspect first. Include release,
     episode and previous revision. Draft replaces all notes (inclusive rows).
-    On conflict, inspect again. Does not publish, link, run or read arbitrary paths."""
+    On conflict, inspect again. Use derive only with approval for a new workspace release. Agent TTL defaults to seven days."""
     from .workspace import execute
 
+    if action == "derive":
+        if "ttl" not in request:
+            days = execute("release-defaults", {})["agent_days"]
+            request = dict(request, ttl=f"{days}d")
+        return execute(action, request, web=True)
     if action not in {"draft", "layout"}:
         raise ValueError("Unsupported edit")
     return execute(action, request)

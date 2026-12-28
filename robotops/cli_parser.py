@@ -10,6 +10,8 @@ POSITIONALS = {
     "agent": [],
     "artifact": [],
     "workspace": [],
+    "release": [],
+    "notifications": [],
     "machine": [],
     "catalog": [],
     "similar": ["id"],
@@ -93,6 +95,11 @@ def command_parser():
 
 
 def _scope_options(p, name):
+    if name in ("release", "notifications"):
+        from .cli_release import options
+
+        options(p, name)
+        return
     if name == "loader":
         p.add_argument(
             "action",

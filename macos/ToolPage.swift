@@ -243,6 +243,10 @@ struct ToolPage: View {
     let cmd = args[0]
     var notice = ""
     switch cmd {
+    case "release", "workspace":
+      if ["delete", "delete-release"].contains(args.dropFirst().first ?? "") {
+        notice = ops.label("Delete only the reviewed release and its managed file. Check the machine and project links.", "검토한 릴리스와 해당 관리 파일만 삭제합니다. 머신과 프로젝트 연결을 확인하세요.")
+      }
     case "submit", "retry", "resume", "worker":
       notice =
         args.contains("--queue-only") || args.contains("--id")

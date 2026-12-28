@@ -340,6 +340,28 @@ def test_loopback_ssh(isolated):
             ),
         )
         assert workspace.execute("list", {})["dataset"] == []
+
+        def owner(action, **body):
+            return machines.request("desk", "workspace/" + action, body)
+
+        ref = owner(
+            "derive",
+            dataset="subset",
+            title="Subset",
+            parents=[sel["release"]],
+            ttl="1d",
+        )["release"]
+        managed = owner("materialize", release=ref)
+        assert (
+            managed["bytes"] > 0
+            and "path" not in managed
+            and managed["machine"] == live["owner"]
+        )
+        assert owner("notifications")["unread"] == 1
+        preview = owner("delete-plan", release=ref)
+        owner("delete-release", release=ref, token=preview["token"], confirm=ref)
+        assert owner("verify", release=sel["release"])["status"] == "match"
+        assert workspace.execute("release-list", {}) == []
         old = machines.session("desk")
         (lab / "drop").touch()
         old.process.wait(timeout=10)

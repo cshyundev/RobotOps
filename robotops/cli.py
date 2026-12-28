@@ -132,6 +132,10 @@ def dispatch():
         from .loaders import execute
 
         show(execute(a))
+    elif c in ("release", "notifications"):
+        from .cli_release import execute
+
+        show(execute(a))
     elif c == "agent":
         from .agent_setup import execute
 
