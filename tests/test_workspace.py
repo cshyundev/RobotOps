@@ -247,3 +247,68 @@ def test_chart_layout_contract(ws):
     item = execute("layout", dict(form, charts={"signal": dict(series=[trace])}))
     assert item["signal"] == "reward" and item["revision"] == 1
     assert item["charts"]["signal"]["scale"] == "shared"
+
+
+def test_warm_interactive_reads_preserve_strict_verification(ws, monkeypatch):
+    from robotops import data
+
+    root, eid = ws
+    sel = dict(release="cup@r1", episode=eid)
+    hashed = []
+    loaded = []
+    sha, load = util.sha, data.load
+
+    def count(path):
+        hashed.append(str(path))
+        return sha(path)
+
+    def read(src):
+        loaded.append(src.id)
+        return load(src)
+
+    monkeypatch.setattr(util, "sha", count)
+    monkeypatch.setattr(data, "load", read)
+    execute("sample", sel)
+    assert len(hashed) == 2
+    hashed.clear()
+    execute("sample", sel)
+    layout = dict(**sel, name="trace", tree="signal", signal="reward")
+    execute("layout", dict(layout, previous=0))
+    loaded.clear()
+    execute("layout", dict(layout, previous=1))
+    assert not hashed and not loaded
+    with pytest.raises(ValueError, match="Invalid signal"):
+        execute("layout", dict(layout, previous=2, axis=1))
+    execute("verify", dict(release=sel["release"]))
+    assert len(hashed) == 2
+    hashed.clear()
+    execute(
+        "derive", dict(dataset="another", title="Another", parents=[sel["release"]])
+    )
+    assert len(hashed) == 2
+    hashed.clear()
+    path = root / "annotation.txt"
+    orig = path.stat()
+    path.write_text("push")
+    os.utime(path, ns=(orig.st_atime_ns, orig.st_mtime_ns))
+    with pytest.raises(ValueError, match="mismatch"):
+        execute("layout", dict(layout, previous=2))
+    assert hashed == [str(path)]
+    with pytest.raises(ValueError, match="mismatch"):
+        execute("sample", sel)
+
+
+def test_nested_source_cache_notices_membership_and_links(ws):
+    root, eid = ws
+    q = dict(release="cup@r1", episode=eid)
+    execute("sample", q)
+    nested = root / "new"
+    nested.mkdir()
+    file = nested / "member"
+    file.write_text("new")
+    with pytest.raises(ValueError, match="mismatch"):
+        execute("sample", q)
+    file.unlink()
+    file.symlink_to(root / "trial.npz")
+    with pytest.raises(ValueError, match="unknown"):
+        execute("sample", q)

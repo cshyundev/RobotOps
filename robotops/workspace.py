@@ -2,6 +2,8 @@
 
 import json
 import sqlite3
+import threading
+from collections import OrderedDict
 from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
@@ -27,9 +29,25 @@ def schema():
     return {name: cls.model_json_schema() for name, cls in ACTIONS.items()}
 
 
+# Never retain episode buffers for layout validation. The key pins the full
+# dependency chain. A cache hit still requires a live source and artifact check.
+_layouts = OrderedDict()
+_layout_lock = threading.Lock()
+
+
+def _layout_fields(ep):
+    axes = {
+        name: arr[0].size
+        for name, arr in ep.arrays.items()
+        if arr.ndim in (1, 2, 3) and len(arr) == len(ep) and arr[0].size <= 128
+    }
+    return len(ep), frozenset(ep.cameras), frozenset(getattr(ep, "streams", {})), axes
+
+
 class Store:
     def __init__(self, db):
         self.db = db
+        self._manifests = {}
 
     def get(self, group, key, default=None):
         row = self.db.execute(
@@ -100,10 +118,13 @@ class Store:
     def release(self, name):
         if self.get("deleted", name, {}):
             raise ValueError("Deleted release: " + name)
+        if name in self._manifests:
+            return self._manifests[name]
         r = self.get("release", name)
         body = self.get("manifest", name)
         if digest(body) != r["digest"]:
             raise ValueError("Corrupt manifest: " + name)
+        self._manifests[name] = body
         return body
 
     def publish(self, dataset, title, previous, body):
@@ -202,7 +223,7 @@ class Store:
                     raise ValueError("Dependency digest mismatch")
                 todo.append(p)
 
-    def check(self, ref):
+    def check(self, ref, *, interactive=False):
         changes = []
         unavailable = []
         snapshot = {}
@@ -218,7 +239,7 @@ class Store:
                 unavailable.append(dict(artifact=key, reason=str(exc)))
         for name, root in self.roots(ref):
             try:
-                current, stamp = scan(root["spec"])
+                current, stamp = scan(root["spec"], interactive=interactive)
                 snapshot[name] = stamp
                 old, new = root["files"], current["files"]
                 for p in sorted(old.keys() | new.keys()):
@@ -250,8 +271,8 @@ class Store:
             checked=now(),
         ), snapshot
 
-    def verified(self, ref):
-        check, stamp = self.check(ref)
+    def verified(self, ref, *, interactive=False):
+        check, stamp = self.check(ref, interactive=interactive)
         if check["status"] != "match":
             raise ValueError(f"Input {ref}: {check['status']}. Check workspace verify.")
         return stamp
@@ -260,7 +281,7 @@ class Store:
         return self.check(q.release)[0]
 
     def manifest(self, q):
-        m = self.release(q.release)
+        m = dict(self.release(q.release))
         files = sorted(m.pop("files", {}).items())
         return dict(
             **m,
@@ -288,8 +309,8 @@ class Store:
         spec = self.release(item.get("origin", ref))["spec"]
         return next(s for s in recordings(spec) if s.id == item["source"])
 
-    def open(self, ref, eid):
-        snapshot = self.verified(ref)
+    def open(self, ref, eid, *, interactive=False):
+        snapshot = self.verified(ref, interactive=interactive)
         src = self.source(ref, eid)
         from . import primitives
 
@@ -418,10 +439,10 @@ class Store:
     def primitive(self, q):
         from .primitives import extract
 
-        return extract(self.open(q.release, q.episode)[0], q)
+        return extract(self.open(q.release, q.episode, interactive=True)[0], q)
 
     def inspect(self, q):
-        e, _ = self.open(q.release, q.episode)
+        e, _ = self.open(q.release, q.episode, interactive=True)
         return dict(
             **self.saved(q.release, q.episode),
             frames=len(e),
@@ -445,7 +466,7 @@ class Store:
                 return a.tolist()
             return np.where(np.isfinite(a), a, None).tolist()
 
-        e, _ = self.open(q.release, q.episode)
+        e, _ = self.open(q.release, q.episode, interactive=True)
         if q.start >= len(e):
             raise ValueError("Row out of bounds")
         sl = slice(q.start, q.start + q.count)
@@ -476,6 +497,23 @@ class Store:
             update=True,
         )
 
+    def layout_fields(self, q):
+        key = (self.get("release", q.release)["digest"], q.episode)
+        with _layout_lock:
+            fields = _layouts.get(key)
+            if fields is not None:
+                _layouts.move_to_end(key)
+        if fields is not None:
+            self.verified(q.release, interactive=True)
+            return fields
+        ep, _ = self.open(q.release, q.episode, interactive=True)
+        fields = _layout_fields(ep)
+        with _layout_lock:
+            _layouts[key] = fields
+            if len(_layouts) > 128:
+                _layouts.popitem(last=False)
+        return fields
+
     def layout(self, q):
         history = self.saved(q.release, q.episode)["layouts"]
         versions = history.setdefault(q.name, [])
@@ -487,23 +525,15 @@ class Store:
         if q.signal is not None:
             traces.add((q.signal, q.axis))
         if traces or q.camera is not None or q.stream is not None or q.reference:
-            ep, _ = self.open(q.release, q.episode)
+            length, cameras, streams, axes = self.layout_fields(q)
             if (
-                q.stream is not None and q.stream not in getattr(ep, "streams", {})
-            ) or q.reference >= len(ep):
+                q.stream is not None and q.stream not in streams
+            ) or q.reference >= length:
                 raise ValueError("Unknown stream or reference row")
             for name, axis in traces:
-                arr = ep.arrays.get(name)
-                if (
-                    arr is None
-                    or not arr.ndim
-                    or len(arr) != len(ep)
-                    or arr.ndim > 3
-                    or arr[0].size > 128
-                    or axis >= arr[0].size
-                ):
+                if axis >= axes.get(name, 0):
                     raise ValueError("Invalid signal or dimension")
-            if q.camera not in (None, "*") and q.camera not in ep.cameras:
+            if q.camera not in (None, "*") and q.camera not in cameras:
                 raise ValueError("Unknown camera")
         record = dict(
             **q.model_dump(exclude={"previous"}), revision=q.previous + 1, created=now()

@@ -116,7 +116,7 @@ class Pinned:
         if refresh or ident not in self.entries:
 
             def load(store):
-                e, scopes = store.open(ref, eid)
+                e, scopes = store.open(ref, eid, interactive=True)
                 workspace.lifecycle.touch(store, ref)
                 return e, store.get("release", ref)["digest"], scopes
 

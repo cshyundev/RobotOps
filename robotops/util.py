@@ -18,6 +18,10 @@ def file_stamp(path):
         stat = path.stat()
     except FileNotFoundError:
         return str(path), None
+    return stamp_from_stat(path, stat)
+
+
+def stamp_from_stat(path, stat):
     return (
         str(path),
         stat.st_mtime_ns,

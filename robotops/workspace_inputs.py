@@ -3,9 +3,11 @@
 import csv
 import hashlib
 import json
+import os
 import re
 import stat
 from dataclasses import asdict
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
@@ -89,32 +91,51 @@ def boundary(spec, rows):
 
 
 def stamps(roots):
+    """Complete membership and file identities, even on playback cache hits."""
     files = {}
+    visited = set()
 
-    def visit(p):
-        info = p.lstat()
+    def visit(path, info):
         if stat.S_ISDIR(info.st_mode):
-            for child in sorted(p.iterdir()):
-                visit(child)
+            visited.add(path)
+            with os.scandir(path) as entries:
+                for entry in entries:
+                    visit(entry.path, entry.stat(follow_symlinks=False))
         elif stat.S_ISREG(info.st_mode):
-            files[str(p)] = util.file_stamp(p)
+            files[path] = util.stamp_from_stat(path, info)
         else:
-            raise ValueError(f"Links and special files cannot be pinned: {p}")
+            raise ValueError(f"Links and special files cannot be pinned: {path}")
 
-    for root in roots:
-        if root.is_symlink():
-            raise ValueError(f"Symbolic link: {root}")
-        if not root.exists():
+    # A registered folder often contains several other explicit dependencies.
+    for root in sorted(roots):
+        key = str(root)
+        if key in visited or key in files:
             continue
+        try:
+            info = root.lstat()
+        except FileNotFoundError:
+            continue
+        if stat.S_ISLNK(info.st_mode):
+            raise ValueError(f"Symbolic link: {root}")
         if root.resolve() != root.absolute():
             raise ValueError(f"Indirect input path: {root}")
         if util.STATE.is_relative_to(root):
             raise ValueError("The dataset cannot contain ROBOTOPS_HOME")
-        visit(root)
+        visit(key, info)
     return files
 
 
-def scan(spec):
+@lru_cache(maxsize=32768)
+def _interactive_hash(stamp):
+    """Only reuse a digest for the same path, volume, inode, size and change times."""
+    path = stamp[0]
+    value = util.sha(path)
+    if util.file_stamp(Path(path)) != stamp:
+        raise ValueError("Source changed while hashing")
+    return value
+
+
+def scan(spec, *, interactive=False):
     rows = recordings(spec)
     if not rows or len({s.id for s in rows}) != len(rows):
         raise ValueError("Expected distinct supported recordings")
@@ -122,7 +143,10 @@ def scan(spec):
     before = stamps(roots)
     if not before:
         raise ValueError("No source files")
-    files = {p: util.sha(p) for p in before}
+    files = {
+        p: _interactive_hash(stamp) if interactive else util.sha(p)
+        for p, stamp in before.items()
+    }
     episodes = {}
     for src in rows:
         if not src.path.exists():
