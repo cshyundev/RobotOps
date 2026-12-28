@@ -6,6 +6,18 @@ Double-click **RobotOps.app** in Finder. If you have the desktop ZIP, expand it 
 
 This build targets **Apple silicon and macOS 15 or later**. It includes Python 3.12, the compiled viewer, CPU processing libraries, PyTorch, torchvision and Transformers. Viewing works offline without installing developer tools. This is a locally signed build for this Mac. It has no Developer ID signature or Apple notarization. Gatekeeper may block a downloaded copy. For another Mac, build from trusted source below.
 
+## Update the installed app
+
+Keep one `RobotOps.app`. Quit the app and finish any jobs using its bundled runtime. For a ZIP update, expand in a temporary folder, then replace the previous app at the same path in Finder. Keep versioned ZIPs for archival use.
+
+For a source install, update the trusted checkout to the intended revision and double-click [Update RobotOps.command](../Update%20RobotOps.command). It uses the local checkout and includes the optional Rust encoder when Cargo is available. It does not pull Git changes or check for updates in the background. The build prerequisites below apply.
+
+```sh
+uv run --no-project --python 3.12 python macos/build.py --install
+```
+
+The installer defaults to `~/Applications/RobotOps.app`. In the original desktop handoff it installs beside `RobotOps.html` so that the CLI and app continue using the same library. For an existing custom installation, supply its parent folder as the positional argument on every update. Avoid switching destinations. The installer stages a new signed build on the same volume, tests it with disposable data, then exchanges the two bundles atomically. Failed checks leave the current installation in place. It refuses an older version, a symlink, an unrecognized bundle or a running app. A build without `--install` still requires a fresh packaging destination.
+
 ## Inspect a recording
 
 | Action | Shortcut | What happens |
@@ -85,20 +97,27 @@ On an Apple silicon Mac, install Xcode Command Line Tools with a macOS 15 or new
 
 ```sh
 uv python install 3.12
-uv run --no-project --python 3.12 python macos/build.py dist
-uv run --no-project --python 3.12 python macos/smoke.py dist/RobotOps.app
+uv run --no-project --python 3.12 python macos/build.py --install
 ```
 
-To include the optional Rust encoder, install Rust stable and add `--rust` to the build command. Choose a fresh output directory for each build. The builder refuses to overwrite an app. The bundle version comes from `pyproject.toml`. The builder uses the locked runtime dependencies, compiles the Swift host and icon, installs a wheel, checks native imports and signs the bundle ad hoc.
+To include the optional Rust encoder, install Rust stable and add `--rust` to the build command. The bundle version comes from `pyproject.toml`. The builder uses the locked runtime dependencies, compiles the Swift host and icon, installs a wheel, checks native imports and signs the bundle ad hoc.
 
-To check relocation, archive the app, unpack it in a fresh directory, and run the test there.
+For distribution, package the verified app from its stable path. Set `app` to that path and use a versioned ZIP filename. The temporary verification copy is removed on exit.
 
 ```sh
-ditto -c -k --sequesterRsrc --keepParent dist/RobotOps.app dist/RobotOps-macOS-arm64.zip
-dest=$(mktemp -d)
-ditto -x -k dist/RobotOps-macOS-arm64.zip "$dest"
-uv run --no-project --python 3.12 python macos/smoke.py "$dest/RobotOps.app"
-uv run --no-project --python 3.12 python macos/smoke_operations.py "$dest/RobotOps.app"
+(
+  set -eu
+  app="$HOME/Applications/RobotOps.app"
+  version=$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")
+  archive="RobotOps-$version-macOS-arm64.zip"
+  test ! -e "$archive"
+  dest=$(mktemp -d)
+  trap 'rm -rf -- "$dest"' EXIT
+  ditto -c -k --sequesterRsrc --keepParent "$app" "$archive"
+  ditto -x -k "$archive" "$dest"
+  uv run --no-project --python 3.12 python macos/smoke.py "$dest/RobotOps.app"
+  uv run --no-project --python 3.12 python macos/smoke_operations.py "$dest/RobotOps.app"
+)
 ```
 
 The Operations test compiles a separate Swift test runner and uses the bundled runtime with a disposable catalog and queue. It exercises form generation, submission, cancellation, resume, a targeted worker, retry, verification, export, remote dry run and MCP. Add `--models` to use pre-cached tested snapshots offline. The viewer test verifies the signature and version, exports a temporary recording using the bundled interpreter, opens Workspace and a recording in WebKit, checks the image and WebGL scene, and confirms both ports close. Also launch the app in Finder and exercise the toolbar with your library. See [development](../docs/development.md) for the shared tests.

@@ -1,9 +1,12 @@
 """Build a relocatable, locally signed RobotOps.app from a locked source tree."""
 
 import argparse
+import ctypes
+import fcntl
 import os
 import platform
 import plistlib
+import re
 import shutil
 import subprocess
 import sys
@@ -14,6 +17,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 TARGET = "15.0"
+BUNDLE_ID = "local.robotops.inspector"
+APP_NAME = "RobotOps.app"
+# Darwin sys/stdio.h. Both operations are atomic on the destination volume.
+RENAME_SWAP = 0x02
+RENAME_EXCL = 0x04
 
 
 def run(*args, **kwargs):
@@ -85,7 +93,7 @@ def bundle_python(tmp, resources, rust):
 
 
 def build(tmp, rust):
-    app = tmp / "RobotOps.app"
+    app = tmp / APP_NAME
     contents = app / "Contents"
     resources = contents / "Resources"
     resources.mkdir(parents=True)
@@ -96,7 +104,7 @@ def build(tmp, rust):
         CFBundleDisplayName="RobotOps",
         CFBundleExecutable="RobotOps",
         CFBundleIconFile="RobotOps.icns",
-        CFBundleIdentifier="local.robotops.inspector",
+        CFBundleIdentifier=BUNDLE_ID,
         CFBundlePackageType="APPL",
         CFBundleInfoDictionaryVersion="6.0",
         CFBundleVersion=version,
@@ -130,20 +138,127 @@ def build(tmp, rust):
     return app
 
 
+def install_directory(root):
+    # Match Runtime.environment and robotctl so an update keeps the same library.
+    folder = root.parent
+    if (folder / "RobotOps.html").is_file() and (folder.parent / "work/state").is_dir():
+        return folder
+    return Path.home() / "Applications"
+
+
+def version(app):
+    if app.is_symlink() or not app.is_dir():
+        raise ValueError(f"Expected a real application bundle at {app}")
+    info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
+    number = info.get("CFBundleShortVersionString")
+    if (
+        info.get("CFBundleIdentifier") != BUNDLE_ID
+        or info.get("CFBundleExecutable") != "RobotOps"
+        or info.get("CFBundlePackageType") != "APPL"
+        or not isinstance(number, str)
+        or not re.fullmatch(r"[0-9]+[.][0-9]+[.][0-9]+", number)
+    ):
+        raise ValueError(f"Refusing to replace an unrecognized app at {app}")
+    return tuple(map(int, number.split(".")))
+
+
+def require_idle(app):
+    processes = subprocess.check_output(
+        ["/bin/ps", "-axww", "-o", "comm="], text=True, errors="replace"
+    )
+    if any(line.strip().startswith(str(app) + "/") for line in processes.splitlines()):
+        raise RuntimeError(f"Quit {app} and finish its active jobs before updating.")
+
+
+def registration(action, app):
+    # WebKit smoke launches can leave a second entry in Launch Services.
+    # Registration is a Finder convenience and is independent of installation.
+    tool = Path(
+        "/System/Library/Frameworks/CoreServices.framework/Frameworks/"
+        "LaunchServices.framework/Support/lsregister"
+    )
+    if tool.is_file():
+        try:
+            subprocess.run([tool, action, app], capture_output=True, timeout=10)
+        except (OSError, subprocess.TimeoutExpired):
+            print(f"Could not refresh Finder registration for {app}", file=sys.stderr)
+
+
+def publish(app, dest):
+    # Fresh builds and updates both stage inside dest.parent. Never copy into a
+    # signed bundle. A failed rename leaves the installed copy intact.
+    new_version = version(app)
+    mode = RENAME_EXCL
+    if dest.exists() or dest.is_symlink():
+        previous = version(dest)
+        if new_version < previous:
+            raise ValueError(f"Cannot downgrade {dest}")
+        run("/usr/bin/codesign", "--verify", "--deep", "--strict", dest)
+        require_idle(dest)
+        mode = RENAME_SWAP
+    rename = ctypes.CDLL(None, use_errno=True).renamex_np
+    rename.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint]
+    rename.restype = ctypes.c_int
+    if rename(os.fsencode(app), os.fsencode(dest), mode):
+        errno = ctypes.get_errno()
+        raise OSError(errno, os.strerror(errno), str(dest))
+
+
+def install(folder, rust):
+    folder.mkdir(parents=True, exist_ok=True)
+    dest = folder / APP_NAME
+    # Serialize writers across source checkouts. Keep the lock outside the app.
+    with (folder / ".robotops-install.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if dest.exists() or dest.is_symlink():
+            version(dest)
+            require_idle(dest)
+        with tempfile.TemporaryDirectory(prefix=".robotops-", dir=folder) as tmp:
+            stage = Path(tmp)
+            app = build(stage, rust)
+            moved = stage / "check" / APP_NAME
+            moved.parent.mkdir()
+            app.rename(moved)
+            try:
+                run(sys.executable, "macos/smoke.py", moved)
+                run(sys.executable, "macos/smoke_operations.py", moved)
+            finally:
+                registration("-u", moved)
+            run("/usr/bin/codesign", "--verify", "--deep", "--strict", moved)
+            publish(moved, dest)
+            registration("-f", dest)
+            # The old app now occupies the disposable staging path.
+    return dest
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("output", type=Path, help="Directory for a new RobotOps.app")
+    parser.add_argument("output", type=Path, nargs="?", help="Output directory")
+    parser.add_argument(
+        "--install",
+        action="store_true",
+        help="Test and replace the single local RobotOps.app in place",
+    )
     parser.add_argument(
         "--rust", action="store_true", help="Build the optional native encoder"
     )
     args = parser.parse_args()
     if sys.platform != "darwin" or platform.machine() != "arm64":
         parser.error("Build this distribution on Apple silicon")
-    out = args.output.resolve()
+    if args.install:
+        out = (args.output or install_directory(ROOT)).expanduser().resolve()
+        try:
+            print(install(out, args.rust))
+        except (ValueError, RuntimeError, OSError, plistlib.InvalidFileException) as ex:
+            parser.error(str(ex))
+        return
+    if not args.output:
+        parser.error("Specify an output directory or use --install")
+    out = args.output.expanduser().resolve()
     out.mkdir(parents=True, exist_ok=True)
-    dest = out / "RobotOps.app"
+    dest = out / APP_NAME
     if dest.exists() or dest.is_symlink():
-        parser.error(f"Choose a fresh destination. Already present: {dest}")
+        parser.error(f"Already present: {dest}. Use --install to update it.")
     with tempfile.TemporaryDirectory(dir=out) as scratch:
         app = build(Path(scratch), args.rust)
         app.rename(dest)

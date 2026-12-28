@@ -113,6 +113,8 @@ The standalone demo command and desktop demo mode were removed in 0.38. For offl
 | Search similar frames or estimate depth | Check `./robotctl doctor --gpu` and `./robotctl models --help`. Neural inference uses optional packages and local weights. |
 | Automate an experiment | Review the [example recipe](examples/night.yaml) before submitting it. Its dataset IDs are specific to the example workspace. |
 
+Keep one installed `RobotOps.app`. To [update it in place](macos/README.md#update-the-installed-app) from a trusted source checkout, quit the app and double-click [Update RobotOps.command](Update%20RobotOps.command).
+
 ## Run an experiment on macOS
 
 Open **Operations** (⌘2). In **All tools**, select `add` to register a file or dataset folder. In **New experiment**, choose the registered recording, select frames and tasks, then click **Update recipe** to fill the editor. Check the plan with **Check plan**. Select **Run this job** to process that job or **Queue only** to leave it for a worker. Follow progress and verify results under **Job queue**.
