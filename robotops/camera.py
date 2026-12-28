@@ -130,6 +130,8 @@ def _overrides(e):
 
 def calibration(e):
     """Optional per-view settings. An unreadable calibration must not break RGB."""
+    if hasattr(e, "window_calibration"):
+        return e.window_calibration
     items, warnings = [], []
     if not e.cameras:
         return dict(items=items, warnings=warnings)

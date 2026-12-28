@@ -158,7 +158,7 @@ class Samples:
         for key in ("edges", "camera", "labels"):
             if (v := getattr(s, key)) is not None:
                 info[key] = v
-        if self.video:
+        if self.video or not len(self.data):
             return info
         if s.type in RASTER:
             info["range"] = [float(self.data.min()), float(self.data.max())]

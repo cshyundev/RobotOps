@@ -321,6 +321,21 @@ def test_video_mapped_to_independent_clock(tmp_path):
         assert np.asarray(player.frame(e, 1, "rgb")).mean() < 40
         assert np.asarray(player.frame(e, 2, "rgb")).mean() > 150
         assert execute("primitive", dict(**sel, name="rgb", row=2))["values"][0] > 150
+        clip = execute(
+            "derive",
+            dict(
+                dataset="trim",
+                title="Trim",
+                parents=[sel["release"]],
+                window=dict(start_s=0.2, end_s=1),
+            ),
+        )
+        clipped = recording(dict(sel, release=clip["release"]))
+        assert (
+            len(clipped) == 1
+            and np.asarray(player.frame(clipped, 0, "rgb")).mean() > 150
+        )
+        assert execute("materialize", dict(release=clip["release"]))["bytes"] > 0
     finally:
         player.close()
 

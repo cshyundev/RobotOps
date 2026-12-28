@@ -117,9 +117,10 @@ class Pinned:
 
             def load(store):
                 e, scopes = store.open(ref, eid)
+                workspace.lifecycle.touch(store, ref)
                 return e, store.get("release", ref)["digest"], scopes
 
-            self.entries[ident] = workspace.transact(load)
+            self.entries[ident] = workspace.transact(load, True)
             self.entries.move_to_end(ident)
             if len(self.entries) > 2:
                 self.entries.popitem(last=False)
@@ -127,6 +128,9 @@ class Pinned:
         if expected and expected != revision:
             raise StaleResult("Release revision changed")
         if not refresh:
+            if workspace.transact(lambda s: s.get("deleted", ref, {})):
+                self.entries.pop(ident, None)
+                raise StaleResult("Release deleted")
             for roots, snapshot in scopes:
                 if stamps(roots) != snapshot:
                     self.entries.pop(ident, None)

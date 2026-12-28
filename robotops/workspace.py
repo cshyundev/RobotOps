@@ -6,7 +6,7 @@ from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 
-from . import artifact_store, data, util
+from . import artifact_store, data, lifecycle, release_data, util
 from .workspace_inputs import (
     boundary,
     digest,
@@ -16,7 +16,7 @@ from .workspace_inputs import (
     source_notes,
     stamps,
 )
-from .workspace_schema import ACTIONS, WEB, Note
+from .workspace_schema import ACTIONS, LIFE, LIFE_READ, WEB, Note
 
 
 def now():
@@ -67,7 +67,7 @@ class Store:
             d = json.loads(raw)
             if d["notes"] is not None:
                 drafts[ident] = d["revision"]
-        return {
+        result = {
             "drafts": drafts,
             "repo_links": self.all("repo_link"),
             "snapshots": self.all("snapshot"),
@@ -77,7 +77,29 @@ class Store:
             for key in ("dataset", "release", "project", "link", "run", "report")
         }
 
+        deleted = {r["release"] for r in self.all("deleted")}
+        if deleted:
+            result["release"] = [
+                r for r in result["release"] if r["release"] not in deleted
+            ]
+            heads = {r["dataset"]: r for r in result["release"]}
+            result["dataset"] = [
+                dict(
+                    d,
+                    release=heads[d["dataset"]]["release"],
+                    title=heads[d["dataset"]]["title"],
+                )
+                for d in result["dataset"]
+                if d["dataset"] in heads
+            ]
+            result["recent"] = {
+                k: v for k, v in result["recent"].items() if k not in deleted
+            }
+        return result
+
     def release(self, name):
+        if self.get("deleted", name, {}):
+            raise ValueError("Deleted release: " + name)
         r = self.get("release", name)
         body = self.get("manifest", name)
         if digest(body) != r["digest"]:
@@ -141,7 +163,15 @@ class Store:
             entry["notes"] = source_notes(rows[entry["source"]])
         if stamps(boundary(spec, rows.values())) != snapshot:
             raise ValueError("Source changed while reading its annotations")
-        return self.publish(spec["dataset"], spec["title"], previous, body)
+        from .release_storage import source_boundaries
+
+        head = self.publish(spec["dataset"], spec["title"], previous, body)
+        self.write(
+            "source_dirs",
+            head["release"],
+            dict(roots=source_boundaries(spec, rows.values())),
+        )
+        return head
 
     def refresh(self, q):
         spec = self.get("source", q.dataset)
@@ -272,7 +302,9 @@ class Store:
             if stamps(roots) != snapshot[name]:
                 raise ValueError("Source changed during read")
             scopes.append((roots, snapshot[name]))
-        return ep, scopes
+        return release_data.sliced(
+            ep, self.release(ref)["episodes"][eid].get("rows")
+        ), scopes
 
     def derive(self, q):
         if self.get("source", q.dataset, {}):
@@ -341,12 +373,18 @@ class Store:
             self.write(
                 "draft", ident, dict(revision=version + 1, notes=None), update=True
             )
-        return self.publish(
+        if q.window:
+            for eid, entry in entries.items():
+                release_data.clip(self, sources[eid], eid, entry, q.window)
+        result = self.publish(
             q.dataset,
             q.title,
             q.previous,
             dict(parents=parents, episodes=entries, artifacts=artifacts),
         )
+
+        lifecycle.initialize(self, result["release"], parents, q.ttl)
+        return result
 
     def search(self, q):
         hits = [
@@ -556,6 +594,7 @@ class Store:
                 raise ValueError("Use an exact project pin")
             self.verified(ref)
             manifests[ref] = release["digest"]
+            lifecycle.touch(self, ref)
         receipt = {}
         if q.job:
             from .jobs import status
@@ -636,6 +675,18 @@ def execute(action, request, *, web=False):
         or getattr(q, "loader", None) is not None
     ):
         raise ValueError("File selection requires the local CLI")
+    if action in LIFE:
+        return transact(
+            lambda s: lifecycle.dispatch(s, action, q, web), action not in LIFE_READ
+        )
+    if action in ("sample", "primitive", "resolve"):
+
+        def read(s):
+            result = getattr(s, action)(q)
+            lifecycle.touch(s, q.release)
+            return result
+
+        return transact(read, True)
     if action == "list":
         return transact(lambda s: s.overview())
     return transact(

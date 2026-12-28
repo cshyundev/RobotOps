@@ -54,8 +54,21 @@ class Manifest(Release):
     limit: int = Field(default=100, ge=1, le=500)
 
 
-class Derive(Request):
-    """Pin whole episodes of one or more releases, optionally consuming exact drafts."""
+class Retention(Request):
+    """Keep for N idle days, until a fixed ISO date (UTC), or forever."""
+
+    ttl: str | None = Field(
+        default=None, pattern=r"^(forever|[1-9][0-9]{0,3}d|[0-9]{4}-[0-9]{2}-[0-9]{2})$"
+    )
+
+
+class Window(Request):
+    start_s: float = Field(ge=0)
+    end_s: float = Field(gt=0)
+
+
+class Derive(Retention):
+    window: Window | None = None
 
     dataset: Id
     title: Title
@@ -256,7 +269,62 @@ class Refresh(SourceRef):
     loader: str | None = None
 
 
+class Inventory(Request):
+    expired: bool = False
+    deleted: bool = False
+
+
+class Change(Release, Retention):
+    operation: Literal["pin", "extend", "expire", "set", "use"]
+    days: int | None = Field(default=None, ge=1, le=9999)
+
+
+class Delete(Release):
+    confirm: Ref
+    token: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
+class Export(Release):
+    out: str = Field(min_length=1)
+    format: Literal["zip", "recipe"] = "zip"
+
+
+class Recreate(Release, Retention):
+    previous: Row
+
+
+class Defaults(Request):
+    days: int = Field(ge=1, le=9999)
+    agent_days: int = Field(ge=1, le=9999)
+
+
+class Acknowledge(Request):
+    ids: list[str] = Field(min_length=1, max_length=1000)
+
+
+LIFE_READ = {
+    "release-list": Inventory,
+    "release-info": Release,
+    "cleanup": Overview,
+    "notifications": Overview,
+    "release-defaults": Overview,
+}
+LIFE = {
+    **LIFE_READ,
+    "retention": Change,
+    "delete-plan": Release,
+    "delete-release": Delete,
+    "materialize": Release,
+    "export-copy": Release,
+    "release-recipe": Release,
+    "release-export": Export,
+    "recreate": Recreate,
+    "set-defaults": Defaults,
+    "mark-read": Acknowledge,
+}
+
 ACTIONS = {
+    **LIFE,
     "list": Overview,
     "register": Dataset,
     "refresh": Refresh,
@@ -285,6 +353,7 @@ ACTIONS = {
 # File selection and arbitrary HTML ingestion stay on the CLI.
 READ = frozenset(
     {
+        *LIFE_READ,
         "list",
         "loaders",
         "loader-schema",
@@ -297,16 +366,20 @@ READ = frozenset(
         "job-lineage",
     }
 )
-WEB = READ | {
-    "register",
-    "refresh",
-    "derive",
-    "draft",
-    "layout",
-    "restore",
-    "select",
-    "settings",
-    "project",
-    "link",
-    "run",
-}
+WEB = (
+    READ
+    | (LIFE.keys() - {"release-export"})
+    | {
+        "register",
+        "refresh",
+        "derive",
+        "draft",
+        "layout",
+        "restore",
+        "select",
+        "settings",
+        "project",
+        "link",
+        "run",
+    }
+)
