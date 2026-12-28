@@ -1,4 +1,3 @@
-import hashlib
 import json
 import os
 import shutil
@@ -53,8 +52,10 @@ def write(path, value):
 
 
 def sha(path):
+    from .progress import digest
+
     with open(path, "rb") as f:
-        return hashlib.file_digest(f, "sha256").hexdigest()
+        return digest(f)
 
 
 def publish_files(stage, out, names):

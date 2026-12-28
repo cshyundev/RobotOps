@@ -154,6 +154,13 @@ class Tunnel:
                     "Content-Type": "application/json",
                 },
             )
+            # A tracked owner operation may outlive the default RPC timeout.
+            # Status and cancellation use separate short-lived connections.
+            if op and op.startswith("workspace/"):
+                from .progress import TRACKED
+
+                if op.removeprefix("workspace/") in TRACKED and conn.sock:
+                    conn.sock.settimeout(3600)
             r = conn.getresponse()
             lengths = r.headers.get_all("Content-Length", [])
             if (

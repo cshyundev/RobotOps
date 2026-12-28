@@ -744,3 +744,47 @@ body {
 .ws-top #lifeAlerts + button {
   margin-left: 0;
 }
+
+.ws-side #taskLink.busy {
+  color: var(--mint);
+}
+.task-row {
+  display: grid;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.task-row .ws-row strong {
+  margin-right: auto;
+}
+.task-row progress {
+  width: 100%;
+  height: 8px;
+  accent-color: var(--mint);
+}
+.task-row[data-status="failed"] .ws-chip,
+.task-row[data-status="interrupted"] .ws-chip {
+  color: #ffb790;
+}
+.task-row small {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.ws .plot-range {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.ws .signal-panel .bar {
+  flex-wrap: wrap;
+  height: auto;
+}
+.dock-dialog form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 10px;
+}
+.dock-dialog form input {
+  display: block;
+  max-width: 9em;
+  margin-top: 4px;
+}

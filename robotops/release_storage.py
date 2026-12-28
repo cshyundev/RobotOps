@@ -9,7 +9,7 @@ from pathlib import Path
 from uuid import uuid4
 from zipfile import ZipFile
 
-from . import release_data, util
+from . import progress, release_data, util
 from .workspace_inputs import boundary, encode, recordings
 
 PREFIX = ".robotops-releases-"
@@ -124,7 +124,14 @@ def signature(st):
 
 def checksum(f):
     f.seek(0)
-    return hashlib.file_digest(f, "sha256").hexdigest()
+    if progress.current.get() is None:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+    total = os.fstat(f.fileno()).st_size
+    h = hashlib.sha256()
+    while chunk := f.read(2**20):
+        h.update(chunk)
+        progress.report("checksum", bytes=f.tell(), total_bytes=total)
+    return h.hexdigest()
 
 
 def _create(fd, name, write):
@@ -140,6 +147,7 @@ def _create(fd, name, write):
                 os.fstat(f.fileno())
             ):
                 raise ValueError("Destination changed")
+            progress.seal()
             return meta
         except BaseException:
             if identity(os.stat(name, dir_fd=fd, follow_symlinks=False)) == original:

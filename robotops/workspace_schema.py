@@ -43,6 +43,18 @@ class Release(Request):
     release: Ref
 
 
+TaskId = Annotated[str, Field(pattern=r"^[a-f0-9]{32}$")]
+
+
+class Tasks(Request):
+    id: TaskId | None = None
+    limit: int = Field(default=20, ge=1, le=100)
+
+
+class CancelTask(Request):
+    id: TaskId
+
+
 class ViewerState(Request):
     release: Ref | None = None
     episode: Id | None = None
@@ -382,6 +394,8 @@ ACTIONS = {
     **LIFE,
     "list": Overview,
     "viewer-state": ViewerState,
+    "tasks": Tasks,
+    "cancel-task": CancelTask,
     "remember-view": RememberView,
     "register": Dataset,
     "refresh": Refresh,
@@ -413,6 +427,7 @@ READ = frozenset(
         *LIFE_READ,
         "list",
         "viewer-state",
+        "tasks",
         "loaders",
         "loader-schema",
         "primitive",
@@ -430,6 +445,7 @@ WEB = (
     | {
         "register",
         "remember-view",
+        "cancel-task",
         "refresh",
         "derive",
         "draft",

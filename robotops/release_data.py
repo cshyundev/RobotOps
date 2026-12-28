@@ -7,7 +7,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 import numpy as np
 
-from . import camera, data
+from . import camera, data, progress
 from .playback import Playback
 from .workspace_inputs import encode, stamps
 
@@ -126,6 +126,7 @@ def _episode(z, ep, eid, player):
 
     def save(a):
         nonlocal count
+        progress.report("archive", bytes=z.fp.tell())
         count += 1
         name = f"episodes/{eid}/{count}.npy"
         with z.open(name, "w", force_zip64=True) as f:
@@ -180,6 +181,14 @@ def _episode(z, ep, eid, player):
             continue
         frames = []
         for row in range(len(ep)):
+            progress.report(
+                "archive",
+                bytes=z.fp.tell(),
+                camera=j + 1,
+                cameras=len(ep.cameras),
+                frame=row,
+                frames=len(ep),
+            )
             if stream and stream.lookup[row] < 0:
                 frames.append(None)
                 continue
@@ -196,8 +205,14 @@ def archive(store, ref, file, owner):
     player = Playback()
     try:
         with ZipFile(file, "w", compression=ZIP_DEFLATED, compresslevel=1) as z:
-            for eid, entry in doc["episodes"].items():
+            for number, (eid, entry) in enumerate(doc["episodes"].items(), 1):
                 ep, scopes = store.open(ref, eid)
+                progress.report(
+                    "archive",
+                    episode=number,
+                    episodes=len(doc["episodes"]),
+                    bytes=file.tell(),
+                )
                 entry.update(_episode(z, ep, eid, player))
                 if any(stamps(paths) != snapshot for paths, snapshot in scopes):
                     raise ValueError("Source changed during export")

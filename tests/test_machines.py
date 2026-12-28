@@ -327,6 +327,9 @@ def test_loopback_ssh(isolated):
             ]
             == "match"
         )
+        latest = machines.request("desk", "workspace/tasks", dict(limit=1))["items"][0]
+        assert latest["verification"] == "match" and not latest["cancellable"]
+        assert workspace.execute("tasks", {})["items"] == []
         assert machines.request("desk", "workspace/sample", sel) == json.loads(
             remote("workspace", "sample", "--json", json.dumps(sel))
         )
@@ -485,6 +488,11 @@ def check_browser(launcher):
             page.fill("#viewName", "Remote review")
             page.click("#confirm")
             expect(page.locator("#past")).to_have_text("History v1")
+            with page.expect_response("**/workspace/remember-view"):
+                page.check("#loop")
+            page.reload()
+            expect(page.locator("#loop")).to_be_checked()
+            expect(page.locator("#camera")).to_have_value("left")
             page.click('a[href="workspace#machines"]')
             page.fill("#machineSearch", "remote")
             expect(page.locator("#machineRows .ws-item")).to_have_count(2)

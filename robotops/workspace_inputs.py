@@ -12,7 +12,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import data, util
+from . import data, progress, util
 from .audit_inputs import dependencies
 
 
@@ -143,10 +143,11 @@ def scan(spec, *, interactive=False):
     before = stamps(roots)
     if not before:
         raise ValueError("No source files")
-    files = {
-        p: _interactive_hash(stamp) if interactive else util.sha(p)
-        for p, stamp in before.items()
-    }
+    files = (
+        {p: _interactive_hash(stamp) for p, stamp in before.items()}
+        if interactive
+        else progress.hash_files(before, util.sha)
+    )
     episodes = {}
     for src in rows:
         if not src.path.exists():

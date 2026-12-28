@@ -115,6 +115,8 @@ def enqueue_inference(
 def workspace_query(
     action: Literal[
         "list",
+        "tasks",
+        "viewer-state",
         "schema",
         "verify",
         "inspect",
@@ -146,6 +148,8 @@ def workspace_query(
             if k
             in {
                 "list",
+                "tasks",
+                "viewer-state",
                 "verify",
                 "inspect",
                 "sample",
@@ -167,6 +171,8 @@ def workspace_query(
         }
     if action not in {
         "list",
+        "tasks",
+        "viewer-state",
         "verify",
         "inspect",
         "sample",

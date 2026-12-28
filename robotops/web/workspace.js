@@ -65,39 +65,75 @@ var Workspace;
     }
     async function api(action, body = {}) {
         const { signal } = routeController;
-        const r = await fetch("workspace/" + action, {
-            signal: [
-                "list",
-                "manifest",
-                "inspect",
-                "verify",
-                "primitive",
-                "notifications",
-                "release-list",
-                "cleanup",
-                "machine/list",
-                "machine/inventory",
-                "artifact/search",
-                "artifact/preview",
-            ].includes(action)
-                ? signal
-                : undefined,
-            keepalive: action === "remember-view",
-            method: "POST",
-            headers: {
-                "Content-Type": "application/json",
-                "X-RobotOps-Workspace": "1",
-                ...(remoteMachine && !action.startsWith("machine/")
-                    ? { "X-RobotOps-Machine": remoteMachine }
-                    : {}),
-            },
-            body: JSON.stringify(body),
-        });
-        const data = await r.json();
-        signal.throwIfAborted();
-        if (!r.ok)
-            throw Error(data.error || "Workspace request failed");
-        return data;
+        const monitored = [
+            "register",
+            "refresh",
+            "derive",
+            "materialize",
+            "recreate",
+            "export-copy",
+            "verify",
+        ].includes(action);
+        const initial = dialog.open ? dialog.firstElementChild : null;
+        const background = monitored
+            ? window.setTimeout(() => {
+                if (signal.aborted)
+                    return;
+                if (initial && dialog.firstElementChild === initial)
+                    dialog.close();
+                toast(isKorean
+                    ? "작업에서 진행 상황을 확인하세요."
+                    : "Follow progress in Tasks.");
+                WorkspaceTasks.refresh();
+            }, 450)
+            : 0;
+        try {
+            const r = await fetch("workspace/" + action, {
+                signal: [
+                    "list",
+                    "manifest",
+                    "inspect",
+                    "tasks",
+                    "primitive",
+                    "notifications",
+                    "release-list",
+                    "cleanup",
+                    "machine/list",
+                    "machine/inventory",
+                    "artifact/search",
+                    "artifact/preview",
+                ].includes(action)
+                    ? signal
+                    : undefined,
+                keepalive: action === "remember-view",
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "X-RobotOps-Workspace": "1",
+                    ...(remoteMachine && !action.startsWith("machine/")
+                        ? { "X-RobotOps-Machine": remoteMachine }
+                        : {}),
+                },
+                body: JSON.stringify(body),
+            });
+            const data = await r.json();
+            signal.throwIfAborted();
+            if (!r.ok)
+                throw Error(data.error || "Workspace request failed");
+            // A user can open another dialog while the first operation runs.
+            if (monitored &&
+                initial &&
+                dialog.open &&
+                dialog.firstElementChild !== initial)
+                throw new DOMException("Dialog replaced", "AbortError");
+            return data;
+        }
+        finally {
+            if (monitored) {
+                clearTimeout(background);
+                WorkspaceTasks.refresh();
+            }
+        }
     }
     function click(id, fn) {
         const button = node("#" + id);
@@ -131,19 +167,23 @@ var Workspace;
     }
     function shell(title, content, tabs = "", wide = false) {
         app.inert = false;
-        const section = location.hash === "#machines"
-            ? "machines"
-            : location.hash.startsWith("#project")
-                ? "projects"
-                : location.hash.startsWith("#artifact")
-                    ? "artifacts"
-                    : "datasets";
+        const section = location.hash === "#tasks"
+            ? "tasks"
+            : location.hash === "#machines"
+                ? "machines"
+                : location.hash.startsWith("#project")
+                    ? "projects"
+                    : location.hash.startsWith("#artifact")
+                        ? "artifacts"
+                        : "datasets";
         app.innerHTML = `<div class="ws-side"><a class="ws-brand" href="#datasets"><span>◈</span> RobotOps</a>
  <small>${remoteMachine ? "REMOTE · " + html(remoteMachine) : "WORKSPACE"}</small>${link("projects", "▤　Projects", section === "projects" ? "chosen" : "")}${link("datasets", "▱　Datasets", section === "datasets" ? "chosen" : "")}
  ${link("artifacts", "◫　Artifacts", section === "artifacts" ? "chosen" : "")} <a href="workspace#machines" class="${section === "machines" ? "chosen" : ""}">▣　Machines</a>
+ <a id="taskLink" href="#tasks" class="${section === "tasks" ? "chosen" : ""}">◷　${WorkspaceTasks.title}</a>
  <div class="ws-foot">${link("settings", "⚙　" + ui("Settings"))}${remoteMachine ? '<a href="workspace">←　Local workspace</a>' : '<a href="./">↗　Viewer</a>'}<small>●　${remoteMachine ? "SSH · " + html(remoteMachine) : "LOCAL WORKSPACE"}</small></div></div>
  <div class="ws-body"><div class="ws-top"><strong>${remoteMachine ? chip("SSH · " + remoteMachine) + "　" : ""}${html(title)}</strong>${tabs}${btn("lifeAlerts", isKorean ? "알림" : "Alerts")}${Preferences.button}</div><div class="${wide ? "ws-wide" : "ws-content"}">${content}</div></div>`;
         Releases.attach();
+        WorkspaceTasks.attach(routeController.signal, api, bytes, fail);
     }
     function datasetRow(r) {
         return `<a class="ws-item" href="#data/${r.release}"><div><b>${html(r.title)}</b><small>${html([...new Set(Object.values(r.episodes).map((v) => v.family))].join(" · "))}　${ui("·　Recordings")} ${Object.keys(r.episodes).length}${isKorean ? "개" : ""}</small></div>${chip(r.release)}<span>${ui("Open viewer　›")}</span></a>`;
@@ -430,7 +470,8 @@ var Workspace;
         }
         if (tab === "artifacts" && focus)
             return detail(focus, p.project);
-        void api("remember-view", { project: p.project }).catch(fail);
+        if (canRemember)
+            void api("remember-view", { project: p.project }).catch(saveError);
         const project = p.project, links = index.link.filter((x) => x.project === project), reports = index.report.filter((x) => x.project === project), runs = index.run.filter((x) => x.project === project);
         const results = await assets(project);
         const repos = index.repo_links
@@ -1375,6 +1416,11 @@ var Workspace;
             routeKey = location.hash;
         }
         const [route, id, ep] = location.hash.slice(1).split("?")[0].split("/");
+        if (route === "tasks") {
+            notice.textContent = "";
+            shell(WorkspaceTasks.title, `<h1>${WorkspaceTasks.heading}</h1><p>${WorkspaceTasks.description}</p><section id="taskList" aria-live="polite"></section>`);
+            return;
+        }
         if (route === "machines" && remoteMachine) {
             location.replace("workspace#machines");
             return;
@@ -1425,9 +1471,22 @@ robotctl mcp --probe</pre><a href="./">${ui("Open Viewer ↗")}</a></div>`);
             shell(release.title, `<div class="ws-box"><h2>${ui("Could not open recording.")}</h2><p>${html(error)}</p>${link("lineage/" + id + "/" + eid, ui("Check sources in Lineage"))}</div>`, tabs(false));
         }
     }
-    let lastPayload = "";
+    let lastPayload = "", canRemember = true;
+    function saveError(err) {
+        if (cancelled(err))
+            return;
+        if (remoteMachine &&
+            /Unsupported remote operation|Unknown workspace action/.test(String(err))) {
+            canRemember = false;
+            toast(isKorean
+                ? "원격 RobotOps를 업데이트하면 작업 상태가 저장됩니다."
+                : "Update the remote RobotOps installation to save workspace state.");
+            return;
+        }
+        fail(err);
+    }
     function rememberRow() {
-        if (!mounted || !e)
+        if (!mounted || !e || !canRemember)
             return;
         const viewer = {
             ...selection(),
@@ -1454,7 +1513,7 @@ robotctl mcp --probe</pre><a href="./">${ui("Open Viewer ↗")}</a></div>`);
         void api("remember-view", { viewer }).catch((err) => {
             if (!cancelled(err) && lastPayload === payload) {
                 lastPayload = "";
-                fail(err);
+                saveError(err);
             }
         });
     }

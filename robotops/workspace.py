@@ -8,7 +8,7 @@ from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 
-from . import artifact_store, data, lifecycle, release_data, util
+from . import artifact_store, data, lifecycle, progress, release_data, util
 from .workspace_inputs import (
     boundary,
     digest,
@@ -689,7 +689,9 @@ def transact(fn, write=False):
                 "CREATE TABLE IF NOT EXISTS records(kind TEXT,id TEXT,doc TEXT,PRIMARY KEY(kind,id))"
             )
             conn.execute("BEGIN IMMEDIATE" if write else "BEGIN")
-            return fn(Store(conn))
+            result = fn(Store(conn))
+            progress.seal()
+            return result
     except sqlite3.Error as exc:
         raise ValueError(f"Workspace storage: {exc}") from exc
 
@@ -705,6 +707,16 @@ def execute(action, request, *, web=False):
         or getattr(q, "loader", None) is not None
     ):
         raise ValueError("File selection requires the local CLI")
+    if action == "tasks":
+        return progress.query(q)
+    if action == "cancel-task":
+        return progress.cancel(q)
+    if action in progress.TRACKED:
+        return progress.run(action, q, lambda: _dispatch(action, q, web))
+    return _dispatch(action, q, web)
+
+
+def _dispatch(action, q, web):
     if action in {"remember-view", "viewer-state"}:
         from . import activity
 
