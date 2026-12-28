@@ -270,6 +270,39 @@ def test_workspace_browser(tmp_path, monkeypatch):
                 page.frame_locator('iframe[title="Report"]').locator("body")
             ).to_contain_text("isolated")
             assert not problems, problems
+            # Review an independent sibling, retaining the pinned project input.
+            original = util.sha(src)
+            execute(
+                "derive",
+                dict(
+                    dataset="scratch", title="Scratch", parents=["trial@r1"], ttl="1d"
+                ),
+            )
+            page.goto(url + "#releases")
+            page.locator("#lifeAlerts.life-unread").click()
+            page.locator("#confirm").click()
+            page.wait_for_selector("dialog[open]", state="hidden")
+            assert execute("notifications", {})["unread"] == 0
+            page.locator(".life-entry", has_text="Scratch").locator("button").click()
+            page.click("#lifePack")
+            page.wait_for_selector("dialog[open]", state="hidden")
+            page.locator(".life-entry", has_text="Scratch").locator("button").click()
+            item = execute("release-info", dict(release="scratch@r1"))
+            assert item["bytes"] > 0 and "storage" in item
+            page.click("#lifeExpire")
+            page.click('a[href="#cleanup"]')
+            page.click("#manage0")
+            page.click("#lifeDelete")
+            page.fill("#lifeConfirm", "train@r1")
+            assert page.locator("#confirm").is_disabled()
+            page.fill("#lifeConfirm", "scratch@r1")
+            page.click("#confirm")
+            page.wait_for_url(url + "#history")
+            page.wait_for_selector("#manage0")
+            assert not os.path.exists(item["path"]) and util.sha(src) == original
+            assert execute("verify", dict(release="train@r1"))["status"] == "match"
+            page.goto(url + "#project/review")
+            assert not problems, problems
             src.write_bytes(b"changed")
             page.click('.ws-item[href="#data/train@r1"]')
             page.get_by_text("리니지에서 원본 확인").wait_for()

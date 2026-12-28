@@ -657,3 +657,102 @@ body {
 .geoStats b {
   font: 13px/1.6 monospace;
 }
+.life-nav,
+.life-entry {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.life-nav {
+  border-bottom: 1px solid var(--edge);
+  margin: 16px 0 22px;
+}
+.ws .life-nav a {
+  padding: 10px 4px;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 550;
+}
+.ws .life-nav .on {
+  border-bottom: 2px solid var(--mint);
+  color: var(--mint);
+}
+.life-nav select {
+  margin-left: auto;
+  max-width: 220px;
+}
+.life-entry {
+  border-top: 1px solid var(--edge);
+  padding: 17px 4px;
+}
+.life-entry div {
+  flex: 1;
+  min-width: 240px;
+  overflow-wrap: anywhere;
+}
+.life-entry p {
+  margin: 3px 0 0;
+}
+.life-entry > span {
+  min-width: 72px;
+  text-align: right;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.life-entry .ws-chip {
+  margin-left: 10px;
+}
+.life-status {
+  color: var(--mint);
+  font-size: 13px;
+}
+.life-status.soon,
+.ws .life-unread {
+  color: #ffca76;
+}
+.life-status.deleted {
+  color: var(--muted);
+}
+.life-status.expired,
+.life-status.pending,
+.ws-dialog .life-danger {
+  color: #ff9990;
+}
+.ws-dialog .life-danger {
+  border-color: #8e4c4c;
+}
+.ws-dialog hr {
+  border: none;
+  border-top: 1px solid var(--edge);
+}
+.ws-dialog details summary {
+  cursor: pointer;
+  color: var(--mint);
+  font-size: 14px;
+}
+.ws-top button {
+  white-space: nowrap;
+}
+#lifeAlerts {
+  margin-left: auto;
+}
+@media (max-width: 1100px) {
+  .ws-top {
+    gap: 9px;
+    padding: 0 12px;
+  }
+  .ws-top strong {
+    flex: 1;
+    min-width: 0;
+  }
+}
+
+.ws-dialog #confirm.life-danger {
+  color: #fff0ef;
+  background: #9e3738;
+  border-color: #cf6662;
+}
+.ws-top #lifeAlerts + button {
+  margin-left: 0;
+}

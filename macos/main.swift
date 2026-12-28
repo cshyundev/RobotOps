@@ -12,6 +12,7 @@ private final class RobotOps: NSObject, NSApplicationDelegate, WKNavigationDeleg
 {
   private var window: NSWindow!
   private let operations = Operations()
+  private let releaseAlerts = ReleaseAlerts()
   private var panel: NSWindow?
   @objc private func showViewer() {
     window.makeKeyAndOrderFront(nil)
@@ -102,6 +103,7 @@ private final class RobotOps: NSObject, NSApplicationDelegate, WKNavigationDeleg
     app.addItem(
       withTitle: "About RobotOps",
       action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+    if !smoke { releaseAlerts.install(in: app) }
     app.addItem(.separator())
     app.addItem(
       withTitle: "Hide RobotOps", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
@@ -201,6 +203,7 @@ private final class RobotOps: NSObject, NSApplicationDelegate, WKNavigationDeleg
   private func stop() {
     let process = backend
     backend = nil
+    releaseAlerts.use(nil)
     endpoint = nil
     navigation = nil
     web.stopLoading()
@@ -304,6 +307,7 @@ private final class RobotOps: NSObject, NSApplicationDelegate, WKNavigationDeleg
     progress.stopAnimation(nil)
     view.isHidden = false
     window.makeFirstResponder(view)
+    if !smoke && mode == .workspace { releaseAlerts.use(endpoint) }
     view.evaluateJavaScript("document.documentElement.lang") { [weak self] code, _ in
       if let code = code as? String { self?.operations.korean = code == "ko" }
     }

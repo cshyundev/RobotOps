@@ -207,7 +207,8 @@ namespace Workspace {
  <small>${remoteMachine ? "REMOTE · " + html(remoteMachine) : "WORKSPACE"}</small>${link("projects", "▤　Projects", section === "projects" ? "chosen" : "")}${link("datasets", "▱　Datasets", section === "datasets" ? "chosen" : "")}
  ${link("artifacts", "◫　Artifacts", section === "artifacts" ? "chosen" : "")} <a href="workspace#machines" class="${section === "machines" ? "chosen" : ""}">▣　Machines</a> <small>${ui("Shared datasets")}</small><div class="ws-shortcuts">${index.dataset.map((d) => link("data/" + d.release, d.title, d.release === release?.release ? "chosen" : "")).join("")}</div>
  <div class="ws-foot">${link("settings", "⚙　" + ui("Settings"))}${remoteMachine ? '<a href="workspace">←　Local workspace</a>' : '<a href="./">↗　Viewer</a>'}<small>●　${remoteMachine ? "SSH · " + html(remoteMachine) : "LOCAL WORKSPACE"}</small></div></div>
- <div class="ws-body"><div class="ws-top"><strong>${remoteMachine ? chip("SSH · " + remoteMachine) + "　" : ""}${html(title)}</strong>${tabs}${Preferences.button}</div><div class="${wide ? "ws-wide" : "ws-content"}">${content}</div></div>`;
+ <div class="ws-body"><div class="ws-top"><strong>${remoteMachine ? chip("SSH · " + remoteMachine) + "　" : ""}${html(title)}</strong>${tabs}${btn("lifeAlerts", isKorean ? "알림" : "Alerts")}${Preferences.button}</div><div class="${wide ? "ws-wide" : "ws-content"}">${content}</div></div>`;
+    Releases.attach();
   }
   function datasetRow(r: Release) {
     return `<a class="ws-item" href="#data/${r.release}"><div><b>${html(r.title)}</b><small>${html([...new Set(Object.values(r.episodes).map((v) => v.family))].join(" · "))}　${ui("·　Recordings")} ${Object.keys(r.episodes).length}${isKorean ? "개" : ""}</small></div>${chip(r.release)}<span>${ui("Open viewer　›")}</span></a>`;
@@ -218,11 +219,16 @@ namespace Workspace {
     return r;
   }
   function datasets() {
+    const onlySources = location.hash === "#sources";
+    const rows = index.dataset.filter(
+      (d) => !onlySources || !Object.keys(rel(d.release).parents).length,
+    );
     shell(
       "Datasets",
       `<div class="ws-row"><h1>${ui("Shared datasets")}</h1>${btn("catalogAdd", ui("Register from catalog"))}${btn("compose", ui("＋ Create release"), "go")}</div>
- ${index.dataset.length ? index.dataset.map((d) => datasetRow(rel(d.release))).join("") : `<div class="ws-box"><h2>${ui("Register your first dataset")}</h2><p>${ui("Select catalog recordings or provide a local path via the CLI. Sources stay unchanged.")}</p><code>robotctl workspace register --file dataset.json</code></div>`}`,
+ ${Releases.controls()}${rows.length ? rows.map((d) => datasetRow(rel(d.release))).join("") : `<div class="ws-box"><h2>${ui("Register your first dataset")}</h2><p>${ui("Select catalog recordings or provide a local path via the CLI. Sources stay unchanged.")}</p><code>robotctl workspace register --file dataset.json</code></div>`}`,
     );
+    void Releases.machines().catch(fail);
     click("catalogAdd", async () => {
       const { episodes } = await get<{ episodes: EpisodeInfo[] }>(
         ownerPath("catalog?details=1"),
@@ -756,7 +762,10 @@ namespace Workspace {
       "lineage/" + release.release + "/" + eid,
       ui("Lineage"),
       l ? "selected" : "",
-    );
+    ) +
+    (Object.keys(release.parents).length
+      ? btn("manageRelease", isKorean ? "릴리스" : "Release")
+      : "");
   async function lineage() {
     const r = release,
       ref = r.release;
@@ -832,6 +841,7 @@ namespace Workspace {
       ui("Create release"),
       input("ds", ui("Target dataset ID"), derived ? from.dataset : "") +
         input("name", ui("Title"), derived ? from.title : "") +
+        (await Releases.fields()) +
         `<label>${ui("Referenced artifacts (optional)")}<select multiple id="releaseAssets">${assetOptions(available)}</select></label><p>${ui("Select input versions. Publishing closes selected drafts in the original view. Sources and previous versions stay intact.")}</p>${fresh.release
           .map((r) => {
             const drafts = Object.keys(r.episodes).filter(
@@ -866,6 +876,7 @@ namespace Workspace {
           dataset,
           title: value("name"),
           parents,
+          ...Releases.options(),
           drafts,
           artifacts: [
             ...node<HTMLSelectElement>("#releaseAssets").selectedOptions,
@@ -1545,6 +1556,334 @@ namespace Workspace {
     draw();
   }
 
+  namespace Releases {
+    type Entry = {
+      release: string;
+      title: string;
+      status: string;
+      source: boolean;
+      bytes: number;
+      created: string;
+      expires: string | null;
+      last_used: string | null;
+      days: number | null;
+      previous: number;
+      parents: string[];
+      episodes: number;
+      pinned: boolean;
+      pending?: boolean;
+      blocked?: string[];
+      removed_bytes?: number;
+    };
+    type Policy = { days: number; agent_days: number };
+    type Notice = {
+      id: string;
+      kind: string;
+      read: boolean;
+      release: string;
+      expires: string | null;
+      bytes: number;
+    };
+    type Inbox = { unread: number; items: Notice[] };
+    const tr = (en: string, ko: string) => (isKorean ? ko : en);
+    const host = () => remoteMachine || ui("Local");
+    const date = (v: string | null) =>
+      v
+        ? new Date(v).toLocaleDateString(isKorean ? "ko-KR" : "en-GB", {
+            day: "numeric",
+            month: "short",
+            year: "numeric",
+          })
+        : "—";
+    const labels: Record<string, string> = {
+      active: tr("Active", "사용 중"),
+      soon: tr("Due within 3 days", "3일 내 만료"),
+      expired: tr("Expired", "만료됨"),
+      pinned: tr("Pinned", "보호됨"),
+      deleted: tr("Deleted", "삭제됨"),
+      pending: tr("Review interrupted deletion", "중단된 삭제 검토"),
+      offline: tr("Storage unavailable", "저장소 연결 확인"),
+      "low-space": tr("Low disk space", "저장 공간 부족"),
+    };
+    const state = (r: Entry) =>
+      `<span class="life-status ${r.pending ? "pending" : html(r.status)}">${html(labels[r.pending ? "pending" : r.status])}</span>`;
+    const policy = () => api<Policy>("release-defaults");
+    const body = (r: Entry) => ({ release: r.release });
+    const reload = () => location.reload();
+    const times = (r: Entry) =>
+      `<p>${tr("Created", "생성")} ${date(r.created)}　·　${tr("Last use", "최근 사용")} ${date(r.last_used)}　·　${tr("Expires", "만료")} ${date(r.expires)}</p>`;
+    export const controls = () =>
+      `<div class="life-nav">${link("datasets", tr("All", "전체"))}${link("sources", tr("Sources", "원본"))}${link("releases", tr("Releases", "릴리스"))}${link("cleanup", tr("Cleanup", "정리"))}${link("history", tr("Deleted", "삭제 기록"))}<select id="lifeHost" aria-label="Machine">${opt(remoteMachine || "", host())}</select></div>`;
+    export async function machines() {
+      const picker = node<HTMLSelectElement>("#lifeHost");
+      const profiles = await api<{ items: Machine[] }>("machine/list");
+      picker.innerHTML =
+        opt("", ui("Local"), !remoteMachine) +
+        profiles.items
+          .filter((x) => x.enabled)
+          .map((x) => opt(x.machine, x.machine, remoteMachine === x.machine))
+          .join("");
+      picker.onchange = () =>
+        location.assign(
+          "workspace" +
+            (picker.value
+              ? "?machine=" + encodeURIComponent(picker.value)
+              : "") +
+            location.hash,
+        );
+      const current = location.hash.slice(1) || "datasets";
+      picker.parentElement
+        ?.querySelector(
+          'a[href="#' +
+            (current === "sources" ||
+            current === "releases" ||
+            current === "cleanup" ||
+            current === "history"
+              ? current
+              : "datasets") +
+            '"]',
+        )
+        ?.classList.add("on");
+    }
+    export async function fields() {
+      const p = await policy().catch(() => null);
+      if (!p) return "";
+      return (
+        input(
+          "lifeTTL",
+          tr(
+            "Keep for idle days (7d), until YYYY-MM-DD, or forever",
+            "미사용 기한(7d), 만료일(YYYY-MM-DD) 또는 forever",
+          ),
+          p.days + "d",
+        ) +
+        `<details><summary>${tr("Optional time window", "시간 구간 선택")}</summary><div class="ws-row">${input("lifeFrom", tr("Start (s)", "시작(초)"), "0") + input("lifeTo", tr("End (s, exclusive)", "끝(초, 미포함)"))}</div></details>`
+      );
+    }
+    export function options() {
+      if (!node("#lifeTTL")) return {};
+      return {
+        ttl: value("lifeTTL"),
+        ...(value("lifeTo")
+          ? {
+              window: {
+                start_s: Number(value("lifeFrom")),
+                end_s: Number(value("lifeTo")),
+              },
+            }
+          : {}),
+      };
+    }
+    export async function defaults() {
+      const p = await policy();
+      modal(
+        tr("Release defaults", "릴리스 기본 설정"),
+        input("humanDays", tr("Idle days", "미사용 일수"), String(p.days)) +
+          input(
+            "agentDays",
+            tr("MCP idle days", "MCP 미사용 일수"),
+            String(p.agent_days),
+          ) +
+          `<p>${tr("Applies to new releases on this machine. Expiration only creates a reminder.", "이 머신의 새 릴리스에 적용합니다. 만료 시 알림만 보냅니다.")}</p>`,
+        async () => {
+          await api("set-defaults", {
+            days: Number(value("humanDays")),
+            agent_days: Number(value("agentDays")),
+          });
+          dialog.close();
+        },
+      );
+    }
+    async function review(r: Entry) {
+      const plan = await api<{
+        projects: string[];
+        blocked: string[];
+        bytes: number;
+        token: string;
+      }>("delete-plan", body(r));
+      const text = `<p>${html(host())}　·　${html(r.release)}　·　${bytes(plan.bytes)}</p>`;
+      if (plan.blocked.length)
+        return modal(tr("Protected", "보호됨"), text + pre(plan.blocked));
+      modal(
+        tr("Review deletion", "삭제 검토"),
+        text +
+          `<p>${tr("Remove this release and its managed ZIP only. Source data, exports, other releases and run history stay intact. Rebuilding requires unchanged inputs.", "이 릴리스와 전용 ZIP만 삭제합니다. 원본, 내보낸 파일, 다른 릴리스와 실행 기록은 유지됩니다. 다시 생성하려면 입력이 그대로 있어야 합니다.")}</p>${plan.projects.length ? `<p>${tr("Unlink projects", "연결 해제할 프로젝트")} · ${html(plan.projects.join(", "))}</p>` : ""}` +
+          input(
+            "lifeConfirm",
+            tr("Type the exact release ID", "릴리스 ID를 정확히 입력"),
+          ),
+        async () => {
+          await api("delete-release", {
+            ...body(r),
+            token: plan.token,
+            confirm: value("lifeConfirm"),
+          });
+          go("history");
+        },
+        tr("Confirm deletion", "삭제 확정"),
+      );
+      const field = node<HTMLInputElement>("#lifeConfirm"),
+        ok = node<HTMLButtonElement>("#confirm");
+      ok.disabled = true;
+      ok.className = "life-danger";
+      field.oninput = () => {
+        ok.disabled = field.value !== r.release;
+      };
+      field.focus();
+    }
+    async function manage(ref: string) {
+      const r = await api<Entry>("release-info", { release: ref });
+      if (r.pending) return review(r);
+      if (r.status === "deleted") {
+        modal(
+          tr("Recreate as a new version", "새 버전으로 다시 생성"),
+          `<p>${html(ref)} · ${html(r.parents.join(", "))}</p><p>${tr("All pinned inputs must pass verification. The old release stays deleted.", "고정한 입력을 모두 검증한 후 새 버전으로 생성합니다. 이전 버전은 삭제 상태로 유지됩니다.")}</p>`,
+          async () => {
+            const next = await api<Release>("recreate", {
+              ...body(r),
+              previous: r.previous,
+            });
+            go("data/" + next.release);
+          },
+          tr("Recreate", "다시 생성"),
+        );
+        return;
+      }
+      modal(
+        ref,
+        `<div class="ws-row">${state(r)} ${chip(host())} ${chip(bytes(r.bytes))}</div>${times(r)}<p>${tr("Inputs", "입력")} · ${html(r.parents.join(", "))}</p><div class="ws-row">${btn("lifePolicy", tr("Change retention", "기한 변경"))}${r.pinned ? "" : btn("lifePin", tr("Pin", "보호")) + btn("lifeExtend", tr("Extend 30 days", "30일 연장")) + btn("lifeExpire", tr("Expire now", "지금 만료"))}</div><hr><p>${tr("Keep a private ZIP beside the first source, or export an independent copy on this machine. Decoded frames can use more space than video.", "첫 원본 옆에 전용 ZIP을 보관하거나 이 머신에 독립된 사본을 내보냅니다. 프레임은 동영상보다 용량이 커질 수 있습니다.")}</p><div class="ws-row">${btn("lifePack", r.bytes ? tr("Check ZIP", "ZIP 확인") : tr("Store ZIP", "ZIP 보관"))}${btn("lifeCopy", tr("Export ZIP", "ZIP 내보내기"))}${btn("lifeRecipe", tr("Recipe", "레시피"))}</div>${r.pinned ? "" : btn("lifeDelete", tr("Review deletion…", "삭제 검토…"), "life-danger")}`,
+      );
+      const change = async (operation: string, options: object = {}) => {
+        await api("retention", { ...body(r), operation, ...options });
+        reload();
+      };
+      if (!r.pinned) {
+        click("lifePin", () => change("pin"));
+        click("lifeExtend", () => change("extend", { days: 30 }));
+        click("lifeExpire", () => change("expire"));
+        click("lifeDelete", () => review(r));
+      }
+      click("lifePolicy", () =>
+        modal(
+          tr("Retention", "보관 기한"),
+          input(
+            "lifeTTL",
+            tr(
+              "Idle days, YYYY-MM-DD (UTC), or forever",
+              "미사용 일수, YYYY-MM-DD (UTC) 또는 forever",
+            ),
+            r.days ? r.days + "d" : "30d",
+          ),
+          () => change("set", { ttl: value("lifeTTL") }),
+        ),
+      );
+      click("lifePack", async () => {
+        await api("materialize", body(r));
+        reload();
+      });
+      click("lifeCopy", async () => {
+        const out = await api<{ name: string; bytes: number; sha256: string }>(
+          "export-copy",
+          body(r),
+        );
+        modal(
+          tr("Exported beside first source", "첫 원본 옆에 내보냈습니다"),
+          pre(out),
+        );
+      });
+      click("lifeRecipe", async () => {
+        const doc = await api("release-recipe", body(r));
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(
+          new Blob([JSON.stringify(doc, null, 2)], {
+            type: "application/json",
+          }),
+        );
+        a.download = ref + ".json";
+        a.click();
+        window.setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+      });
+    }
+    export async function page(route: string) {
+      const history = route === "history",
+        cleanup = route === "cleanup";
+      const rows = cleanup
+        ? (await api<{ items: Entry[] }>("cleanup")).items
+        : (await api<Entry[]>("release-list", { deleted: history }))
+            .filter((r) => !r.source)
+            .reverse();
+      const total = rows.reduce(
+        (n, r) => n + (r.blocked?.length ? 0 : r.bytes),
+        0,
+      );
+      const heading = history
+        ? tr("Deletion history", "삭제 기록")
+        : cleanup
+          ? tr("Review expired releases", "만료 릴리스 검토")
+          : tr("Workspace releases", "워크스페이스 릴리스");
+      shell(
+        "Datasets",
+        `<div class="ws-row"><h1>${heading}</h1>${history ? "" : btn("compose", ui("＋ Create release"), "go")}</div>${controls()}<div class="ws-row"><p>${html(host())}　·　${rows.length} ${tr("versions", "개 버전")} ${history ? "" : "　·　" + bytes(total) + " " + (cleanup ? tr("to review", "검토 대상") : tr("managed", "관리 중"))}</p>${btn("lifeSettings", tr("Retention defaults", "보관 기본값"))}</div><p>${history ? tr("Recipes are kept. Recreate from verified inputs when available.", "레시피를 보존합니다. 입력을 검증할 수 있으면 다시 생성할 수 있습니다.") : tr("Expiration prompts a review. Nothing is deleted automatically.", "만료 시 검토를 요청합니다. 자동으로 삭제하지 않습니다.")}</p>${rows.map((r, i) => `<div class="life-entry"><div>${history ? html(r.release) : link("data/" + r.release, r.title)} ${history ? "" : chip(r.release)}${times(r)}${r.blocked?.length ? `<small>${html(r.blocked.join(", "))}</small>` : ""}</div>${state(r)}<span>${bytes(r.removed_bytes ?? r.bytes)}</span>${btn("manage" + i, r.pending ? tr("Review", "검토") : history ? tr("Recreate", "다시 생성") : tr("Manage", "관리"))}</div>`).join("") || `<div class="ws-box">${ui("Nothing to display.")}</div>`}`,
+      );
+      rows.forEach((r, i) => click("manage" + i, () => manage(r.release)));
+      if (!history) click("compose", () => compose());
+      click("lifeSettings", defaults);
+      await machines();
+    }
+    async function inbox() {
+      const result = await api<Inbox>("notifications");
+      const groups = [...new Set(result.items.map((x) => x.kind))];
+      const unread = result.items.filter((n) => !n.read);
+      modal(
+        tr("Notifications", "알림"),
+        groups
+          .map(
+            (g) =>
+              `<h2>${html(labels[g])}</h2>${result.items
+                .filter((x) => x.kind === g)
+                .map(
+                  (x) =>
+                    `<div class="ws-row"><b>${x.read ? "" : "● "}${html(x.release)}</b>${date(x.expires)} ${bytes(x.bytes)} ${btn("notice" + x.id, tr("Review", "검토"))}</div>`,
+                )
+                .join("")}`,
+          )
+          .join("") || `<p>${ui("Nothing to display.")}</p>`,
+        unread.length
+          ? async () => {
+              await api("mark-read", {
+                ids: unread.slice(0, 1000).map((n) => n.id),
+              });
+              dialog.close();
+              await badge();
+            }
+          : undefined,
+        tr("Mark as read", "읽음 처리"),
+      );
+      result.items.forEach((x) =>
+        click("notice" + x.id, () => manage(x.release)),
+      );
+    }
+    async function badge() {
+      const result = await api<Inbox>("notifications");
+      const b = node("#lifeAlerts");
+      b.textContent =
+        tr("Alerts", "알림") + (result.unread ? " · " + result.unread : "");
+      b.classList.toggle("life-unread", !!result.unread);
+    }
+    export function attach() {
+      click("lifeAlerts", inbox);
+      if (node("#manageRelease"))
+        click("manageRelease", () => manage(release.release));
+      void badge().catch(() => {
+        node("#lifeAlerts").hidden = true;
+      });
+    }
+    export function refresh() {
+      if (!document.hidden && node("#lifeAlerts")) void badge().catch(() => {});
+    }
+  }
+
+  window.setInterval(Releases.refresh, 60000);
   async function start() {
     const home = node(".frame");
     document.title = "RobotOps Workspace";
@@ -1561,12 +1900,14 @@ namespace Workspace {
     }
     index = await api<Index>("list");
     if (route === "machines") return machines();
+    if (["releases", "history", "cleanup"].includes(route))
+      return Releases.page(route);
     if (route === "settings") {
       const paths = await api<Record<string, string>>("settings");
       const loaders = await api("loaders").catch(() => null);
       shell(
         ui("Settings"),
-        `<h1>${remoteMachine ? html(remoteMachine) : ui("Local")} ${ui("workspace")}</h1><div class="ws-box"><h2>${ui("Language and appearance")}</h2>${Preferences.button}</div><div class="ws-box"><h2>${ui("Storage")}</h2>${pre(paths)}<p>${ui("RobotOps reads external sources and stores projects, releases, drafts and layouts in SQLite on their host.")}</p></div>
+        `<h1>${remoteMachine ? html(remoteMachine) : ui("Local")} ${ui("workspace")}</h1><div class="ws-box"><h2>${ui("Language and appearance")}</h2>${Preferences.button}</div><div class="ws-box"><h2>${ui("Storage")}</h2>${btn("lifeSettings", isKorean ? "릴리스 보관 설정" : "Release defaults")}${pre(paths)}<p>${ui("RobotOps reads external sources and stores projects, releases, drafts and layouts in SQLite on their host.")}</p></div>
         ${
           loaders
             ? `<div class="ws-box"><h2>${ui("Dataset loaders")}</h2>${pre(loaders)}<pre>robotctl loader schema
@@ -1577,6 +1918,7 @@ robotctl loader list</pre></div>`
 robotctl workspace schema
 robotctl mcp --probe</pre><a href="./">${ui("Open Viewer ↗")}</a></div>`,
       );
+      click("lifeSettings", Releases.defaults);
       return;
     }
     if (route === "artifacts") return globalResults();
