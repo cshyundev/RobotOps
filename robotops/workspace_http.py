@@ -80,6 +80,8 @@ def forward(handler, page, params):
         return handler.send(data, code=status)
     if page == "workspace-report":
         return send_report(handler, data)
+    if page == "frames":
+        return handler.send(data, "application/octet-stream")
     if page == "frame":
         return handler.send(
             data, "image/png" if data.startswith(b"\x89PNG\r\n\x1a\n") else "image/jpeg"

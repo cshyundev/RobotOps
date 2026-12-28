@@ -18,10 +18,10 @@ from .audit_inputs import dependencies, input_fingerprint
 from .camera import calibration
 from .checks import label_spans, validate, wide_integer
 from .data import capture_difference, catalog, load
+from .frame_cache import PreviewCache
 from .geometry import robot, visuals
 from .playback import Playback
 from .review import check_job_frame, issues, job_history, neighbors, overview
-from .thumbnail import thumbnail
 from .util import file_stamp
 from .viewer_http import SHARED_PAGES, ViewerHandler, ViewerServer
 
@@ -297,29 +297,7 @@ def serve(
             raise StaleResult("검사 기록이 변경됐습니다. 검토 목록을 새로고침하세요.")
         return result["items"][0]
 
-    @lru_cache(320)
-    def preview_frame(id, revision, index, cam):
-        with lock:
-            e, _ = (
-                pinned.episode(id, revision, False)
-                if dynamic and id.startswith("ws:")
-                else get(id, revision)
-            )
-        im = playback.frame(e, index, cam)
-        episode(id, revision, image=(index, cam))
-        s = io.BytesIO()
-        item = getattr(e, "streams", {}).get(cam)
-        if item and item.spec.type not in {"image", "video"}:
-            from PIL import Image
-
-            if item.spec.type == "mask":
-                im.thumbnail((864, 540), resample=Image.Resampling.NEAREST)
-            else:
-                im = thumbnail(im)
-            im.save(s, "PNG")
-            return s.getvalue(), "image/png"
-        thumbnail(im).save(s, "JPEG", quality=85)
-        return s.getvalue(), "image/jpeg"
+    previews = PreviewCache(playback)
 
     segment_lock = threading.Lock()
 
@@ -521,11 +499,23 @@ def serve(
                     finally:
                         segment_lock.release()
                     return self.send(png, "image/png", pixels=count)
-                if page not in ("episode", "mesh", "frame"):
+                if page not in ("episode", "mesh", "frame", "frames"):
                     return self.send({}, code=404)
                 id = params["id"][0]
+                batch = page == "frames"
+                if batch and not (
+                    dynamic
+                    and id.startswith("ws:")
+                    and expected
+                    and len(params.get("cam", [])) >= 2
+                ):
+                    raise ValueError(
+                        "Expected multiple cameras and a pinned workspace revision"
+                    )
                 image = (
-                    (int(params["i"][0]), params["cam"][0]) if page == "frame" else None
+                    (int(params["i"][0]), params["cam"][0])
+                    if page in ("frame", "frames")
+                    else None
                 )
                 e, revision = episode(
                     id, expected, refresh=page == "episode", image=image
@@ -534,6 +524,7 @@ def serve(
                     obj = dict(**_metadata(e), revision=revision)
                     if dynamic and id.startswith("ws:"):
                         obj["id"] = id
+                        obj["frame_batch"] = True
                         _, ref, eid = id.split(":", 2)
                         from .workspace import transact
 
@@ -587,7 +578,15 @@ def serve(
                         )
                     )
                 return self.send(
-                    *preview_frame(id, revision, *image),
+                    *previews.read(
+                        e,
+                        id,
+                        revision,
+                        image[0],
+                        params["cam"] if batch else [image[1]],
+                        params.get("preview") == ["1"],
+                        lambda: episode(id, revision, image=image),
+                    )
                 )
             except (BrokenPipeError, ConnectionResetError):
                 pass

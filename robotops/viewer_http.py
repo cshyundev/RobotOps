@@ -6,7 +6,9 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 MAX_BODY = 4 * 1024**2
-SHARED_PAGES = frozenset({"catalog", "workspace-report", "episode", "mesh", "frame"})
+SHARED_PAGES = frozenset(
+    {"catalog", "workspace-report", "episode", "mesh", "frame", "frames"}
+)
 
 
 class ViewerServer(ThreadingHTTPServer):

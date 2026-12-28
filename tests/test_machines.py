@@ -279,6 +279,7 @@ def test_loopback_ssh(isolated):
         t=np.arange(6),
         reward=np.arange(6.0),
         left=np.zeros((6, 24, 32, 3), dtype=np.uint8),
+        right=np.full((6, 24, 32, 3), 180, dtype=np.uint8),
     )
     remote("add", "clip", str(source))
     rel = json.loads(
@@ -469,9 +470,16 @@ def check_browser(launcher):
             assert page.request.post(home + "/machine/submit", data={}).status == 403
             page.goto(url)
             with page.expect_response(
+                lambda r: "/frames?" in r.url and "machine=desk" in r.url
+            ) as batch:
+                page.click('a[href="#data/demo@r1"]')
+            assert batch.value.status == 200 and batch.value.body()[8:10] == b"\xff\xd8"
+            expect(page.locator("#photos[data-frame] img[src]")).to_have_count(2)
+            with page.expect_response(
                 lambda r: "/frame?" in r.url and "machine=desk" in r.url
             ) as res:
-                page.click('a[href="#data/demo@r1"]')
+                page.select_option("#camera", "left")
+            expect(page.locator("#past")).to_have_text("History v1")
             assert res.value.status == 200 and res.value.body().startswith(b"\xff\xd8")
             page.click("#clone")
             page.fill("#viewName", "Remote review")

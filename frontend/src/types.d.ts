@@ -98,6 +98,7 @@ interface Episode extends EpisodeInfo {
   hands: Hand[];
   calibration: { items: Lens[]; warnings: string[] };
   robot: boolean;
+  frame_batch?: boolean;
 }
 interface Registration {
   name: string;
@@ -124,10 +125,17 @@ interface PhotoJob {
   playback: boolean;
   index: number;
   cancel: (() => void)[];
+  aborted?: boolean;
+  images?: Promise<(HTMLImageElement | null)[]>;
   replace?: number;
   slow?: number;
 }
-type PhotoGroup = Photo[] & { job?: PhotoJob | null; want?: number };
+type PhotoGroup = Photo[] & {
+  job?: PhotoJob | null;
+  want?: number;
+  ahead?: PhotoJob;
+  preview?: boolean;
+};
 type Panel = "near" | "review" | "jobs";
 type Reference = Record<string, string | number>;
 interface Issue extends Check {

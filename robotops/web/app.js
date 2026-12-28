@@ -87,7 +87,7 @@ function list() {
 }
 async function choose(id, at = null, camName = null, reference = null) {
     const tag = ++request;
-    stop();
+    stop(false);
     clearTimeout(timer);
     $("region").hidden = true;
     cancelPhotos();
@@ -265,14 +265,25 @@ function cameras() {
     if (!photos.length)
         $("photos").textContent = ui("No cameras");
 }
+function abortRow(job) {
+    if (!job)
+        return;
+    job.aborted = true;
+    clearTimeout(job.replace);
+    clearTimeout(job.slow);
+    for (const cancel of job.cancel)
+        cancel();
+}
+function cancelAhead() {
+    abortRow(photos.ahead);
+    photos.ahead = undefined;
+}
 function cancelPhotos() {
+    cancelAhead();
     const job = photos.job;
     if (job) {
         photos.job = null;
-        clearTimeout(job.replace);
-        clearTimeout(job.slow);
-        for (const cancel of job.cancel)
-            cancel();
+        abortRow(job);
     }
     $("retryFrame").hidden = true;
     $("cameraStatus").title = "";
@@ -291,9 +302,10 @@ function queueLatest() {
             requestPhotos(group.want, true);
     }, 120);
 }
-function cameraImage(p, job, retry) {
+function cameraImage(p, job, retry, blob) {
     return new Promise((resolve) => {
         const img = new Image();
+        const objectUrl = blob && URL.createObjectURL(blob);
         img.alt = p.name + " · " + job.index;
         let done = false;
         function finish(ok) {
@@ -302,6 +314,8 @@ function cameraImage(p, job, retry) {
             done = true;
             clearTimeout(timeout);
             img.onload = img.onerror = null;
+            if (objectUrl)
+                URL.revokeObjectURL(objectUrl);
             if (!ok)
                 img.removeAttribute("src");
             resolve(ok ? img : null);
@@ -315,15 +329,73 @@ function cameraImage(p, job, retry) {
         };
         img.onerror = () => finish(false);
         img.src =
-            uri("frame", p.id) +
-                "&rev=" +
-                p.revision +
-                retry +
-                "&cam=" +
-                encodeURIComponent(p.name) +
-                "&i=" +
-                job.index;
+            objectUrl ??
+                uri("frame", p.id) +
+                    "&rev=" +
+                    p.revision +
+                    (job.playback ? "&preview=1" : "") +
+                    retry +
+                    "&cam=" +
+                    encodeURIComponent(p.name) +
+                    "&i=" +
+                    job.index;
     });
+}
+async function loadRow(group, job, retry) {
+    const single = () => Promise.all(group.map((p) => cameraImage(p, job, retry)));
+    if (!e?.frame_batch || group.length < 2 || group.length > 8)
+        return single();
+    const controller = new AbortController();
+    job.cancel.push(() => controller.abort());
+    const timer = window.setTimeout(() => controller.abort(), 15000);
+    const params = query({
+        i: job.index,
+        rev: group[0].revision,
+        preview: Number(job.playback),
+    });
+    for (const p of group)
+        params.append("cam", p.name);
+    try {
+        const response = await fetch(uri("frames", group[0].id) + "&" + params + retry, { signal: controller.signal });
+        if (!response.ok)
+            throw Error(String(response.status));
+        const data = await response.arrayBuffer();
+        if (job.aborted)
+            return [];
+        const view = new DataView(data);
+        let start = 4 * group.length;
+        const blobs = group.map((_, k) => {
+            const stop = start + view.getUint32(4 * k);
+            if (stop > data.byteLength || stop === start)
+                throw Error("Incomplete camera batch");
+            const bytes = new Uint8Array(data, start, stop - start);
+            start = stop;
+            return new Blob([bytes], {
+                type: bytes[0] === 137 ? "image/png" : "image/jpeg",
+            });
+        });
+        if (start !== data.byteLength)
+            throw Error("Unexpected camera bytes");
+        return Promise.all(group.map((p, k) => cameraImage(p, job, retry, blobs[k])));
+    }
+    catch {
+        // Isolate a failed camera on explicit seeks. Never retry a cancelled scrub.
+        if (job.aborted)
+            return [];
+        if (job.playback || controller.signal.aborted)
+            return group.map(() => null);
+        return single();
+    }
+    finally {
+        clearTimeout(timer);
+    }
+}
+function prefetchRow(index) {
+    if (!photos.length || photos.job || photos.ahead || document.hidden)
+        return;
+    const job = { index, playback: true, cancel: [] };
+    photos.ahead = job;
+    job.images = loadRow(photos, job, "");
 }
 function requestPhotos(index, replace = false, playback = false) {
     const group = photos;
@@ -334,8 +406,11 @@ function requestPhotos(index, replace = false, playback = false) {
         queueLatest();
         return;
     }
+    const ready = playback && group.ahead?.index === index ? group.ahead : undefined;
+    if (ready)
+        group.ahead = undefined;
     cancelPhotos();
-    const job = { index, playback, cancel: [] };
+    const job = ready ?? { index, playback, cancel: [] };
     group.job = job;
     const retry = replace ? "&retry=" + ++photoBatch : "";
     job.slow = setTimeout(() => {
@@ -345,7 +420,7 @@ function requestPhotos(index, replace = false, playback = false) {
         }
     }, 1500);
     // Only complete camera groups can replace the currently visible row.
-    Promise.all(group.map((p) => cameraImage(p, job, retry))).then((images) => {
+    (job.images ?? loadRow(group, job, retry)).then((images) => {
         if (photos !== group || group.job !== job)
             return;
         clearTimeout(job.replace);
@@ -355,7 +430,7 @@ function requestPhotos(index, replace = false, playback = false) {
             const missing = images.filter((x) => !x).length;
             if (missing && job.playback) {
                 // Don't place a stale image under another row's pose or label.
-                stop();
+                stop(false);
                 $("cameraStatus").textContent =
                     ui("Row ") + index + ui(" failed to load");
                 $("retryFrame").hidden = false;
@@ -373,6 +448,7 @@ function requestPhotos(index, replace = false, playback = false) {
                             p.name + "  ·  " + (images[k] ? "" : ui("Load failed · ")) + index;
             });
             redrawProjections();
+            group.preview = job.playback;
             $("photos").dataset.frame = String(index);
             $("cameraStatus").textContent = missing ? missing + ui(" failed") : "";
             $("cameraStatus").title = missing
@@ -1093,7 +1169,7 @@ function setFrame(k, scrubbing = false) {
     if (!e || !Number.isFinite(k))
         return;
     const index = Math.max(0, Math.min(n - 1, Math.round(k)));
-    requestPhotos(index);
+    requestPhotos(index, scrubbing && photos.job != null && photos.job.index !== index);
     presentFrame(index, scrubbing);
 }
 function presentFrame(index, scrubbing) {
@@ -1140,7 +1216,9 @@ function presentFrame(index, scrubbing) {
     render();
     graph();
 }
-function stop() {
+function stop(restore = true) {
+    const refresh = restore && anim && photos.preview;
+    cancelAhead();
     if (anim)
         rememberFrame();
     cancelAnimationFrame(anim);
@@ -1150,6 +1228,8 @@ function stop() {
         photos.want = i;
         $("cameraStatus").textContent = "";
     }
+    if (refresh && !photos.job)
+        requestPhotos(i);
     queueLatest();
     $("play").textContent = "▶";
 }
@@ -1192,6 +1272,10 @@ function play() {
                 else
                     presentFrame(k, false);
             }
+            else if (i + 1 < n &&
+                due(i + 1) - elapsed <= 0.1 * Number($("speed").value)) {
+                prefetchRow(i + 1);
+            }
         }
         anim = requestAnimationFrame(step);
     }
@@ -1200,20 +1284,20 @@ function play() {
 $("loop").checked = new URLSearchParams(location.search).get("loop") === "1";
 $("play").onclick = play;
 $("prev").onclick = () => {
-    stop();
+    stop(false);
     setFrame(i - 1);
 };
 $("next").onclick = () => {
-    stop();
+    stop(false);
     setFrame(i + 1);
 };
 $("idx").onchange = $("range").oninput = (ev) => {
-    stop();
+    stop(false);
     setFrame(+ev.target.value, ev.type === "input");
 };
 $("range").onchange = rememberFrame;
 $("jump").onclick = () => {
-    stop();
+    stop(false);
     setFrame(issues.find((k) => k > i) ?? issues[0]);
 };
 $("camera").onchange = () => {
