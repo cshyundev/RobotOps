@@ -121,3 +121,7 @@ For distribution, package the verified app from its stable path. Set `app` to th
 ```
 
 The Operations test compiles a separate Swift test runner and uses the bundled runtime with a disposable catalog and queue. It exercises form generation, submission, cancellation, resume, a targeted worker, retry, verification, export, remote dry run and MCP. Add `--models` to use pre-cached tested snapshots offline. The viewer test verifies the signature and version, exports a temporary recording using the bundled interpreter, opens Workspace and a recording in WebKit, checks the image and WebGL scene, and confirms both ports close. Also launch the app in Finder and exercise the toolbar with your library. See [development](../docs/development.md) for the shared tests.
+
+## Release notifications
+
+Open **RobotOps → Local Release Notifications** to opt into a grouped macOS alert for new unread local reminders while Workspace is running. The app only requests permission when you enable this option. Use **Alerts** inside the selected workspace for details and remote reminders. See [release retention](../docs/releases.md).

@@ -32,7 +32,9 @@ Click **Settings** in the upper right of Workspace or Viewer. English is the def
 
 ## Workspace
 
-**New in 0.40** · [Typed streams and external dataset loaders](docs/primitive-loaders.md) let a project keep its own adapter outside RobotOps. View depth, masks, optical flow, matrices and embeddings alongside camera images, poses, skeletons, oriented boxes, colored point clouds, meshes and 3D Gaussian splats. Pin the loader version and verify the same release from the CLI, Viewer or MCP. Use `robotctl agent init --root /path/to/project --client all --dry-run` to preview project instructions.
+**New in 0.41** · [Workspace releases](docs/releases.md) combine verified sources, time windows and annotations without duplicating recordings. Review expiration alerts, store a private ZIP or export an independent copy on the owning machine. Deletion requires review. Existing versions stay protected.
+
+**Data primitives** · [Typed streams and external dataset loaders](docs/primitive-loaders.md) let a project keep its own adapter outside RobotOps. View depth, masks, optical flow, matrices and embeddings alongside camera images, poses, skeletons, oriented boxes, colored point clouds, meshes and 3D Gaussian splats. Pin the loader version and verify the same release from the CLI, Viewer or MCP. Use `robotctl agent init --root /path/to/project --client all --dry-run` to preview project instructions.
 
 Launch **Workspace** on Mac (⌘3) or use `./robotctl view --workspace`. Keep the printed session URL private and use the new URL after every restart. Choose **Datasets → Register from catalog** to register catalog entries. Open a dataset to see its camera, motion, point cloud, annotations and signals together. Drag panel titles to swap or split, drag dividers to resize and use **＋ New layout** for another named layout. Changes are saved outside the recordings.
 
@@ -58,7 +60,7 @@ Keep large recordings, models and jobs on the server. Open **Workspace → Machi
 ./robotctl view --machine gpu
 ```
 
-**Upgrading to 0.40.0** requires updating both sides of the SSH connection. [Finish pending jobs and reconnect](docs/security.md#upgrade-from-036) before using the new viewer. The [remote workflow](docs/machines.md) covers SSH prerequisites, custom executable paths, cache scope, job submission, reconnects and local integration tests.
+**Upgrading to 0.41.0** requires updating both sides of the SSH connection. [Finish pending jobs and reconnect](docs/security.md#upgrade-from-036) before using the new viewer. The [remote workflow](docs/machines.md) covers SSH prerequisites, custom executable paths, cache scope, job submission, reconnects and local integration tests.
 
 ## Job lineage
 

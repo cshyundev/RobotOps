@@ -6,6 +6,12 @@ Use the same local CLI from Codex, Claude Code, GitHub Copilot or Cursor. Use th
 
 For experiment outputs, follow [the central artifact workflow](artifacts.md). Run `python3 examples/agent_context.py --project PROJECT_ID` to print a local handoff for a second repository. `artifact_query` offers read-only search, integrity and lineage operations. `artifact_stage` reserves and publishes new output directories. Keep inventory-only tasks restricted to `robotctl artifact scan`.
 
+## Release lifecycle
+
+Read [workspace releases](releases.md). Use `workspace_query` with `release-list`, `release-info`, `release-defaults`, `cleanup` or `notifications`. Choose one live owner and verify each parent. For approved publication use `workspace_edit` with `derive` or `robotctl release create --file - --ttl 7d`. Check previous versions and draft revisions first. MCP uses the agent idle period when TTL is omitted. Agent CLI calls should specify the intended TTL. Keep virtual releases unless the user wants stored output. Pin inputs used by external training and track the workspace and digest in run metadata.
+
+An expired release is a review candidate. Never automate unpinning, expiration or removal. MCP does not expose deletion. For CLI deletion present the exact machine, ID, digest, affected links, blockers and managed bytes to the user for approval. Re-plan if any detail changes. Check deletion receipts after connection loss. Do not unlink files by path.
+
 ## Verify a completed job
 
 Use `workspace_query` with `action="job-lineage"` and `request={"job":"JOB_ID"}`. For a remote job use `machine_query` with `action="query"`, `group="workspace"` and `operation="job-lineage"`. Inspect the receipt ID, producing run and recorded pins. A run with `pinned=false` has no registration-time receipt. Never infer that a job consumed a dataset solely from its project link. See [local job receipts](lineage.md). Publication requires separate user intent.
@@ -31,7 +37,7 @@ Follow the [machine guide](machines.md). Keep the MCP process on the client with
 1. Resolve the absolute path to this checkout’s `robotctl`. Run `robotctl workspace settings` using that path. Compare `home` with **Settings** in the web app. Set `ROBOTOPS_HOME` in the client environment if needed. Different repositories can share this directory. `ROBOTOPS_WORKSPACE` and `ROBOTOPS_BENCH` control automatic source discovery. Keep those paths consistent too.
 2. For a command-capable agent, give it that executable path and this guide. Use argument arrays and pass JSON over standard input. Do not interpolate source text into shell code. Run `robotctl commands` for the CLI, `robotctl workspace schema` for each request body and `robotctl workspace list` for registered IDs.
 3. For MCP, use a local **stdio** server with the executable as the command and `["mcp"]` as the argument array. On macOS, **Operations → All tools → mcp** generates a configuration using the bundled runtime. Regenerate it if the app moves. Run `robotctl mcp --probe` to check the transport. `ROBOTOPS_MODELS=0` skips optional model installation in a source checkout.
-4. In the client, expose only the tools needed. Start a read-only review with `workspace_query`. Grant `workspace_edit` for requested drafts and layouts. The same server also exposes catalog and queue tools including `enqueue_inference`. Keep inference disabled unless the user requests it. Do not send local content or credentials to an external service without authorization.
+4. In the client, expose only the tools needed. Start a read-only review with `workspace_query`. Grant `workspace_edit` for requested drafts, layouts or publication. The same server also exposes catalog and queue tools including `enqueue_inference`. Keep inference disabled unless the user requests it. Do not send local content or credentials to an external service without authorization.
 
 | Client | Repository entry | How to start in a separate research repository |
 | --- | --- | --- |
@@ -44,7 +50,7 @@ These files are guidance. They do not edit any client settings or grant a hosted
 
 ### Tool contracts
 
-`workspace_query` accepts `{"action":"list","request":{}}`. Use `schema` to discover the allowed requests. Other reads are `verify`, `inspect`, `sample`, `search` and `restore`. Verification returns status and counts on MCP. Use the CLI for file paths and paginated manifests. `workspace_edit` accepts the same envelope with `action` set to `draft` or `layout`. Both use optimistic concurrency. There is no arbitrary command tool or path argument in the workspace MCP actions.
+`workspace_query` accepts `{"action":"list","request":{}}`. Use `schema` to discover the allowed requests. Other reads are `verify`, `inspect`, `sample`, `search` and `restore`. Verification returns status and counts on MCP. Use the CLI for file paths and paginated manifests. `workspace_edit` accepts the same envelope with `action` set to `draft`, `layout` or `derive`. These use optimistic concurrency. There is no arbitrary command tool or path argument in the workspace MCP actions.
 
 An example instruction for a local agent:
 
