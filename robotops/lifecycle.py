@@ -142,6 +142,15 @@ def plan(s, ref):
         pending=bool(receipt),
         blocked=reasons,
     )
+    affected = sorted(
+        {
+            v["view"]
+            for v in s.all("view_spec")
+            if any(b["source"].get("release") == ref for b in v["spec"]["sources"])
+        }
+    )
+    if affected:
+        view["views"] = affected
     return dict(**view, token=None if reasons else digest([view, life]))
 
 

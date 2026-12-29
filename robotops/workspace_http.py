@@ -114,10 +114,15 @@ class Pinned:
         from .viewer import StaleResult
 
         _, ref, eid = ident.split(":", 2)
-        Selection(release=ref, episode=eid)
+        if ident.startswith("ws:"):
+            Selection(release=ref, episode=eid)
         if refresh or ident not in self.entries:
 
             def load(store):
+                if ident.startswith("vs:"):
+                    from .view_store import open_view
+
+                    return open_view(store, ident)
                 e, scopes = store.open(ref, eid, interactive=True)
                 workspace.lifecycle.touch(store, ref)
                 return e, store.get("release", ref)["digest"], scopes
@@ -130,7 +135,11 @@ class Pinned:
         if expected and expected != revision:
             raise StaleResult("Release revision changed")
         if not refresh:
-            if workspace.transact(lambda s: s.get("deleted", ref, {})):
+            if workspace.transact(
+                lambda s: any(
+                    s.get("deleted", r, {}) for r in getattr(e, "view_releases", [ref])
+                )
+            ):
                 self.entries.pop(ident, None)
                 raise StaleResult("Release deleted")
             for roots, snapshot in scopes:

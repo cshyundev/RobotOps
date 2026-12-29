@@ -411,7 +411,94 @@ LIFE = {
     "mark-read": Acknowledge,
 }
 
+
+class Recording(Selection):
+    kind: Literal["episode"]
+
+
+class Member(Request):
+    kind: Literal["artifact"]
+    artifact: Id
+    file: str = Field(min_length=1, max_length=1024)
+    mode: Literal["auto", "panel"] = "auto"
+
+
+class Document(ReportRef):
+    kind: Literal["report"]
+
+
+class Binding(Request):
+    alias: Id
+    source: Annotated[Recording | Member | Document, Field(discriminator="kind")]
+    time: Literal["timestamp", "elapsed"] | None = None
+    offset_s: float = 0.0
+    tolerance_s: float = Field(default=0.05, ge=0, le=60)
+    world: bool = False
+
+
+Leaf = Panel | Annotated[str, Field(pattern=r"^file[1-8]$")]
+
+
+class Branch(Request):
+    first: "Branch | Leaf"
+    second: "Branch | Leaf"
+    direction: Literal["x", "y"]
+    ratio: float = Field(ge=0.05, le=0.95)
+
+
+class ViewSpec(Request):
+    version: Literal[1] = 1
+    sources: list[Binding] = Field(min_length=1, max_length=8)
+    tree: Branch | Leaf | None = None
+    charts: dict[Literal["signal", "signal2", "signal3"], Chart] = Field(
+        default_factory=dict
+    )
+    camera: str | None = None
+
+    @model_validator(mode="after")
+    def distinct(self):
+        if len({s.alias for s in self.sources}) != len(self.sources):
+            raise ValueError("Use unique source aliases")
+        seen = set()
+
+        def visit(t, depth):
+            if isinstance(t, str):
+                if t in seen:
+                    raise ValueError("Duplicate panel")
+                seen.add(t)
+            else:
+                if depth >= 12:
+                    raise ValueError("Too many splits")
+                visit(t.first, depth + 1)
+                visit(t.second, depth + 1)
+
+        if self.tree is not None:
+            visit(self.tree, 0)
+        return self
+
+
+class SaveView(Request):
+    view: Id
+    title: Title
+    previous: Row
+    spec: ViewSpec
+
+
+class GetView(Request):
+    view: Id
+    revision: Row = 0
+
+
+class ViewList(Request):
+    offset: Row = 0
+    limit: int = Field(default=50, ge=1, le=200)
+
+
+VIEW_READ = {"view-list": ViewList, "view-get": GetView, "view-check": ViewSpec}
+VIEWS = {**VIEW_READ, "view-save": SaveView, "view-preview": ViewSpec}
+
 ACTIONS = {
+    **VIEWS,
     **LIFE,
     "list": Overview,
     "viewer-state": ViewerState,
@@ -449,6 +536,7 @@ ACTIONS = {
 READ = frozenset(
     {
         *LIFE_READ,
+        *VIEW_READ,
         "list",
         "viewer-state",
         "usage-summary",
@@ -471,6 +559,8 @@ WEB = (
     | (LIFE.keys() - {"release-export"})
     | {
         "register",
+        "view-save",
+        "view-preview",
         "remember-view",
         "cancel-task",
         "refresh",

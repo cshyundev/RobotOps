@@ -18,7 +18,7 @@ from .workspace_inputs import (
     source_notes,
     stamps,
 )
-from .workspace_schema import ACTIONS, LIFE, LIFE_READ, WEB, Note
+from .workspace_schema import ACTIONS, LIFE, LIFE_READ, VIEWS, WEB, Note
 
 
 def now():
@@ -712,6 +712,10 @@ def execute(action, request, *, web=False):
         or getattr(q, "loader", None) is not None
     ):
         raise ValueError("File selection requires the local CLI")
+    if action in VIEWS:
+        from .view_store import execute as view_action
+
+        return view_action(action, q)
     if action in ("usage-summary", "usage-history"):
         from .usage_store import read
 

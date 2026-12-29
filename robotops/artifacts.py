@@ -75,6 +75,12 @@ def budget(s, gc):
         refs.update(r.get("artifact_pins", {}))
     for r in s.all("release"):
         refs.update(r.get("artifacts", {}))
+    for record in s.all("view_spec"):
+        refs.update(
+            b["source"]["artifact"]
+            for b in record["spec"]["sources"]
+            if b["source"]["kind"] == "artifact"
+        )
     for pair in s.all("share"):
         refs.add(pair["artifact"])
     rows = s.all("artifact")

@@ -255,7 +255,7 @@ def serve(
 
     def episode(id, expected=None, *, refresh=False, image=None):
         with lock:
-            if dynamic and id.startswith("ws:"):
+            if dynamic and id.startswith(("ws:", "vs:")):
                 return pinned.episode(id, expected, refresh)
             src = rows[id]
             quick = (repr(src), tuple(file_stamp(p) for p in dependencies(src)))
@@ -510,7 +510,7 @@ def serve(
                 batch = page == "frames"
                 if batch and not (
                     dynamic
-                    and id.startswith("ws:")
+                    and id.startswith(("ws:", "vs:"))
                     and expected
                     and len(params.get("cam", [])) >= 2
                 ):
@@ -527,6 +527,8 @@ def serve(
                 )
                 if page == "episode":
                     obj = dict(**_metadata(e), revision=revision)
+                    if dynamic and id.startswith("vs:"):
+                        obj.update(id=id, frame_batch=True, view_info=e.view_info)
                     if dynamic and id.startswith("ws:"):
                         obj["id"] = id
                         obj["frame_batch"] = True
