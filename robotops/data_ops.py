@@ -10,7 +10,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import activity, lifecycle, progress, util, workspace
+from . import activity, lifecycle, progress, release_storage, util, workspace
 from .workspace_inputs import boundary, digest, encode, recordings, stamps
 from .workspace_schema import ACTIONS, OperationPlan, Tasks
 
@@ -200,7 +200,8 @@ def _launch(key):
         NUMEXPR_NUM_THREADS="1",
     )
     env.pop("ROBOTOPS_REGISTRY_TOKEN", None)
-    flags = ["-I"] if sys.flags.isolated else []
+    flags = ["-I"] if sys.flags.isolated else ["-P"]
+    env["PYTHONPATH"] = str(Path(__file__).resolve().parent.parent)
     child = subprocess.Popen(
         [sys.executable, *flags, "-B", "-m", "robotops.data_ops", key],
         env=env,
@@ -257,6 +258,36 @@ def execute(action, q, *, web):
     return plan(q, web=web) if action == "op-plan" else submit(q, web=web)
 
 
+def _materialize(reader, ref):
+    """Encode under a WAL read snapshot, holding the write lock only to attach the receipt."""
+    loc = reader.get("life", ref)["location"]
+    pinned = reader.get("release", ref)["digest"]
+
+    def publish(receipt):
+        def commit(store):
+            life = store.get("life", ref)
+            if (
+                life["location"] != loc
+                or life.get("managed")
+                or store.get("release", ref)["digest"] != pinned
+            ):
+                raise ValueError("Release storage changed during encoding")
+            store.verified(ref)
+            with release_storage.directory(store, loc) as fd:
+                if release_storage.identity(os.fstat(fd)) != receipt["directory"]:
+                    raise ValueError("Storage directory changed during encoding")
+                st = os.stat(receipt["id"] + ".zip", dir_fd=fd, follow_symlinks=False)
+                if not release_storage.signature(st).items() <= receipt.items():
+                    raise ValueError("ZIP changed before publication")
+            store.write("life", ref, life | {"managed": receipt}, update=True)
+            lifecycle.touch(store, ref)
+
+        workspace.transact(commit, True)
+
+    receipt = release_storage.pack(reader, ref, loc, publish)
+    return dict(release=ref, bytes=receipt["bytes"], sha256=receipt["sha256"])
+
+
 def _perform(task, body, q, expected):
     # One agent data worker per owner. Never wake the general jobs queue.
     with (util.STATE / "workspace" / "agent-data.lock").open("a") as lock:
@@ -280,6 +311,10 @@ def _perform(task, body, q, expected):
         task.hashes = {stamp: values[path] for path, stamp in files.items()}
         task.max_output_bytes = body.max_output_bytes
         task.update("publishing")
+        if op == "materialize":
+            return workspace.transact(
+                lambda reader: _materialize(reader, q.release), seal=False
+            )
         return workspace._dispatch(op, q, True)
 
 

@@ -134,7 +134,7 @@ def checksum(f):
     return h.hexdigest()
 
 
-def _create(fd, name, write):
+def _create(fd, name, write, publish=None):
     flags = os.O_CREAT | os.O_EXCL | os.O_RDWR | os.O_NOFOLLOW
     with os.fdopen(os.open(name, flags, 0o600, dir_fd=fd), "w+b") as f:
         original = identity(os.fstat(f.fileno()))
@@ -147,7 +147,11 @@ def _create(fd, name, write):
                 os.fstat(f.fileno())
             ):
                 raise ValueError("Destination changed")
-            progress.seal()
+            if publish is not None:
+                # Publish while exclusive-create cleanup still owns this exact inode.
+                publish(meta)
+            else:
+                progress.seal()
             return meta
         except BaseException:
             if identity(os.stat(name, dir_fd=fd, follow_symlinks=False)) == original:
@@ -182,7 +186,7 @@ class BudgetWriter:
         return getattr(self.file, key)
 
 
-def pack(store, ref, loc):
+def pack(store, ref, loc, publish=None):
     key = uuid4().hex
     tag = owner_tag(store, ref, loc, key)
     with directory(store, loc, True) as fd:
@@ -195,8 +199,14 @@ def pack(store, ref, loc):
                 file = BudgetWriter(file, task.max_output_bytes)
             release_data.archive(store, ref, file, tag)
 
-        meta = _create(fd, key + ".zip", write)
-        return dict(**meta, id=key, directory=identity(os.fstat(fd)))
+        extra = dict(id=key, directory=identity(os.fstat(fd)))
+        meta = _create(
+            fd,
+            key + ".zip",
+            write,
+            (lambda receipt: publish(receipt | extra)) if publish else None,
+        )
+        return meta | extra
 
 
 def validate(store, ref, life, *, remove=False, pending=False):

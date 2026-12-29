@@ -1,7 +1,7 @@
-"""Observable synchronous workspace operations with cooperative cancellation.
+"""Observable workspace operations with cooperative cancellation.
 
-A request runs in its existing CLI/HTTP thread. The separate activity database
-stays responsive while the catalog transaction holds its write lock.
+A request may run inline or in an owner-local worker. The separate activity
+database stays responsive while the catalog transaction holds its write lock.
 """
 
 import hashlib

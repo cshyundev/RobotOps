@@ -4,7 +4,7 @@ import time
 import numpy as np
 import pytest
 
-from robotops import util
+from robotops import registry, util
 from robotops.tools import data_operation
 from robotops.workspace import execute as ws
 
@@ -13,6 +13,7 @@ from robotops.workspace import execute as ws
 def recording(tmp_path, monkeypatch):
     monkeypatch.setattr(util, "STATE", tmp_path / "state")
     monkeypatch.setenv("ROBOTOPS_HOME", str(util.STATE))
+    monkeypatch.setattr(registry, "STATE", util.STATE)
     for k in ["WORKSPACE", "BENCH", "REPORTS", "ARTIFACTS"]:
         monkeypatch.setenv("ROBOTOPS_" + k, str(tmp_path / k))
     path = tmp_path / "sample.npz"
@@ -109,3 +110,46 @@ def test_local_only_path(recording):
         data_operation("op-submit", confirm)
     wait(ws("op-submit", confirm)["id"])
     assert ws("verify", dict(release="raw@r1"))["status"] == "match"
+
+
+def test_encoder_allows_concurrent_edits(recording, monkeypatch):
+    from robotops import data_ops, release_data, workspace
+
+    ws("register", dict(dataset="raw", title="Raw", path=str(recording)))
+    ref = ws("derive", dict(dataset="short", title="Short", parents=["raw@r1"]))[
+        "release"
+    ]
+    real = release_data.archive
+
+    def encode(*args):
+        ws("project", dict(project="concurrent", title="Concurrent"))
+        real(*args)
+
+    monkeypatch.setattr(release_data, "archive", encode)
+    result = workspace.transact(lambda s: data_ops._materialize(s, ref))
+    assert result["bytes"] > 0
+    assert ws("list", {})["project"][0]["project"] == "concurrent"
+    assert ws("release-info", dict(release=ref))["bytes"] == result["bytes"]
+
+
+def test_publish_race_drops_only_unpublished_output(recording, monkeypatch):
+    from robotops import data_ops, release_data, workspace
+
+    ws("register", dict(dataset="raw", title="Raw", path=str(recording)))
+    ref = ws("derive", dict(dataset="short", title="Short", parents=["raw@r1"]))[
+        "release"
+    ]
+    real = release_data.archive
+
+    def encode(*args):
+        real(*args)
+        monkeypatch.setattr(release_data, "archive", real)
+        ws("materialize", dict(release=ref))
+
+    monkeypatch.setattr(release_data, "archive", encode)
+    with pytest.raises(ValueError, match="storage changed"):
+        workspace.transact(lambda s: data_ops._materialize(s, ref))
+    prior = ws("release-info", dict(release=ref))
+    assert prior["bytes"] > 0
+    assert ws("materialize", dict(release=ref))["sha256"] == prior["sha256"]
+    assert len(list(recording.parent.glob(".robotops-releases-*/*.zip"))) == 1

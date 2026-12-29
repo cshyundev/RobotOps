@@ -433,7 +433,9 @@ def test_loopback_ssh(isolated):
             "op-plan",
             dict(
                 operation="derive",
-                request=dict(dataset="subset", title="Subset", parents=["demo@r1"]),
+                request=dict(
+                    dataset="subset", title="Subset", parents=["demo@r1"], previous=1
+                ),
             ),
             machine="desk",
         )
@@ -451,7 +453,7 @@ def test_loopback_ssh(isolated):
             if item["status"] == "completed":
                 break
             time.sleep(0.1)
-        assert item["release"] == "subset@r1", item
+        assert item["release"] == "subset@r2", item
         assert all(
             row["dataset"] != "subset"
             for row in workspace.execute("list", {})["dataset"]
