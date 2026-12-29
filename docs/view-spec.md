@@ -5,7 +5,7 @@ Use one owner per view. Keep the machine ID with the view ID and revision. Use e
 ## Agent workflow
 
 1. Send the spec to `workspace_query` action `view-check` or `robotctl workspace view-check --file view.json`. Check `reference`, `matched` (samples and gaps), `pins`, `signals` (axis counts), `paths`, `cameras` and `available`. Do not guess clock or pose alignment.
-2. Preview with `robotctl view --spec view.json` or `--spec -` for stdin. A draft lives in that viewer process. Keep the printed session URL private.
+2. In a running workspace use [live `apply`](live-viewer.md). For a new window preview with `robotctl view --spec view.json` or `--spec -` for stdin. A draft lives in that viewer process. Keep the printed session URL private.
 3. Only on request, call `workspace_edit` action `view-save` or `robotctl workspace view-save --file save.json` with `{"view":"tracking","title":"Tracking","previous":0,"spec":{…}}`. Use the latest revision for updates. Reconcile conflicts. A new revision records references, layout and source digests without copying recordings or files.
 4. Use `view-list` with `offset` and `limit`, or `view-get` with `{"view":"tracking","revision":1}` via `workspace_query` or CLI. Open with `robotctl view --saved tracking --revision 1`. Omit revision for latest. Add `--machine gpu` for an SSH owner. Use CLI for remote saves.
 

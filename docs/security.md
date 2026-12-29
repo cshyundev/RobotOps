@@ -5,7 +5,7 @@ RobotOps runs with the OS permissions of the person launching it. Use a dedicate
 ## Upgrade from 0.36
 
 1. Check the active home, running workers and queued jobs on each side. Let old workers finish with their recorded code. Keep that checkout available for pending jobs. Changing the source can invalidate a queued job's source fingerprint.
-2. Close old viewers and disconnect peers. Upgrade both the client and peer to 0.45.0 before reconnecting. Protocol 2 requires matching versions. Check both with `robotctl --version`. Keep the original home, profiles and evidence. Existing v1 receipt files can be verified in place.
+2. Close old viewers and disconnect peers. Upgrade both the client and peer to 0.46.0 before reconnecting. Protocol 2 requires matching versions. Check both with `robotctl --version`. Keep the original home, profiles and evidence. Existing v1 receipt files can be verified in place.
 3. Reopen the viewer with its newly printed URL. Old bookmarks and bare paths no longer work. If an address is disclosed, stop the owning viewer and start a new one. Do not forward the browser port, put it behind a public proxy or paste the session URL into chat, logs or tickets.
 4. For optional metadata publication, follow [job lineage](lineage.md). Supply the matching destination and token only to the publishing command. A token exposed outside that process should be revoked at the registry.
 
@@ -20,6 +20,12 @@ RobotOps runs with the OS permissions of the person launching it. Use a dedicate
 ## Viewer and agent preferences
 
 Multi-source drafts are process-local. Reports use the existing sandbox. Other HTML members stay text. Only the controller can change agent preferences. The selector reads local catalog metadata and Ollama loopback model information. It cannot run a CLI or invoke inference. Copied context can contain private source IDs and filenames. Review it before sharing.
+
+### Local live control
+
+A mounted controller Viewer accepts typed CLI and MCP actions over a Unix socket under `/tmp` scoped to the local user and resolved state home. The private directory is mode 0700, sockets 0600. Any process with this account and access to that namespace can discover tabs, adjust playback, preview registered sources and capture camera, graph or 3D pixels. Only grant `viewer_control` to trusted clients. An MCP image is shared with the calling client. Review its data policy before capture.
+
+The private browser session can poll and acknowledge commands. SSH peers cannot issue live commands. Tab IDs and display revisions protect against accidental targeting, not other processes running as the same user. Close the Viewer to stop control. On timeout, inspect again because the operation may already have reached the tab.
 
 ## Verification
 

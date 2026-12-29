@@ -15,6 +15,7 @@ See [video build and distribution checks](licensing.md) before installing from s
 | Typed streams | `loaders.py` pins local packages, `primitive_io.py` handles files, `primitives.py` validates and synchronizes samples, `streams.ts` and `gaussian.ts` render them |
 | Local browser | `viewer_http.py` controls the HTTP session, `viewer.py` serves data and `workspace_http.py` routes typed requests and sandboxed reports |
 | Multi-source Viewer | `view_sources.py` aligns readings, `view_store.py` verifies and stores revisions and `views.ts` binds the shared Dock and player. Keep current playback separate from the immutable spec. |
+| Live control | `live_protocol.py` validates commands, `live_viewer.py` brokers local tab requests and `live.ts` owns transient state. `capture.ts` composes rendered pixels. |
 | Agent selection | `assistant.py` normalizes provider catalogs and validates selections. `assistant.ts` handles the local picker and context export. No commands from the browser. |
 | SSH peer | `machine_schema.py` owns input contracts and allowlists, `ssh_transport.py` owns the connection, `machines.py` manages profiles and caches, `machine_api.py` implements peer requests |
 
