@@ -38,6 +38,8 @@ Click **Settings** in the upper right of Workspace or Viewer. English is the def
 
 Launch **Workspace** on Mac (⌘3) or use `./robotctl view --workspace`. Keep the printed session URL private and use the new URL after every restart. Choose **Datasets → Register from catalog** to register catalog entries. Open a dataset to see its camera, motion, point cloud, annotations and signals together. Drag panel titles to swap or split, drag dividers to resize and use **＋ New layout** for another named layout. Changes are saved outside the recordings.
 
+Open **AI usage** to spot repeated tool calls and compare imported token counts by provider and model. [The usage guide](docs/ai-usage.md) covers automatic local CLI and MCP recording, privacy controls and JSONL import. Run `./robotctl usage summary --days 7 --kind tool` for a quick check.
+
 The workspace [resumes the last project or viewer and tracks long operations](docs/workspace-activity.md). Open **Tasks** to monitor hashing, publishing and ZIP exports or cancel pending work.
 
 **Lineage** shows the source hashes, versions, parent inputs and project usage. A release pins a manifest, without copying or restoring source bytes. RobotOps blocks use when the original files change or cannot be checked. Combine releases and edited captions or subtasks in a new release. **Projects** links exact releases to external runs and locally rendered HTML reports. Existing job commands remain available.

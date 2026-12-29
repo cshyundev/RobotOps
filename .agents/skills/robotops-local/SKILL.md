@@ -14,6 +14,10 @@ Locate the project root by resolving the real path of this skill and moving up f
 - For inference inspect gpu and models. Use the installed cache first. An explicit request for an experiment can use a local YAML job with audit or infer steps. Review step files and the result manifest, including model revision and cache status. Use verify ID to check a completed run. For stopped runs, resume validates recorded source and result hashes. Check the impact of repeating commands before using retry. For single-frame GrabCut experiments the viewer can export a CPU job JSON using the original image coordinates.
 - Keep camera streams, source-specific metadata and release IDs intact. Use a temporary registry to test publishing. Only send artifacts to a remote host or registry if requested. Do not put tokens in command arguments or job YAML.
 
+## AI usage
+
+For [usage audits](../../../docs/ai-usage.md), start with `robotctl usage summary --kind tool --days 7 --limit 5`. Report estimates separately from imported model counters. Never infer the model from the client.
+
 ## Project results
 
 Read [the central artifact workflow](../../../docs/artifacts.md). Inspect `workspace settings` and `artifact schema`. Search the requested project's results before creating new ones. Verify exact IDs, preserve the producer and pin input artifacts, Git snapshots and dataset releases in the run. For authorized new outputs, reserve `artifact begin`, write only inside its returned stage, and `artifact commit` after writers finish. Use `artifact_query` and `artifact_stage` over MCP. For inventory requests use `artifact scan` only. Never migrate, move or delete old outputs without explicit authorization. Keep outputs, workspace paths and credentials out of Git.

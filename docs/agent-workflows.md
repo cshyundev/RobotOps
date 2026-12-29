@@ -6,6 +6,10 @@ Use the same local CLI from Codex, Claude Code, GitHub Copilot or Cursor. Use th
 
 For experiment outputs, follow [the central artifact workflow](artifacts.md). Run `python3 examples/agent_context.py --project PROJECT_ID` to print a local handoff for a second repository. `artifact_query` offers read-only search, integrity and lineage operations. `artifact_stage` reserves and publishes new output directories. Keep inventory-only tasks restricted to `robotctl artifact scan`.
 
+## Usage tracking
+
+For a usage audit, start with `robotctl usage summary --days 7 --kind tool --limit 5` or `workspace_query` with `action="usage-summary"`. Use `--kind model --group-by provider_model` for imported provider counters. Keep tool estimates and model totals separate. Supply only known public labels, preserve unknowns and use the same session ID for related events. Follow [AI usage](ai-usage.md) for imports and opt-out. Never search private conversation archives for usage or prune history without approval.
+
 ## Release lifecycle
 
 Read [workspace releases](releases.md). Use `workspace_query` with `release-list`, `release-info`, `release-defaults`, `cleanup` or `notifications`. Choose one live owner and verify each parent. For approved publication use `workspace_edit` with `derive` or `robotctl release create --file - --ttl 7d`. Check previous versions and draft revisions first. MCP uses the agent idle period when TTL is omitted. Agent CLI calls should specify the intended TTL. Keep virtual releases unless the user wants stored output. Pin inputs used by external training and track the workspace and digest in run metadata.
