@@ -220,6 +220,7 @@ namespace Workspace {
           "release-list",
           "cleanup",
           "machine/list",
+          "machine/browse",
           "machine/inventory",
           "artifact/search",
           "artifact/preview",
@@ -248,6 +249,18 @@ namespace Workspace {
         dialog.firstElementChild !== initial
       )
         throw new DOMException("Dialog replaced", "AbortError");
+      if (
+        [
+          "derive",
+          "register",
+          "refresh",
+          "recreate",
+          "delete-release",
+          "run",
+          "project",
+        ].includes(action)
+      )
+        Directory.changed();
       return data;
     } finally {
       if (monitored) {
@@ -287,11 +300,29 @@ namespace Workspace {
   }
   function shell(title: string, content: string, tabs = "", wide = false) {
     app.inert = false;
-    const route = location.hash.slice(1).split("/")[0];
+    const route = location.hash.slice(1).split(/[/?]/)[0];
+    const settings = [
+      "settings",
+      "appearance",
+      "machines",
+      "storage",
+      "usage",
+    ].includes(route);
+    if (settings) {
+      title = ui("Settings");
+      const tab = (key: string, t: string) =>
+        link(key, t, key === route ? "selected" : "");
+      tabs =
+        tab("settings", tr("General", "일반")) +
+        tab("appearance", tr("Appearance", "화면 설정")) +
+        `<a href="workspace#machines" class="${route === "machines" ? "selected" : ""}">${ui("Machines")}</a>` +
+        tab("storage", ui("Storage")) +
+        tab("usage", AIUsage.title);
+    }
     const context = wide ? chip(release.release) : "";
-    const section = ["usage", "settings"].includes(route)
+    const section = settings
       ? "settings"
-      : ["machines", "tasks"].includes(route)
+      : route === "tasks"
         ? route
         : ["project", "projects", "artifact", "artifacts"].includes(route)
           ? "projects"
@@ -301,14 +332,26 @@ namespace Workspace {
     <small>${remoteMachine ? "REMOTE · " + html(remoteMachine) : "WORKSPACE"}</small>
     ${link("projects", "▤　" + ui("Projects"), selected("projects"))}
     ${link("datasets", "▱　" + tr("Datasets", "데이터셋"), selected("datasets"))}
-    <a href="workspace#machines" class="${selected("machines")}">▣　${tr("Machines", "머신")}</a>
     <div class="ws-foot">${remoteMachine ? '<a href="workspace">←　Local workspace</a>' : ""}${link("settings", "⚙　" + ui("Settings"), selected("settings"))}
-    <small>●　${remoteMachine ? "SSH · " + html(remoteMachine) : "LOCAL WORKSPACE"}</small></div></nav>
+    <small id="machineStatus">${remoteMachine ? html(remoteMachine) : ui("Local")}</small></div></nav>
     <div class="ws-body"><div class="ws-top"><strong>${remoteMachine ? chip("SSH · " + remoteMachine) + "　" : ""}${html(title)}</strong>${context}${tabs}<a id="taskLink" hidden href="#tasks">${WorkspaceTasks.title}</a>${btn("lifeAlerts", tr("Alerts", "알림"))}${wide ? Preferences.button : ""}</div><div class="${wide ? "ws-wide" : "ws-content"}">${content}</div></div>`;
+    if (!node("#directory") && route !== "machines") void connectionStatus();
     Lineage.attach(app, api);
     Releases.attach();
     WorkspaceTasks.attach(routeController.signal, api, bytes, fail);
   }
+  async function connectionStatus() {
+    const target = node("#machineStatus");
+    if (!target?.isConnected || document.hidden) return;
+    try {
+      const profiles = await api<{ items: Machine[] }>("machine/list");
+      if (target.isConnected) Directory.status(profiles.items);
+    } catch {
+      if (target.isConnected)
+        target.textContent = tr("Status unavailable", "상태 확인 불가");
+    }
+  }
+  window.setInterval(connectionStatus, 30000);
   function datasetRow(r: Release) {
     return `<a class="ws-item" href="#data/${r.release}"><div><b>${html(r.title)}</b><small>${html([...new Set(Object.values(r.episodes).map((v) => v.family))].join(" · "))}　${ui("·　Recordings")} ${Object.keys(r.episodes).length}${isKorean ? "개" : ""}</small></div>${chip(r.release)}<span>${ui("Open viewer　›")}</span></a>`;
   }
@@ -317,17 +360,23 @@ namespace Workspace {
     if (!r) throw Error(ui("Release not found."));
     return r;
   }
-  function datasets() {
-    const onlySources = location.hash === "#sources";
-    const rows = index.dataset.filter(
-      (d) => !onlySources || !Object.keys(rel(d.release).parents).length,
+  async function datasets() {
+    const directory = await Directory.open(
+      "dataset",
+      api,
+      routeController.signal,
+      fail,
     );
     shell(
-      "Datasets",
-      `<div class="ws-row"><span>${remoteMachine ? "" : `<a href="./">${tr("Browse recordings", "녹화 목록 보기")}　›</a>`}</span>${btn("catalogAdd", ui("Register from catalog"))}${index.dataset.length ? btn("compose", ui("＋ Create release"), "go") : ""}</div>
-      ${Releases.controls()}${rows.length ? rows.map((d) => datasetRow(rel(d.release))).join("") : `<div class="ws-box"><h2>${ui("Register your first dataset")}</h2><p>${tr("Choose recordings from the catalog. Originals stay unchanged.", "목록에서 녹화를 선택하세요. 원본은 변경되지 않습니다.")}</p></div>`}`,
+      ui("Datasets"),
+      `<div class="ws-row directory-actions" id="ownerActions"><span>${remoteMachine ? "" : `<a href="./">${tr("Browse recordings", "녹화 목록 보기")}　›</a>`}</span>${btn("catalogAdd", ui("Register from catalog") + directory.suffix)}${btn("compose", ui("＋ Create release") + directory.suffix, "go")}</div>
+      ${Releases.controls(true)}<section id="directory"></section>`,
     );
-    void Releases.machines().catch(fail);
+    directory.mount(
+      node("#directory"),
+      `<div class="ws-box"><h2>${ui("Register your first dataset")}</h2><p>${tr("Choose recordings from the catalog. Originals stay unchanged.", "목록에서 녹화를 선택하세요. 원본은 변경되지 않습니다.")}</p></div>`,
+      node("#ownerActions"),
+    );
     click("catalogAdd", async () => {
       const { episodes } = await get<{ episodes: EpisodeInfo[] }>(
         ownerPath("catalog?details=1"),
@@ -358,7 +407,7 @@ namespace Workspace {
         ui("Register and publish"),
       );
     });
-    if (index.dataset.length) click("compose", () => compose());
+    click("compose", () => compose());
   }
   interface Asset {
     artifact: string;
@@ -693,37 +742,54 @@ namespace Workspace {
     await preview();
   }
 
-  async function projectPage(id?: string, tab = "home", focus?: string) {
+  async function projects() {
+    const directory = await Directory.open(
+      "project",
+      api,
+      routeController.signal,
+      fail,
+    );
+    shell(
+      ui("Projects"),
+      `<div class="ws-row directory-actions" id="ownerActions"><span>${link("artifacts", tr("All artifacts", "전체 아티팩트") + directory.suffix)}</span>${btn("create", ui("＋ Project") + directory.suffix, "go")}</div><section id="directory"></section>`,
+    );
+    directory.mount(
+      node("#directory"),
+      `<p>${ui("Start with a name and a research goal.")}</p>`,
+      node("#ownerActions"),
+    );
+    click("create", () =>
+      modal(
+        ui("Create project"),
+        input("pid", "ID") +
+          input("name", ui("Name")) +
+          input("goal", ui("Research goal")) +
+          input("repos", ui("Repository paths or URLs (comma-separated)")),
+        async () => {
+          let project = value("pid");
+          await api("project", {
+            project,
+            title: value("name"),
+            goal: value("goal"),
+            repositories: value("repos")
+              .split(",")
+              .map((v) => v.trim())
+              .filter(Boolean),
+          });
+          go("project/" + project);
+        },
+      ),
+    );
+  }
+  async function projectPage(id: string, tab = "home", focus?: string) {
     const p = index.project.find((x) => x.project === id);
-    if (!p) {
-      shell(
-        "Projects",
-        `<div class="ws-row"><h1>${ui("Projects")}</h1>${link("artifacts", tr("All artifacts", "전체 아티팩트"))}${btn("create", ui("＋ Project"), "go")}</div>${index.project.map((v) => `<a class="ws-item" href="#project/${v.project}"><div><b>${html(v.title)}</b><small>${html(v.goal)}</small></div>${chip(index.run.filter((x) => x.project === v.project).length + " runs")}　›</a>`).join("") || `<p>${ui("Start with a name and a research goal.")}</p>`}`,
-      );
-      click("create", () =>
-        modal(
-          ui("Create project"),
-          input("pid", "ID") +
-            input("name", ui("Name")) +
-            input("goal", ui("Research goal")) +
-            input("repos", ui("Repository paths or URLs (comma-separated)")),
-          async () => {
-            let project = value("pid");
-            await api("project", {
-              project,
-              title: value("name"),
-              goal: value("goal"),
-              repositories: value("repos")
-                .split(",")
-                .map((v) => v.trim())
-                .filter(Boolean),
-            });
-            go("project/" + project);
-          },
+    if (!p)
+      throw Error(
+        tr(
+          "Project unavailable on this machine. Refresh the project list.",
+          "이 머신에서 프로젝트를 찾을 수 없습니다. 목록을 동기화하세요.",
         ),
       );
-      return;
-    }
     if (tab === "artifacts" && focus) return detail(focus, p.project);
     if (canRemember)
       void api("remember-view", { project: p.project }).catch(saveError);
@@ -1629,7 +1695,7 @@ namespace Workspace {
     <div class="machine-grid">${all
       .map(({ machine: name, host, connected, enabled }, i) => {
         const d = scopes.find((s) => s.machine === name);
-        return `<div class="ws-box"><div class="ws-row"><h2>${html(name)}</h2>${chip(!i ? "LOCAL" : connected ? ui("SSH connected") : enabled ? ui("Connect on demand") : ui("Disconnect"))}</div>
+        return `<div class="ws-box"><div class="ws-row"><h2>${html(name)}</h2>${chip(!i ? "LOCAL" : connected ? ui("SSH connected") : enabled ? ui("Connect on demand") : tr("Disconnected", "연결 끊김"))}</div>
       <small>${html(host)}${d ? "　·　" + html(d.metrics.system) + "　·　v" + html(d.metrics.version) : ""}</small>
       ${d ? resources(d) : `<p>${ui("Connect to fetch metadata.")}</p>`}
       <small>${d ? (i ? ui("Cached · ") : ui("Fetched · ")) + html(new Date(d.synced).toLocaleString()) : ui("Not synced")}</small>
@@ -1639,6 +1705,7 @@ namespace Workspace {
     <div class="ws-row"><h2>${ui("Search across machines")}</h2><select id="machineFilter">${opt("", ui("All types"))}${["Project", "Release", "Run", "Artifact"].map((t) => opt(t, t)).join("")}</select><input type="search" id="machineSearch" placeholder="${ui("Machine, ID, name or tag")}" aria-label="${ui("Search across machines")}"></div>
     <p>${ui("Remote results reflect the last sync. Verification and editing run on the owning machine.")}</p><div id="machineRows"></div>`,
     );
+    Directory.status(profiles);
     click("machineAdd", () =>
       modal(
         ui("Add SSH machine"),
@@ -1660,6 +1727,7 @@ namespace Workspace {
         if (i) {
           toast(machine + ui(" · Requesting…"));
           await api("machine/" + action, { machine });
+          notice.textContent = "";
         }
         void navigate();
       };
@@ -1782,8 +1850,19 @@ namespace Workspace {
     const reload = () => void navigate();
     const times = (r: Entry) =>
       `<p>${tr("Created", "생성")} ${date(r.created)}　·　${tr("Last use", "최근 사용")} ${date(r.last_used)}　·　${tr("Expires", "만료")} ${date(r.expires)}</p>`;
-    export const controls = () =>
-      `<div class="life-nav">${link("datasets", tr("All", "전체"))}${link("sources", tr("Sources", "원본"))}${link("releases", tr("Releases", "릴리스"))}${link("cleanup", tr("Cleanup", "정리"))}${link("history", tr("Deleted", "삭제 기록"))}<select id="lifeHost" aria-label="Machine">${opt(remoteMachine || "", host())}</select></div>`;
+    export function controls(aggregate = false) {
+      const [path, args] = location.hash.slice(1).split("?");
+      const current = path || "datasets";
+      const selected = new URLSearchParams(args).get("scope");
+      const filter = selected ? "?scope=" + encodeURIComponent(selected) : "";
+      const tab = (key: string, title: string) =>
+        link(
+          key + (key === "datasets" || key === "sources" ? filter : ""),
+          title,
+          current === key ? "on" : "",
+        );
+      return `<div class="life-nav">${tab("datasets", tr("All", "전체"))}${tab("sources", tr("Sources", "원본"))}${tab("releases", tr("Releases", "릴리스"))}${tab("cleanup", tr("Cleanup", "정리"))}${tab("history", tr("Deleted", "삭제 기록"))}${aggregate ? "" : `<select id="lifeHost" aria-label="Machine">${opt(remoteMachine || "", host())}</select>`}</div>`;
+    }
     export async function machines() {
       const picker = node<HTMLSelectElement>("#lifeHost");
       const profiles = await api<{ items: Machine[] }>("machine/list");
@@ -1801,19 +1880,6 @@ namespace Workspace {
               : "") +
             location.hash,
         );
-      const current = location.hash.slice(1) || "datasets";
-      picker.parentElement
-        ?.querySelector(
-          'a[href="#' +
-            (current === "sources" ||
-            current === "releases" ||
-            current === "cleanup" ||
-            current === "history"
-              ? current
-              : "datasets") +
-            '"]',
-        )
-        ?.classList.add("on");
     }
     export async function fields() {
       const p = await optional(policy());
@@ -2072,11 +2138,9 @@ namespace Workspace {
   }
   async function start() {
     if (!location.hash) {
-      const [catalog, saved] = await Promise.all([
-        api<Index>("list"),
-        optional(api<Resume>("viewer-state")),
-      ]);
-      index = catalog;
+      const saved = await optional(api<Resume>("viewer-state"));
+      if (!saved?.last) return datasets();
+      index = await api<Index>("list");
       const v = saved?.viewer;
       const r = index.release.find((x) => x.release === v?.release);
       const target =
@@ -2114,32 +2178,49 @@ namespace Workspace {
     if (route === "machines") return machines();
     if (["releases", "history", "cleanup"].includes(route))
       return Releases.page(route);
-    if (route === "settings") {
-      const paths = await api<Record<string, string>>("settings");
-      const loaders = await optional(api("loaders"));
+    if (route === "appearance") {
       shell(
         ui("Settings"),
-        `<h1>${remoteMachine ? html(remoteMachine) : ui("Local")} ${ui("workspace")}</h1><div class="ws-box"><h2>${ui("Language and appearance")}</h2>${Preferences.button}</div>${link("usage", AIUsage.title + "　›", "ws-item")}<div class="ws-box"><h2>${ui("Storage")}</h2>${btn("lifeSettings", isKorean ? "릴리스 보관 설정" : "Release defaults")}${pre(paths)}<p>${ui("RobotOps reads external sources and stores projects, releases, drafts and layouts in SQLite on their host.")}</p></div>
-        ${
-          loaders
-            ? `<div class="ws-box"><h2>${ui("Dataset loaders")}</h2>${pre(loaders)}<pre>robotctl loader schema
-robotctl loader list</pre></div>`
-            : ""
-        }
-        <div class="ws-box"><h2>${ui("CLI and AI tools")}</h2><p>${ui("Use the same ROBOTOPS_HOME. Restart after changing paths in the environment.")}</p><pre>robotctl workspace settings
-robotctl workspace schema
-robotctl mcp --probe</pre></div>`,
+        `<h1>${ui("Language and appearance")}</h1><div id="appearance"></div>`,
+      );
+      Preferences.embed(node("#appearance"), routeController.signal);
+      return;
+    }
+    if (route === "storage") {
+      const paths = await api<Record<string, string>>("settings");
+      shell(
+        ui("Settings"),
+        `<div class="ws-box"><div class="ws-row"><h2>${ui("Storage")}</h2>${btn("lifeSettings", tr("Release defaults", "릴리스 보관 설정"))}</div>${pre(paths)}<p>${ui("RobotOps reads external sources and stores projects, releases, drafts and layouts in SQLite on their host.")}</p></div>`,
       );
       click("lifeSettings", Releases.defaults);
       return;
     }
+    if (route === "settings") {
+      const loaders = await optional(api<{ loaders: unknown[] }>("loaders"));
+      shell(
+        ui("Settings"),
+        `<h1>${remoteMachine ? html(remoteMachine) : ui("Local")} ${ui("workspace")}</h1><p>${tr("Projects and datasets are listed across machines. Changes stay on the machine that owns each item.", "프로젝트와 데이터셋은 여러 머신에서 함께 표시되며, 변경 내용은 각 항목의 소유 머신에 저장됩니다.")}</p>
+        ${
+          loaders
+            ? `<details class="ws-box"><summary>${ui("Dataset loaders")} · ${loaders.loaders.length}</summary>${pre(loaders)}<pre>robotctl loader schema
+robotctl loader list</pre></details>`
+            : ""
+        }
+        <details class="ws-box"><summary>${ui("CLI and AI tools")}</summary><p>${ui("Use the same ROBOTOPS_HOME. Restart after changing paths in the environment.")}</p><pre>robotctl workspace settings
+robotctl workspace schema
+robotctl mcp --probe</pre></details>`,
+      );
+      return;
+    }
+    if (route === "projects" || (route === "project" && !id)) return projects();
+    if (route === "datasets" || route === "sources") return datasets();
     if (route === "artifacts") return globalResults();
     // Episode membership is immutable. The episode endpoint revalidates the
     // release and returns live drafts and layouts even when the index is reused.
     if (route !== "data" || !index?.release.some((r) => r.release === id))
       index = await api<Index>("list");
     if (route === "artifact") return detail(id, ep);
-    if (route === "projects" || route === "project")
+    if (route === "project")
       return projectPage(id, ep, location.hash.split("/")[3]);
     if (route !== "data" && route !== "lineage") return datasets();
     release = rel(id);
@@ -2286,7 +2367,7 @@ robotctl mcp --probe</pre></div>`,
     } catch (err) {
       if (signal.aborted || cancelled(err)) return;
       app.inert = false;
-      app.innerHTML = `<div class="ws-content"><a href="workspace#machines">← Machines</a>　${link("datasets", "Datasets")}<p>${html(err)}</p></div>`;
+      app.innerHTML = `<div class="ws-content"><a href="workspace#projects">${ui("Projects")}</a>　<a href="workspace#datasets">${ui("Datasets")}</a>　<a href="workspace#machines">${ui("Settings")} › ${ui("Machines")}</a><p>${html(remoteMachine)} ${html(err)}</p></div>`;
     }
   }
   initialize();

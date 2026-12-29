@@ -18,6 +18,17 @@ var Preferences;
     status.setAttribute("role", "status");
     panel.append(heading);
     let opener = null;
+    function embed(root, signal) {
+        if (!panel.hidden)
+            show(false);
+        root.append(panel);
+        panel.hidden = false;
+        signal.addEventListener("abort", () => {
+            panel.hidden = true;
+            document.body.append(panel);
+        }, { once: true });
+    }
+    Preferences.embed = embed;
     function show(open) {
         panel.hidden = !open;
         document.body.classList.toggle("preferences-open", open);
@@ -39,7 +50,8 @@ var Preferences;
     });
     close.onclick = () => show(false);
     document.addEventListener("keydown", (ev) => {
-        if (!panel.hidden &&
+        if (panel.parentElement === document.body &&
+            !panel.hidden &&
             ev.key === "Escape" &&
             !document.querySelector("dialog[open]"))
             show(false);
@@ -73,7 +85,8 @@ var Preferences;
             dirty.clear();
             status.textContent = ui("Saved locally");
             if ("language" in patch) {
-                sessionStorage.setItem("robotops.reopenSettings", "1");
+                if (panel.parentElement === document.body)
+                    sessionStorage.setItem("robotops.reopenSettings", "1");
                 location.reload();
             }
         })

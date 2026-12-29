@@ -403,6 +403,10 @@ def test_loopback_ssh(isolated):
             assert scope["project"][0]["title"] == name
         spec = dict(steps=[dict(task="audit", ids=["clip"])])
         asyncio.run(check_stdio(launcher, spec))
+        # Same dataset and release ID as the peer, different owner and content.
+        workspace.execute(
+            "register", dict(dataset="demo", title="Local recording", path=str(source))
+        )
         check_browser(launcher)
         assert (
             "Remote review"
@@ -450,6 +454,16 @@ async def check_stdio(launcher, spec):
     async with stdio_client(params) as (reader, writer):
         async with ClientSession(reader, writer) as session:
             await session.initialize()
+            combined = await session.call_tool(
+                "machine_query",
+                dict(action="browse", request=dict(kind="project", query="p")),
+            )
+            assert not combined.isError
+            rows = json.loads(combined.content[0].text)["items"]
+            assert [(r["machine"], r["id"]) for r in rows] == [
+                ("local", "p"),
+                ("desk", "p"),
+            ]
             payload = dict(
                 **TARGET,
                 action="query",
@@ -516,7 +530,8 @@ def check_browser(launcher):
             page.reload()
             expect(page.locator("#loop")).to_be_checked()
             expect(page.locator("#camera")).to_have_value("left")
-            page.click('a[href="workspace#machines"]')
+            page.click('.ws-side a[href="#settings"]')
+            page.click('.ws-top a[href="workspace#machines"]')
             page.fill("#machineSearch", "remote")
             expect(page.locator("#machineRows .ws-item")).to_have_count(2)
             page.fill("#machineSearch", "scope-check")
@@ -526,7 +541,61 @@ def check_browser(launcher):
             page.wait_for_selector(
                 '#run-scope-check[open] .flow a[href="#lineage/demo@r1"]'
             )
-            page.click('a[href="workspace#machines"]')
+            page.click('.ws-side a[href="#settings"]')
+            page.click('.ws-top a[href="workspace#machines"]')
+            page.wait_for_selector("#jobs1")
+            expect(page.locator(".ws-side .chosen")).to_have_attribute(
+                "href", "#settings"
+            )
+            page.click('.ws-side a[href="#projects"]')
+            expect(page.locator("#directoryRows a")).to_have_count(2)
+            expect(page.locator('a[href="#project/p"]')).to_contain_text("Local")
+            peer = page.locator('a[href="workspace?machine=desk#project/p"]')
+            expect(peer).to_contain_text("Remote")
+            page.fill("#directoryQuery", "desk")
+            expect(page.locator("#directoryRows a")).to_have_count(1)
+            peer.click()
+            page.wait_for_selector("#run-scope-check")
+            assert "?machine=desk#project/p" in page.url
+            page.click('.ws-side a[href="#datasets"]')
+            expect(
+                page.locator('#directoryRows a[href="#data/demo@r1"]')
+            ).to_have_count(1)
+            page.click('#directoryRows a[href="workspace#data/demo@r1"]')
+            page.wait_for_selector("#board [data-panel]")
+            expect(page.locator(".ws-top strong")).to_contain_text("Local recording")
+            page.click('.ws-side a[href="#datasets"]')
+            expect(
+                page.locator(
+                    '#directoryRows a[href="workspace?machine=desk#data/demo@r1"]'
+                )
+            ).to_have_count(1)
+            page.select_option("#directoryMachine", "desk")
+            page.wait_for_url("**?machine=desk#datasets?scope=desk")
+            expect(page.locator("#directoryRows a")).to_have_count(1)
+            expect(page.locator("#catalogAdd")).to_contain_text("desk")
+            with page.expect_response("**/workspace/machine/sync") as response:
+                page.click("#directorySync")
+            assert set(response.value.json()) == {"machine", "owner", "synced"}
+            page.click('.ws-side a[href="#projects"]')
+            expect(page.locator("#create")).to_be_visible()
+            page.select_option("#directoryMachine", "desk")
+            page.wait_for_url("**?machine=desk#projects?scope=desk")
+            page.click("#create")
+            page.fill("#pid", "only_peer")
+            page.fill("#name", "Scope test")
+            page.click("#confirm")
+            page.wait_for_url("**?machine=desk#project/only_peer")
+            page.wait_for_selector("#addRun")
+            page.click('.ws-side a[href="#projects"]')
+            expect(
+                page.locator('#directoryRows a[href="#project/only_peer"]')
+            ).to_have_count(1)
+            assert "only_peer" not in {
+                p["project"] for p in workspace.execute("list", {})["project"]
+            }
+            page.click('.ws-side a[href="#settings"]')
+            page.click('.ws-top a[href="workspace#machines"]')
             page.click("#jobs1")
             page.click("#remoteSubmit")
             page.click("#confirm")
@@ -537,6 +606,13 @@ def check_browser(launcher):
             expect(page.locator('#machineRows a[href*="machine=desk"]')).to_have_count(
                 0
             )
+            page.click('.ws-side a[href="#datasets"]')
+            expect(
+                page.locator('#directoryRows .offline[data-machine="desk"]')
+            ).to_contain_text("Cached")
+            assert page.locator('#directoryRows a[data-machine="desk"]').count() == 0
+            assert page.locator('#directoryRows a[data-machine="local"]').count() == 1
+            page.click(".directory-note a")
             page.click("#sync1")
             page.wait_for_selector("#jobs1")
             assert not errors

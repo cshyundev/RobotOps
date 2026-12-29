@@ -1044,3 +1044,150 @@ body {
     top: calc(100% + 11px);
   }
 }
+
+/* Unified project and dataset indexes. */
+#machineStatus {
+  letter-spacing: normal;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+#machineStatus::before,
+.directory-host::before {
+  display: inline-block;
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--mint);
+  margin-right: 7px;
+  vertical-align: 1px;
+}
+#machineStatus.inactive::before,
+.directory-row.offline .directory-host::before {
+  background: #8796a6;
+}
+.directory-head,
+.directory-pages,
+.directory-note {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.directory-head {
+  margin: 18px 0;
+}
+.directory-head input {
+  min-width: 150px;
+  flex: 1;
+  padding: 10px 14px;
+}
+.directory-head select {
+  max-width: 240px;
+}
+.directory-pages {
+  justify-content: center;
+  color: var(--muted);
+  font-size: 13px;
+  margin: 24px 0;
+}
+.directory-note:not(:empty) {
+  color: #bec9d3;
+  font-size: 13px;
+  margin: 14px 0;
+  justify-content: space-between;
+}
+.directory-note a {
+  white-space: nowrap;
+}
+.directory-row .directory-host {
+  font-size: 13px;
+  color: #d5e3ec;
+  font-weight: 550;
+  min-width: 145px;
+  max-width: 25%;
+}
+.directory-row .directory-host small {
+  font-size: 11px;
+  margin: 2px 0 0 14px;
+  font-weight: 400;
+}
+.ws .directory-row.offline {
+  background: transparent;
+  color: #a2b2bf;
+  margin: 12px 0;
+  padding: 18px 21px;
+  overflow-wrap: anywhere;
+}
+.ws .directory-row.offline .ws-chip {
+  background: #192229;
+  border-color: #34404b;
+  color: #bdc8d4;
+}
+.ws .directory-row > div {
+  min-width: 150px;
+}
+.ws .directory-row .ws-chip {
+  max-width: 30%;
+  overflow-wrap: anywhere;
+}
+.ws .directory-actions[hidden],
+#directory [hidden] {
+  display: none;
+}
+.ws .directory-actions {
+  margin-top: 2px;
+}
+.ws .directory-actions button {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.ws .directory-row > span:last-child:not(.ws-chip) {
+  min-width: 68px;
+  text-align: right;
+}
+@media (max-width: 850px) {
+  .directory-row .directory-host {
+    min-width: 125px;
+    max-width: 100%;
+  }
+  .ws .directory-row .ws-chip {
+    max-width: 100%;
+  }
+}
+
+#ownerActions button[hidden] {
+  display: none;
+}
+.directory-host.on-demand::before {
+  background: #8eabc7;
+}
+#appearance #displayPanel {
+  position: static;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
+  gap: 14px;
+  width: 100%;
+  background: transparent;
+  box-shadow: none;
+  border: 0;
+  margin-top: 20px;
+}
+#appearance .pref-head {
+  display: none;
+}
+#appearance .pref-group {
+  background: var(--panel);
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+}
+#appearance .pref-reset {
+  align-self: start;
+  margin: 0;
+  width: fit-content;
+}
+#appearance .pref-status {
+  align-self: center;
+  text-align: left;
+}

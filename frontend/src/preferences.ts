@@ -16,6 +16,19 @@ namespace Preferences {
   status.setAttribute("role", "status");
   panel.append(heading);
   let opener: HTMLElement | null = null;
+  export function embed(root: HTMLElement, signal: AbortSignal) {
+    if (!panel.hidden) show(false);
+    root.append(panel);
+    panel.hidden = false;
+    signal.addEventListener(
+      "abort",
+      () => {
+        panel.hidden = true;
+        document.body.append(panel);
+      },
+      { once: true },
+    );
+  }
   function show(open: boolean) {
     panel.hidden = !open;
     document.body.classList.toggle("preferences-open", open);
@@ -36,6 +49,7 @@ namespace Preferences {
   close.onclick = () => show(false);
   document.addEventListener("keydown", (ev) => {
     if (
+      panel.parentElement === document.body &&
       !panel.hidden &&
       ev.key === "Escape" &&
       !document.querySelector("dialog[open]")
@@ -72,7 +86,8 @@ namespace Preferences {
         dirty.clear();
         status.textContent = ui("Saved locally");
         if ("language" in patch) {
-          sessionStorage.setItem("robotops.reopenSettings", "1");
+          if (panel.parentElement === document.body)
+            sessionStorage.setItem("robotops.reopenSettings", "1");
           location.reload();
         }
       })

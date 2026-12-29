@@ -316,6 +316,23 @@ def test_clip_dynamic_sidecar_and_labels(tmp_path, monkeypatch):
         assert b"outside" not in b"".join(z.read(name) for name in z.namelist())
 
 
+def test_browse_uses_visible_release_after_delete(source):
+    from robotops import machines
+
+    create()
+    create(previous=1)
+
+    def heads():
+        result = machines.execute("browse", dict(kind="dataset"))
+        return [r["release"] for r in result["items"]]
+
+    assert heads() == ["raw@r1", "train@r2"]
+    remove("train@r2")
+    assert heads() == ["raw@r1", "train@r1"]
+    remove()
+    assert heads() == ["raw@r1"]
+
+
 def test_stale_input_after_delete(source, tmp_path):
     create()
     remove()

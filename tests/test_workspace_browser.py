@@ -91,8 +91,19 @@ def test_workspace_browser(tmp_path, monkeypatch):
             ).to_be_visible()
             playwright.expect(sidebar.locator('a[href^="#data/"]')).to_have_count(0)
             playwright.expect(sidebar).not_to_contain_text("공용 데이터셋")
-            assert sidebar.locator("a").count() == 4
+            assert sidebar.locator("a").count() == 3
+            assert not sidebar.locator('a[href*="#machines"]').count()
             assert page.locator("#taskLink").is_hidden()
+            page.click('.ws-side a[href="#settings"]')
+            page.click('.ws-top a[href="#appearance"]')
+            page.wait_for_selector("#appearance #pref-language")
+            page.keyboard.press("Escape")
+            assert page.locator("#appearance #pref-language").is_visible()
+            page.click('.ws-top a[href="#storage"]')
+            page.wait_for_selector("#lifeSettings")
+            assert page.locator("#displayPanel").is_hidden()
+            page.click('.ws-side a[href="#datasets"]')
+            page.wait_for_selector("#directoryRows a")
             assert page.locator(".ws-top .display-toggle").count() == 0
             # Leave while a slow episode is still in flight. Its completion
             # must not replace the destination or reload the document.
