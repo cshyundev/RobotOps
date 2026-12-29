@@ -46,15 +46,16 @@ class FrameStore:
         else:
             self._file.write(im.tobytes())
 
-    def read(self, ep, idx, camera):
+    def read(self, ep, idx, camera, *, player=None):
         if self.sizes:
             raise RuntimeError("Frames already loaded")
-        playback = Playback()
+        playback = player or Playback()
         try:
             for i in idx:
                 self._append(playback.frame(ep, i, camera))
         finally:
-            playback.close()
+            if player is None:
+                playback.close()
 
     @property
     def spilled(self):

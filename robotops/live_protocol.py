@@ -4,7 +4,16 @@ from typing import Annotated, Literal, get_args
 
 from pydantic import Field, model_validator
 
-from .workspace_schema import Branch, Chart, Leaf, PlotRange, Request, Row, ViewSpec
+from .workspace_schema import (
+    Branch,
+    Chart,
+    Leaf,
+    PlotRange,
+    Request,
+    Row,
+    TaskId,
+    ViewSpec,
+)
 
 Action = Literal[
     "list",
@@ -15,6 +24,7 @@ Action = Literal[
     "playback",
     "patch",
     "apply",
+    "derived",
     "undo",
     "capture",
 ]
@@ -79,6 +89,11 @@ class Capture(Request):
     width: int = Field(default=1440, ge=160, le=2048)
 
 
+class Derived(Request):
+    result: TaskId
+    display: Literal["side", "overlay"] = "side"
+
+
 class Command(Request):
     action: Action
     viewer: str | None = Field(default=None, pattern=r"^[a-f0-9]{16}\.[a-f0-9]{32}$")
@@ -91,6 +106,7 @@ class Command(Request):
             "play": Playback,
             "playback": Playback,
             "apply": ViewSpec,
+            "derived": Derived,
             "patch": Patch,
             "capture": Capture,
         }.get(self.action, Request)

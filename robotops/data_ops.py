@@ -12,7 +12,9 @@ from pathlib import Path
 
 from . import activity, lifecycle, progress, release_storage, util, workspace
 from .workspace_inputs import boundary, digest, encode, recordings, stamps
-from .workspace_schema import ACTIONS, OperationPlan, Tasks
+from .workspace_schema import ACTIONS, Compute, OperationPlan, Tasks
+
+CONTRACTS = {**ACTIONS, "compute": Compute}
 
 EXPIRY = 1800
 DEFAULT_LIMIT = 1024**3
@@ -21,9 +23,9 @@ MAX_PENDING = 8
 
 def _normalize(plan, web):
     op = plan.operation
-    q = ACTIONS[op].model_validate(plan.request)
-    if op != "materialize" and plan.max_output_bytes is not None:
-        raise ValueError("Only materialization takes a ZIP budget")
+    q = CONTRACTS[op].model_validate(plan.request)
+    if op not in ("materialize", "compute") and plan.max_output_bytes is not None:
+        raise ValueError("Only materialization and compute accept output budgets")
     if op == "register":
         if q.loader is not None or (web and q.path is not None):
             raise ValueError(
@@ -49,6 +51,10 @@ def _normalize(plan, web):
 
 
 def _estimate(store, op, q, limit):
+    if op == "compute":
+        from .operators import estimate
+
+        return estimate(store, q, limit)
     files = {}
     volumes = set()
     parents = {}
@@ -154,7 +160,7 @@ def plan(body, *, web):
     q = _normalize(body, web)
     limit = (
         (body.max_output_bytes or DEFAULT_LIMIT)
-        if body.operation == "materialize"
+        if body.operation in ("materialize", "compute")
         else None
     )
     spec = dict(
@@ -300,6 +306,11 @@ def _perform(task, body, q, expected):
                 time.sleep(0.2)
         task.update("checking")
         op = body.operation
+        if op == "compute":
+            from .operators import run
+
+            task.max_output_bytes = body.max_output_bytes
+            return run(task, q, expected)
         _, files, actual = workspace.transact(
             lambda s: _estimate(s, op, q, body.max_output_bytes), seal=False
         )
@@ -325,7 +336,7 @@ def worker(key):
             (key,),
         ).fetchone()
     body = OperationPlan.model_validate_json(raw)
-    q = ACTIONS[body.operation].model_validate(body.request)
+    q = CONTRACTS[body.operation].model_validate(body.request)
     task = progress.Task(body.operation, q, task_id=key)
     print(key, flush=True)
     try:

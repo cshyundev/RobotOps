@@ -31,7 +31,7 @@ def viewer_control(
     expected_revision: StrictInt | None = None,
     request: dict | None = None,
 ):
-    """Local display only. List, then inspect by viewer. Pass viewer + expected_revision for all other actions. Seek {frame} or {time}, play/playback {start,end,loop,speed}, patch {tree,charts,camera,layers}, apply ViewSpec, undo. Capture returns an image, only on request. Reinspect on conflict."""
+    """Local display only. List, then inspect by viewer. Pass viewer + expected_revision for all other actions. Seek {frame} or {time}, play/playback {start,end,loop,speed}, patch {tree,charts,camera,layers}, apply ViewSpec, derived {result,display:side|overlay}, undo. Capture returns an image, only on request. Reinspect on conflict."""
     from .live_viewer import execute, jpeg
 
     result = execute(action, viewer, expected_revision, request)
@@ -247,12 +247,28 @@ def workspace_query(
 
 @m.tool()
 def data_operation(
-    action: Literal["op-plan", "op-submit", "tasks", "cancel-task"],
+    action: Literal[
+        "op-plan",
+        "op-submit",
+        "tasks",
+        "cancel-task",
+        "operators",
+        "derived-list",
+        "derived-info",
+    ],
     request: dict,
     machine: str | None = None,
 ):
-    """Plan catalog registration, derived release or ZIP on one owner. Request {operation:register|derive|materialize,request:{...},max_output_bytes?}. Review the exact target, inputs and budget with the user before op-submit {plan,confirm}. Use tasks or cancel-task {id}. No file paths."""
-    if action not in {"op-plan", "op-submit", "tasks", "cancel-task"}:
+    """Search operators {query}, list derived-list {release,episode}, derived-info {id}. For inference op-plan {operation:compute,request:{release,episode,camera,operator,mode,start,end?}}. Inclusive rows. Modes interactive, preview, batch. Attach completed result with viewer_control action derived. Plan registration, release or ZIP on one owner. Request {operation:register|derive|materialize,request:{...},max_output_bytes?}. Review the exact target, inputs and budget with the user before op-submit {plan,confirm}. Use tasks or cancel-task {id}. No file paths."""
+    if action not in {
+        "op-plan",
+        "op-submit",
+        "tasks",
+        "cancel-task",
+        "operators",
+        "derived-list",
+        "derived-info",
+    }:
         raise ValueError("Unknown operation")
     if machine is not None:
         from .machines import request as remote

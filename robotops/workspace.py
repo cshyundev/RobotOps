@@ -18,7 +18,15 @@ from .workspace_inputs import (
     source_notes,
     stamps,
 )
-from .workspace_schema import ACTIONS, LIFE, LIFE_READ, VIEWS, WEB, Note
+from .workspace_schema import (
+    ACTIONS,
+    LIFE,
+    LIFE_READ,
+    OPERATOR_ACTIONS,
+    VIEWS,
+    WEB,
+    Note,
+)
 
 
 def now():
@@ -718,6 +726,10 @@ def execute(action, request, *, web=False):
         or getattr(q, "loader", None) is not None
     ):
         raise ValueError("File selection requires the local CLI")
+    if action in OPERATOR_ACTIONS:
+        from .operators import execute as operator_action
+
+        return operator_action(action, q)
     if action in ("op-plan", "op-submit"):
         from .data_ops import execute as operation
 

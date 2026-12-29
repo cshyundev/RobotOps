@@ -251,7 +251,19 @@ def run_task(task, fn):
         raise
     else:
         summary = {
-            k: result[k] for k in ("release", "name", "bytes", "sha256") if k in result
+            k: result[k]
+            for k in (
+                "release",
+                "name",
+                "bytes",
+                "sha256",
+                "result",
+                "reused",
+                "computed",
+                "samples",
+                "new_bytes",
+            )
+            if k in result
         }
         if task.action == "verify":
             summary["verification"] = result["status"]

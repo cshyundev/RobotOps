@@ -454,6 +454,32 @@ def test_loopback_ssh(isolated):
                 break
             time.sleep(0.1)
         assert item["release"] == "subset@r2", item
+        prior_tasks = workspace.execute("tasks", {})
+        plan = data_operation(
+            "op-plan",
+            dict(
+                operation="compute", request=dict(sel, operator="flow", camera="left")
+            ),
+            machine="desk",
+        )
+        task = data_operation(
+            "op-submit",
+            dict(plan=plan["plan"], confirm=plan["confirm"]),
+            machine="desk",
+        )
+        for _ in range(80):
+            item = data_operation("tasks", dict(id=task["id"]), machine="desk")[
+                "items"
+            ][0]
+            if item["status"] == "completed":
+                break
+            time.sleep(0.1)
+        assert item["computed"] == 1, item
+        result = machines.request(
+            "desk", "workspace/derived-frame", dict(result=item["result"], frame=0)
+        )
+        assert result["shape"] == [24, 32, 2]
+        assert workspace.execute("tasks", {}) == prior_tasks
         assert all(
             row["dataset"] != "subset"
             for row in workspace.execute("list", {})["dataset"]

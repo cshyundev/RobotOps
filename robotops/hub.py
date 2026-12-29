@@ -156,6 +156,19 @@ def _packed(images):
             yield image.tobytes()
 
 
+def _publish_cache(tmp, dest):
+    # Only approved operator tasks set this budget. Charge new arrays, not hits.
+    from . import progress
+
+    task = progress.current.get()
+    if task and task.action == "compute" and task.max_output_bytes is not None:
+        size = tmp.stat().st_size
+        if size > task.max_output_bytes:
+            raise progress.OutputBudgetExceeded("New prediction cache exceeds budget")
+        task.max_output_bytes -= size
+    os.replace(tmp, dest)
+
+
 def _stream_classical(dest, task, images, box, disks):
     w, h = images[0].size
     args = json.dumps([w, h, len(images), box, disks])
@@ -192,7 +205,7 @@ def _stream_classical(dest, task, images, box, disks):
         data = np.load(tmp, mmap_mode="r", allow_pickle=False)
         if len(data) != len(images) - (task == "flow"):
             raise ValueError("Truncated worker output")
-        os.replace(tmp, dest)
+        _publish_cache(tmp, dest)
         write(
             dest.with_suffix(".json"),
             dict(
@@ -460,12 +473,14 @@ def _batch_digest(key, digest, batches):
     return hashlib.sha256(repr((key, digest, batches)).encode()).hexdigest()
 
 
-def _read_cache(dest, batches=None, count=None, limit=None):
+def _read_cache(dest, batches=None, count=None, limit=None, *, expected_sha=None):
     # Entries from before the checksum manifest are recomputed once.
     if not dest.is_file():
         return None
     try:
         info = read(dest.with_suffix(".json"))
+        if expected_sha is not None and expected_sha != info["sha256"]:
+            return None
         if info["key"] != dest.stem or sha(dest) != info["sha256"]:
             return None
         data = np.load(
@@ -504,7 +519,7 @@ def _save_cache(dest, y, batches=None):
         with tempfile.NamedTemporaryFile(dir=dest.parent, delete=False) as f:
             tmp = Path(f.name)
             np.save(f, y, allow_pickle=False)
-        os.replace(tmp, dest)
+        _publish_cache(tmp, dest)
         info = dict(
             key=dest.stem, shape=list(y.shape), dtype=y.dtype.str, sha256=sha(dest)
         )

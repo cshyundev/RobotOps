@@ -498,8 +498,52 @@ VIEW_READ = {"view-list": ViewList, "view-get": GetView, "view-check": ViewSpec}
 VIEWS = {**VIEW_READ, "view-save": SaveView, "view-preview": ViewSpec}
 
 
+class OperatorRecipe(Request):
+    """Register an immutable named composition without loading code."""
+
+    name: Id
+    title: Title
+    base: Literal["depth", "embedding", "siglip", "flow", "track", "segment"]
+    threshold: float | None = None
+    box: list[Row] | None = Field(default=None, min_length=4, max_length=4)
+
+
+class OperatorSearch(Request):
+    query: str = Field(default="", max_length=100)
+    limit: int = Field(default=12, ge=1, le=50)
+
+
+class OperatorOptions(Request):
+    operator: Id
+    camera: str = Field(min_length=1, max_length=256)
+    mode: Literal["interactive", "preview", "batch"] = "interactive"
+    start: Row = 0
+    end: Row | None = None
+    stride: int | None = Field(default=None, ge=1)
+    box: list[Row] | None = Field(default=None, min_length=4, max_length=4)
+
+
+class Compute(OperatorOptions):
+    release: Ref
+    episode: Id
+    device: Literal["auto", "cpu", "mps", "cuda"] = "auto"
+
+
+class DerivedList(Selection):
+    limit: int = Field(default=12, ge=1, le=50)
+
+
+class DerivedFrame(Request):
+    result: TaskId
+    frame: Row
+
+
+class DerivedExport(DerivedFrame):
+    output: str = Field(min_length=1)
+
+
 class OperationPlan(Request):
-    operation: Literal["register", "derive", "materialize"]
+    operation: Literal["register", "derive", "materialize", "compute"]
     request: dict
     max_output_bytes: int | None = Field(default=None, ge=1, le=2**53 - 1)
 
@@ -510,7 +554,19 @@ class OperationSubmit(Request):
 
 
 OPERATIONS = {"op-plan": OperationPlan, "op-submit": OperationSubmit}
+OPERATOR_READ = {
+    "operators": OperatorSearch,
+    "derived-list": DerivedList,
+    "derived-frame": DerivedFrame,
+    "derived-info": CancelTask,
+}
+OPERATOR_ACTIONS = {
+    **OPERATOR_READ,
+    "operator-register": OperatorRecipe,
+    "derived-export": DerivedExport,
+}
 ACTIONS = {
+    **OPERATOR_ACTIONS,
     **OPERATIONS,
     **VIEWS,
     **LIFE,
@@ -550,6 +606,7 @@ ACTIONS = {
 READ = frozenset(
     {
         *LIFE_READ,
+        *OPERATOR_READ,
         *VIEW_READ,
         "list",
         "viewer-state",
