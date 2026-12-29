@@ -42,16 +42,21 @@ def _init(db):
 
 
 def _live(db):
-    for key, pid, birth in db.execute(
-        "SELECT id,pid,birth FROM tasks WHERE state IN (?,?,?)", ACTIVE
+    for key, pid, birth, owner in db.execute(
+        "SELECT id,pid,birth,json_extract(details,'$._owner') FROM tasks WHERE state IN (?,?,?)",
+        ACTIVE,
     ).fetchall():
         try:
             proc = psutil.Process(pid)
-            if (
-                proc.create_time() == birth
-                and proc.is_running()
-                and proc.status() != psutil.STATUS_ZOMBIE
-            ):
+            # psutil's Process hash uses PID and a stable start time on macOS
+            # and Linux. Wall-clock create_time can differ across processes
+            # after clock corrections. Only older rows need the legacy check.
+            same = (
+                hash(proc) == owner
+                if owner is not None
+                else proc.create_time() == birth
+            )
+            if same and proc.is_running() and proc.status() != psutil.STATUS_ZOMBIE:
                 continue
         except psutil.NoSuchProcess:
             pass
@@ -67,7 +72,7 @@ def query(q):
     with database() as db:
         _init(db)
         _live(db)
-        cols = "SELECT id, action, target, state, started, updated, details FROM tasks"
+        cols = "SELECT id, action, target, state, started, updated, json_remove(details,'$._owner') FROM tasks"
         if q.id:
             rows = db.execute(cols + " WHERE id=?", (q.id,)).fetchall()
             if not rows:
@@ -116,6 +121,8 @@ class Task:
         self.sealed = False
         self.details = dict(phase="preparing")
         self.target = getattr(request, "release", None) or request.dataset
+        proc = psutil.Process()
+        self.owner = hash(proc)
         now = time.time()
         with database() as db:
             _init(db)
@@ -131,10 +138,10 @@ class Task:
                     self.target,
                     now,
                     os.getpid(),
-                    psutil.Process().create_time(),
+                    proc.create_time(),
                     "running",
                     now,
-                    json.dumps(self.details),
+                    json.dumps(dict(self.details, _owner=self.owner)),
                 ),
             )
 
@@ -153,7 +160,7 @@ class Task:
                 (
                     "finalizing" if seal else "running",
                     time.time(),
-                    json.dumps(self.details),
+                    json.dumps(dict(self.details, _owner=self.owner)),
                     self.id,
                 ),
             )

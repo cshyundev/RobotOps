@@ -99,6 +99,35 @@ def test_cancel_from_cli(state, action, tmp_path, monkeypatch):
     assert workspace.execute("verify", dict(release="two@r1"))["status"] == "match"
 
 
+def test_task_identity_survives_clock_adjustment(state, monkeypatch):
+    from types import SimpleNamespace
+
+    from robotops.activity import database
+
+    # Emulate a long-lived viewer and a new CLI that disagree on wall time.
+    original = progress.psutil.Process.create_time
+    with monkeypatch.context() as patch:
+        patch.setattr(progress.psutil.Process, "create_time", lambda p: original(p) + 2)
+        task = progress.Task("verify", SimpleNamespace(release="raw@r1"))
+        task.update("hashing", total_bytes=8)
+    row = cli("tasks", id=task.id)["items"][0]
+    assert row["cancellable"] and row["status"] == "running"
+    assert "_owner" not in row
+    assert cli("cancel-task", id=task.id)["status"] == "cancelling"
+    with pytest.raises(progress.Cancelled):
+        task.update("next")
+    task.finish("cancelled")
+
+    # A different owner must not be treated as live even at the same wall time.
+    other = progress.Task("verify", SimpleNamespace(release="raw@r1"))
+    with database() as db:
+        db.execute(
+            "UPDATE tasks SET details=json_set(details,'$._owner','other') WHERE id=?",
+            (other.id,),
+        )
+    assert cli("tasks", id=other.id)["items"][0]["status"] == "interrupted"
+
+
 def test_sealed_result_and_interrupted_owner(state, monkeypatch):
     from robotops.activity import database
 
