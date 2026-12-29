@@ -366,17 +366,18 @@ def serve(
                             '<link rel="stylesheet" href="workspace.css"></head>',
                         ).replace(
                             "</body>",
-                            '<script src="usage.js"></script><script src="tasks.js"></script><script src="workspace.js"></script></body>',
+                            '<script src="usage.js"></script><script src="tasks.js"></script><script src="lineage.js"></script><script src="workspace.js"></script></body>',
                         )
                     elif dynamic:
                         html = html.replace(
                             "<nav>",
-                            '<nav><a href="workspace" style="color:var(--mint);align-self:center">Workspace</a>',
+                            '<nav><a href="workspace#datasets" style="color:var(--mint);align-self:center">← Datasets</a>',
                         )
                     return self.send(html.encode(), "text/html; charset=utf-8")
                 if page in (
                     "workspace.js",
                     "tasks.js",
+                    "lineage.js",
                     "usage.js",
                     "workspace.css",
                     "preferences.css",

@@ -32,9 +32,13 @@ fields reset to their defaults.
 ./robotctl workspace remember-view --file view.json
 ```
 
+## Trace results
+
+Open a project for its latest registered report and recent run summaries. Select a run, output, report or release **Lineage** to follow its recorded inputs and uses. Project defaults and sharing permissions are separate. Each hop stays on the current owner. Direct routes include `#project/PROJECT/runs/RUN`, `#project/PROJECT/reports/REPORT` and `#project/PROJECT/artifacts/ARTIFACT`. [CLI and MCP](agent-workflows.md#trace-a-result)
+
 ## Monitor an operation
 
-Open **Tasks** while a registration, refresh, verification, release creation,
+Open **Alerts → Task history** at any time. A **Tasks** shortcut appears while a registration, refresh, verification, release creation,
 recreation, materialization or ZIP export runs. The original command retains
 its synchronous result and exit code. The UI releases long-running forms so
 you can navigate. Catalog writes still serialize. Keep the originating app,

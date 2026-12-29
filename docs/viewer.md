@@ -2,14 +2,14 @@
 
 | Goal | Action |
 | --- | --- |
-| Direct review | Mac **⌘O** opens a file or folder temporarily. **⌘L** or `./robotctl view` opens the catalog. Register a local source with `./robotctl add session /absolute/path`. |
+| Direct review | **Datasets → Browse recordings** opens the local catalog. Mac **⌘O** opens a file or folder temporarily. **⌘L** or `./robotctl view` opens the catalog. Register a local source with `./robotctl add session /absolute/path`. |
 | Persistent review | Mac **⌘3** or `./robotctl view --workspace` → **Datasets → Register from catalog**. Choose the owner first. Opening a dataset checks its sources. |
 | Browser | **⌘B** opens the active view. Keep the app running. The full loopback URL is private and changes after restart. |
 | Check one frame | Space toggles playback. Arrow keys step one row. Click a graph to seek. **Loop** repeats (`./robotctl view --loop`). Playback may skip rows under load. |
 | Change layout | Drag a title to the center to swap, an edge to split. Drag dividers to resize. Double-click to expand. Use **×** or **＋ Add panel**. |
 | Compare signals | **Compare & filter** → choose up to 8 channel/axis pairs → **Apply**. Shared scale for like units, separate scales for shapes. Toggle via legend. Add Signals 2 or 3 for separate graphs. |
 | Check calibration | Intrinsics and lens model define camera rays. World overlays need poses. Compare projected joints and paths against the displayed frame. [Rig example](../examples/rig.cameras.json) · [Lens comparison](../examples/frustum.html) |
-| Change display | **Settings** sets language, up axis, grid, axes, path and point colors, marker size and trace palette. Display changes preserve calibration, source text and annotations. |
+| Change display | **Display** sets language, up axis, grid, axes, path and point colors, marker size and trace palette. Display changes preserve calibration, source text and annotations. |
 
 **Scope.** Direct views remember tab-local layouts and per-recording traces. Workspace saves named [layout revisions](workspace-writes.md) on the owner. [Playback state](workspace-activity.md) is separate. Client preferences apply locally even over SSH. `./robotctl preferences --help` lists overrides. **Restore display defaults** preserves language.
 

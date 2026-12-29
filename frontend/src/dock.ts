@@ -249,23 +249,38 @@ namespace Dock {
       valid(b.second, seen, depth + 1)
     );
   }
-  export function standalone() {
+  export function surface() {
     const panels = {
       image: $("imagePanel"),
       scene: $("three"),
       signal: $("signalPanel"),
       ...Signals.panels(),
       checks: $("checksPanel"),
+      notes: el("section", undefined, "panel notes"),
+      streams: el("section", undefined, "panel streams"),
+      values: el("section", undefined, "panel values"),
     };
     const board = el("div"),
       stash = el("div"),
       tools = el("div", undefined, "dock-tools");
     board.id = "board";
     stash.hidden = true;
+    return {
+      panels,
+      board,
+      stash,
+      tools,
+      deck: document.querySelector<HTMLElement>(".deck")!,
+    };
+  }
+  export function standalone() {
+    const { panels, board, stash, tools } = surface();
     document.body.append(stash);
     const main = document.querySelector("main")!;
     main.querySelector(".stage")!.before(board);
     main.querySelector(".title")!.append(tools);
+    document.querySelector(".subtitle")!.textContent =
+      ui("Viewer") + " · " + ui("Recording");
     const presets = new Map<string, Tree>([
       [
         ui("Default layout"),
@@ -290,18 +305,16 @@ namespace Dock {
       ],
     ]);
     const layout = el("select"),
-      add = el("button", ui("＋ Add panel")),
       reset = el("button", "↺");
     layout.id = "layoutPick";
     layout.ariaLabel = ui("Layout");
-    add.id = "addPanel";
     reset.id = "resetLayout";
     reset.title = ui("Reset layout");
     for (const name of presets.keys()) layout.add(new Option(name, name));
     const custom = new Option(ui("Custom layout"), "custom");
     custom.disabled = true;
     layout.add(custom);
-    tools.append(layout, reset, add);
+    tools.append(layout, reset);
     const key = "robotops.viewer.dock.v1";
     let tree = presets.get(ui("Default layout"))!;
     try {
@@ -325,9 +338,23 @@ namespace Dock {
     }
     reset.onclick = () => update(presets.get(ui("Default layout"))!);
     layout.onchange = () => update(presets.get(layout.value)!);
+    panelButton(tools, () => tree, direct, update);
+    update(tree);
+    main.querySelectorAll(".stage").forEach((stage) => stage.remove());
+  }
+  export function panelButton(
+    tools: HTMLElement,
+    current: () => Tree,
+    available: Panel[],
+    update: (next: Tree) => void,
+  ) {
+    const add = el("button", ui("＋ Add panel"));
+    add.id = "addPanel";
+    tools.append(add);
     add.onclick = () => {
+      const tree = current();
       const visible = leaves(tree);
-      const unused = direct.filter((p) => !visible.includes(p));
+      const unused = available.filter((p) => !visible.includes(p));
       const dialog = el("dialog", undefined, "dock-dialog");
       const close = el("button", ui("Close"));
       close.onclick = () => dialog.close();
@@ -391,7 +418,5 @@ namespace Dock {
       document.body.append(dialog);
       dialog.showModal();
     };
-    update(tree);
-    main.querySelectorAll(".stage").forEach((stage) => stage.remove());
   }
 }

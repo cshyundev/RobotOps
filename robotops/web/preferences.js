@@ -4,7 +4,7 @@
 var Preferences;
 (function (Preferences) {
     Preferences.canReload = () => true;
-    Preferences.button = `<button class="display-toggle" title="${ui("Display settings")}" aria-label="${ui("Display settings")}" aria-controls="displayPanel" aria-expanded="false"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 5h5m4 0h7M2 15h9m4 0h3"/><circle cx="9" cy="5" r="2.3"/><circle cx="13" cy="15" r="2.3"/></svg>${ui("Settings")}</button>`;
+    Preferences.button = `<button class="display-toggle" title="${ui("Display settings")}" aria-label="${ui("Display settings")}" aria-controls="displayPanel" aria-expanded="false"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 5h5m4 0h7M2 15h9m4 0h3"/><circle cx="9" cy="5" r="2.3"/><circle cx="13" cy="15" r="2.3"/></svg>${isKorean ? "화면" : "Display"}</button>`;
     document.querySelector("header").insertAdjacentHTML("beforeend", Preferences.button);
     const panel = el("section");
     panel.id = "displayPanel";

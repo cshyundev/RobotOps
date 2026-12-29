@@ -350,6 +350,8 @@ def test_usage_browser():
             errors = []
             page.on("pageerror", lambda e: errors.append(str(e)))
             page.goto(url)
+            page.click('.ws-side a[href="#settings"]')
+            page.wait_for_selector('.ws-side a.chosen[href="#settings"]')
             page.click('a[href="#usage"]')
             page.locator(".usage-history summary", has_text="workspace.list").wait_for()
             page.select_option('[aria-label="Record type"]', "model")
@@ -362,7 +364,7 @@ def test_usage_browser():
             ]
             page.select_option('[aria-label="Group by"]', "provider")
             page.locator(".usage-bar span", has_text="local").wait_for()
-            page.click("a.ws-brand")
+            page.click('.ws-side a[href="#datasets"]')
             assert not errors
             browser.close()
     finally:

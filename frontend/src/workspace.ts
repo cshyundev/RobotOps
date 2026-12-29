@@ -3,7 +3,7 @@
 namespace Workspace {
   type Panel = Dock.Panel;
   type Tree = Dock.Tree;
-  const { names, leaves, split, substitute } = Dock;
+  const { names, split } = Dock;
   interface Layout {
     name: string;
     tree: Tree;
@@ -110,6 +110,7 @@ namespace Workspace {
     report: {
       title: string;
       report: string;
+      registered: string;
       project: string;
       runs: string[];
       method: string;
@@ -128,6 +129,7 @@ namespace Workspace {
   }
   const node = <T extends HTMLElement = HTMLElement>(q: string) =>
     document.querySelector<T>(q)!;
+  const tr = (en: string, ko: string) => (isKorean ? ko : en);
   const html = (s: unknown) =>
     String(s)
       .replaceAll("&", "&amp;")
@@ -150,18 +152,7 @@ namespace Workspace {
     dialog = el("dialog", undefined, "ws-dialog");
   const notice = el("div", undefined, "ws-notice");
   let index: Index, release: Release, eid: string, info: Info, active: Layout;
-  const panels: Record<Panel, HTMLElement> = {
-    image: $("imagePanel"),
-    scene: $("three"),
-    signal: $("signalPanel"),
-    ...Signals.panels(),
-    checks: $("checksPanel"),
-    notes: el("section", undefined, "panel notes"),
-    streams: el("section", undefined, "panel streams"),
-    values: el("section", undefined, "panel values"),
-  };
-  const stash = el("div"),
-    deck = node(".deck"),
+  const { panels, stash, deck, board, tools: toolbar } = Dock.surface(),
     caption = el("div", undefined, "ws-caption");
   let timeout = 0;
   let routeController = new AbortController();
@@ -219,6 +210,7 @@ namespace Workspace {
         signal: [
           "list",
           "manifest",
+          "lineage",
           "inspect",
           "tasks",
           "usage-summary",
@@ -295,25 +287,25 @@ namespace Workspace {
   }
   function shell(title: string, content: string, tabs = "", wide = false) {
     app.inert = false;
-    const section =
-      location.hash === "#usage"
-        ? "usage"
-        : location.hash === "#tasks"
-          ? "tasks"
-          : location.hash === "#machines"
-            ? "machines"
-            : location.hash.startsWith("#project")
-              ? "projects"
-              : location.hash.startsWith("#artifact")
-                ? "artifacts"
-                : "datasets";
-    app.innerHTML = `<div class="ws-side"><a class="ws-brand" href="#datasets"><span>◈</span> RobotOps</a>
- <small>${remoteMachine ? "REMOTE · " + html(remoteMachine) : "WORKSPACE"}</small>${link("projects", "▤　Projects", section === "projects" ? "chosen" : "")}${link("datasets", "▱　Datasets", section === "datasets" ? "chosen" : "")}
- ${link("artifacts", "◫　Artifacts", section === "artifacts" ? "chosen" : "")} <a href="workspace#machines" class="${section === "machines" ? "chosen" : ""}">▣　Machines</a>
- <a id="taskLink" href="#tasks" class="${section === "tasks" ? "chosen" : ""}">◷　${WorkspaceTasks.title}</a>
- <a href="#usage" class="${section === "usage" ? "chosen" : ""}">◫　${AIUsage.title}</a>
- <div class="ws-foot">${link("settings", "⚙　" + ui("Settings"))}${remoteMachine ? '<a href="workspace">←　Local workspace</a>' : '<a href="./">↗　Viewer</a>'}<small>●　${remoteMachine ? "SSH · " + html(remoteMachine) : "LOCAL WORKSPACE"}</small></div></div>
- <div class="ws-body"><div class="ws-top"><strong>${remoteMachine ? chip("SSH · " + remoteMachine) + "　" : ""}${html(title)}</strong>${tabs}${btn("lifeAlerts", isKorean ? "알림" : "Alerts")}${Preferences.button}</div><div class="${wide ? "ws-wide" : "ws-content"}">${content}</div></div>`;
+    const route = location.hash.slice(1).split("/")[0];
+    const context = wide ? chip(release.release) : "";
+    const section = ["usage", "settings"].includes(route)
+      ? "settings"
+      : ["machines", "tasks"].includes(route)
+        ? route
+        : ["project", "projects", "artifact", "artifacts"].includes(route)
+          ? "projects"
+          : "datasets";
+    const selected = (name: string) => (section === name ? "chosen" : "");
+    app.innerHTML = `<nav class="ws-side"><div class="ws-brand">${node("header .logo").outerHTML}</div>
+    <small>${remoteMachine ? "REMOTE · " + html(remoteMachine) : "WORKSPACE"}</small>
+    ${link("projects", "▤　" + ui("Projects"), selected("projects"))}
+    ${link("datasets", "▱　" + tr("Datasets", "데이터셋"), selected("datasets"))}
+    <a href="workspace#machines" class="${selected("machines")}">▣　${tr("Machines", "머신")}</a>
+    <div class="ws-foot">${remoteMachine ? '<a href="workspace">←　Local workspace</a>' : ""}${link("settings", "⚙　" + ui("Settings"), selected("settings"))}
+    <small>●　${remoteMachine ? "SSH · " + html(remoteMachine) : "LOCAL WORKSPACE"}</small></div></nav>
+    <div class="ws-body"><div class="ws-top"><strong>${remoteMachine ? chip("SSH · " + remoteMachine) + "　" : ""}${html(title)}</strong>${context}${tabs}<a id="taskLink" hidden href="#tasks">${WorkspaceTasks.title}</a>${btn("lifeAlerts", tr("Alerts", "알림"))}${wide ? Preferences.button : ""}</div><div class="${wide ? "ws-wide" : "ws-content"}">${content}</div></div>`;
+    Lineage.attach(app, api);
     Releases.attach();
     WorkspaceTasks.attach(routeController.signal, api, bytes, fail);
   }
@@ -332,8 +324,8 @@ namespace Workspace {
     );
     shell(
       "Datasets",
-      `<div class="ws-row"><h1>${ui("Shared datasets")}</h1>${btn("catalogAdd", ui("Register from catalog"))}${btn("compose", ui("＋ Create release"), "go")}</div>
- ${Releases.controls()}${rows.length ? rows.map((d) => datasetRow(rel(d.release))).join("") : `<div class="ws-box"><h2>${ui("Register your first dataset")}</h2><p>${ui("Select catalog recordings or provide a local path via the CLI. Sources stay unchanged.")}</p><code>robotctl workspace register --file dataset.json</code></div>`}`,
+      `<div class="ws-row"><span>${remoteMachine ? "" : `<a href="./">${tr("Browse recordings", "녹화 목록 보기")}　›</a>`}</span>${btn("catalogAdd", ui("Register from catalog"))}${index.dataset.length ? btn("compose", ui("＋ Create release"), "go") : ""}</div>
+      ${Releases.controls()}${rows.length ? rows.map((d) => datasetRow(rel(d.release))).join("") : `<div class="ws-box"><h2>${ui("Register your first dataset")}</h2><p>${tr("Choose recordings from the catalog. Originals stay unchanged.", "목록에서 녹화를 선택하세요. 원본은 변경되지 않습니다.")}</p></div>`}`,
     );
     void Releases.machines().catch(fail);
     click("catalogAdd", async () => {
@@ -341,6 +333,13 @@ namespace Workspace {
         ownerPath("catalog?details=1"),
         routeController.signal,
       );
+      if (!episodes.length) {
+        modal(
+          ui("No recordings available"),
+          `<p>${tr("Register recordings on this machine before publishing a release.", "릴리스를 발행하려면 이 머신에 먼저 녹화를 등록하세요.")}</p>`,
+        );
+        return;
+      }
       modal(
         ui("Publish first release from catalog"),
         input("ds", ui("Dataset ID (letters, numbers, _ or -)")) +
@@ -359,7 +358,7 @@ namespace Workspace {
         ui("Register and publish"),
       );
     });
-    click("compose", () => compose());
+    if (index.dataset.length) click("compose", () => compose());
   }
   interface Asset {
     artifact: string;
@@ -607,10 +606,10 @@ namespace Workspace {
   function projectTabs(project: string, tab: string) {
     return [
       ["home", ui("Overview")],
-      ["inputs", ui("Releases")],
       ["runs", ui("Experiments & runs")],
       ["artifacts", ui("Outputs")],
-      ["reports", "Reports"],
+      ["reports", tr("Reports", "보고서")],
+      ["inputs", ui("Releases")],
     ]
       .map(([k, s]) =>
         link("project/" + project + "/" + k, s, tab === k ? "selected" : ""),
@@ -625,24 +624,15 @@ namespace Workspace {
     ]);
     const project =
       index.project.find((p) => p.project === context)?.project || a.project;
-    const runLink = (run: Index["run"][number]) =>
-      link(
-        "project/" + run.project + "/runs/" + run.run,
-        [run.project, run.experiment, run.run].join(" / "),
-      );
-    const refs = (keys: string[]) =>
-      keys.map((ref) => link("lineage/" + ref, ref, "ws-chip")).join(" ") ||
-      "—";
     const files = Object.entries(a.manifest);
     shell(
       index.project.find((p) => p.project === project)?.title || project,
       `<div class="ws-row"><h1>${html(a.name)} ${chip("v" + a.version)}</h1>${btn("shareAsset", ui("Share with project"))}${btn("checkAsset", ui("Verify integrity"))}</div>
     <p>${html(a.type)}　·　${bytes(a.bytes)}　·　${html(a.retention)}　·　${html(a.created)}　<span id="assetStatus"></span></p>
-    <div class="ws-box"><h2>${ui("Origin")}</h2><p>${trace.producer ? runLink(trace.producer) : link("project/" + a.project + "/artifacts", a.project)}　${html(trace.producer?.summary || "")}</p>
-    <p>${ui("Input releases")}　${refs(Object.keys(a.datasets))}</p><p>${ui("Input artifacts")}　${badgeList(Object.keys(trace.parents), all, project)}</p>
-    <p>${ui("Used by runs")}　${trace.consumers.map(runLink).join(" · ") || "—"}</p><p>${ui("Used by releases")}　${refs(trace.releases)}</p><p>${ui("Derived artifacts")}　${badgeList(trace.children, all, project)}</p>
-    <p>${ui("Shared with")}　${trace.shared.map((p) => link("project/" + p + "/artifacts", p)).join(" · ") || "—"}</p></div>
     <div class="ws-box"><div class="ws-row"><h2>${ui("Files")} ${a.files}${isKorean ? "개" : ""}</h2><select id="filePick">${files.map(([name, info]) => opt(name, name + " · " + bytes(info.size))).join("")}</select></div><div id="assetPreview"></div><code id="fileSha"></code></div>
+    <div class="ws-box">${Lineage.slot("artifact", a.artifact)}
+    <p>${ui("Origin")}　${link("project/" + a.project + "/artifacts", a.project)}　${html(trace.producer?.summary || "")}</p>
+    ${trace.shared.length ? `<p>${ui("Shared with")}　${trace.shared.map((p) => link("project/" + p + "/artifacts", p)).join(" · ")}</p>` : ""}</div>
     <details class="ws-box"><summary>${ui("Metadata · Code · SHA-256")}</summary>${pre({ id, digest: a.digest, tags: a.tags, metadata: a.metadata, repositories: a.repositories, inputs: a.inputs, datasets: a.datasets })}</details>
     <div class="ws-box"><h2>${ui("Version history")}</h2>${badgeList(a.versions, all, project)}</div>`,
       projectTabs(project, "artifacts"),
@@ -708,7 +698,7 @@ namespace Workspace {
     if (!p) {
       shell(
         "Projects",
-        `<div class="ws-row"><h1>${ui("Projects")}</h1>${btn("create", ui("＋ Project"), "go")}</div>${index.project.map((v) => `<a class="ws-item" href="#project/${v.project}"><div><b>${html(v.title)}</b><small>${html(v.goal)}</small></div>${chip(index.run.filter((x) => x.project === v.project).length + " runs")}　›</a>`).join("") || `<p>${ui("Start with a name and a research goal.")}</p>`}`,
+        `<div class="ws-row"><h1>${ui("Projects")}</h1>${link("artifacts", tr("All artifacts", "전체 아티팩트"))}${btn("create", ui("＋ Project"), "go")}</div>${index.project.map((v) => `<a class="ws-item" href="#project/${v.project}"><div><b>${html(v.title)}</b><small>${html(v.goal)}</small></div>${chip(index.run.filter((x) => x.project === v.project).length + " runs")}　›</a>`).join("") || `<p>${ui("Start with a name and a research goal.")}</p>`}`,
       );
       click("create", () =>
         modal(
@@ -739,9 +729,14 @@ namespace Workspace {
       void api("remember-view", { project: p.project }).catch(saveError);
     const project = p.project,
       links = index.link.filter((x) => x.project === project),
-      reports = index.report.filter((x) => x.project === project),
-      runs = index.run.filter((x) => x.project === project);
-    const results = await assets(project);
+      reports = index.report.filter((x) => x.project === project).reverse(),
+      runs = index.run.filter((x) => x.project === project).reverse();
+    const results =
+      tab === "reports" || tab === "inputs" ? [] : await assets(project);
+    const counts = new Map<string, number>();
+    for (const a of results)
+      if (a.project === project && a.run)
+        counts.set(a.run, 1 + (counts.get(a.run) ?? 0));
     const repos = index.repo_links
       .filter((r) => r.project === project)
       .map((r) => r.repository);
@@ -749,37 +744,92 @@ namespace Workspace {
       repos.includes(s.repository),
     );
     const tabs = projectTabs(project, tab);
-    const records = runs
-      .map(
-        (x) =>
-          `<details class="ws-box run-evidence" id="run-${x.run}" ${x.run === focus ? "open" : ""}><summary>${html(x.experiment)}　${chip(x.run)} <span class="run-count">${ui("Outputs")} ${results.filter((a) => a.project === project && a.run === x.run).length}${isKorean ? "개" : ""}</span></summary><p>${html(x.summary)}</p>${x.inputs.map((ref) => link("data/" + ref, ref) + "　" + link("lineage/" + ref, ui("Lineage"))).join("　")}<p>${ui("Verified at registration ·")} ${html(x.registered)}</p><p>${ui("Input artifacts")}　${badgeList(Object.keys(x.artifact_pins || {}), results, project)}</p>${assetRows(
-            results.filter((a) => a.project === project && a.run === x.run),
-            project,
-          )}${x.job ? btn("receipt-" + x.run, ui("Verify job history · ") + x.job) : ""}<details><summary>${ui("Code and settings")}</summary>${pre({ code: x.code, revisions: x.revisions, settings: x.settings, job: x.job, manifests: x.manifests })}</details></details>`,
-      )
-      .join("");
-    const inputs = links.map((x) => datasetRow(rel(x.release))).join("");
-    const reportCards = reports
-      .map(
-        (x) =>
-          `<details class="ws-box"><summary>${html(x.title)}</summary><p>${html(x.method)}　·　${x.runs.map((r) => link("project/" + project + "/runs/" + r, r)).join(", ")}</p><p>${ui("Linked inputs and outputs")}　${badgeList([...new Set([...results.filter((a) => a.project === project && a.run && x.runs.includes(a.run)).map((a) => a.artifact), ...runs.filter((r) => x.runs.includes(r.run)).flatMap((r) => Object.keys(r.artifact_pins || {}))])], results, project)}</p><code>SHA-256　${html(x.digest)}</code>
- <p>${[...new Set(runs.filter((r) => x.runs.includes(r.run)).flatMap((r) => r.inputs))].map((ref) => link("data/" + ref, ref) + "　" + link("lineage/" + ref, ui("Lineage")) + ` <span data-evidence="${ref}">${ui("Unverified")}</span>`).join("　")}</p><iframe loading="lazy" sandbox="allow-scripts" title="Report" src="${html(ownerPath("workspace-report?project=" + project + "&report=" + x.report))}"></iframe></details>`,
-      )
-      .join("");
-    shell(
-      p.title,
-      `<p>${html(p.goal)}</p>${repos.map(chip).join("")}${p.repositories?.map((r) => `<code>${html(r)}</code>`).join(" ") || ""}${tab === "home" || tab === "inputs" ? `<div class="ws-row"><h2>${ui("Linked releases")}</h2>` + btn("link", ui("Manage links")) + "</div>" + inputs : ""}
- ${tab === "home" || tab === "runs" ? `<div class="ws-row"><h2>${ui("Job history")}</h2>` + btn("addRun", ui("Register existing run")) + "</div>" + (records || `<p>${ui("Connect an external run to input releases.")}</p>`) : ""}
- ${tab === "home" || tab === "artifacts" ? `<div class="ws-row"><h2>${tab === "home" ? ui("Recent artifacts") : ui("Project artifacts")} · ${results.length}</h2>${tab === "home" ? link("project/" + project + "/artifacts", ui("View all ›")) : ""}</div>${assetRows(tab === "home" ? results.slice(0, 4) : results, project) || `<p>${ui("No artifacts yet. Register an output using the artifact tool in Operations.")}</p>`}` : ""}
- ${tab === "home" || tab === "reports" ? `<h2>${ui("Project reports")}</h2>` + (reportCards || `<p>${ui("Register HTML with robotctl workspace report.")}</p>`) : ""}`,
-      tabs,
-    );
-    if (focus)
-      document
-        .getElementById("run-" + focus)
-        ?.scrollIntoView({ block: "nearest" });
+    const home = tab === "home";
+    const rows = home ? runs.slice(0, 3) : runs;
+    const base = "project/" + project + "/";
+    const section = (title: string, body: string, action = "") =>
+      `<div class="ws-row result-heading"><h2>${html(title)}</h2>${action}</div>${body}`;
+    const reportCard = (x: Index["report"][number]) =>
+      `<a class="ws-item report-card" href="#${base}reports/${x.report}"><div><small>${home ? tr("Latest report", "최근 보고서") : tr("Report", "보고서")} · ${html(x.registered.slice(0, 10))}</small><b>${html(x.title)}</b><small>${html(x.method)}</small></div><span>${tr("Open report", "보고서 열기")}　›</span></a>`;
+    const report = tab === "reports" && reports.find((x) => x.report === focus);
+    const inputViewer = (ref: string, verify = false) =>
+      index.release.some((r) => r.release === ref)
+        ? `<span>${link("data/" + ref, ref + " · " + ui("Open viewer　›"))} ${verify ? `<span data-evidence="${ref}">${ui("Unverified")}</span>` : ""}</span>`
+        : `<span>${html(ref)} · ${tr("Deleted", "삭제됨")}</span>`;
+    const runCard = (x: Index["run"][number]) => {
+      const outputs = counts.get(x.run) ?? 0;
+      return `<details class="ws-box run-evidence" id="run-${x.run}" data-run="${x.run}" ${x.run === focus ? "open" : ""}><summary>${html(x.experiment)} ${chip(x.run)} <span class="run-count">${html(x.registered.slice(0, 10))} · ${ui("Outputs")} ${outputs}</span><span class="run-summary">${html(x.summary)}</span></summary>
+      ${Lineage.slot("run", x.run, project)}
+      <div class="run-viewers">${x.inputs.map((ref) => inputViewer(ref)).join("")}</div>
+      <details><summary>${ui("Code and settings")}</summary><p>${ui("Verified at registration ·")} ${html(x.registered)}</p>${x.job ? btn("receipt-" + x.run, ui("Verify job history · ") + x.job) : ""}${pre({ code: x.code, revisions: x.revisions, settings: x.settings, job: x.job, manifests: x.manifests, artifacts: x.artifact_pins })}</details></details>`;
+    };
+    let content = "";
+    if (home && reports.length) content += reportCard(reports[0]);
+    if (tab === "reports") {
+      if (report) {
+        const refs = new Set(
+          runs
+            .filter((r) => report.runs.includes(r.run))
+            .flatMap((r) => r.inputs),
+        );
+        content = `<div class="ws-row"><h1>${html(report.title)}</h1>${btn("showLineage", ui("Lineage") + " ↓")}</div>
+        <div class="ws-box report-view"><iframe sandbox="allow-scripts" title="Report" src="${html(ownerPath("workspace-report?project=" + project + "&report=" + report.report))}"></iframe>
+        <p>${html(report.method)} · ${html(report.registered)}</p>
+        ${Lineage.slot("report", report.report, project)}
+        <div class="run-viewers">${[...refs].map((ref) => inputViewer(ref, true)).join("")}</div>
+        <details><summary>SHA-256</summary><code>${html(report.digest)}</code></details></div>`;
+      } else
+        content =
+          reports.map(reportCard).join("") ||
+          `<p>${tr("No reports yet.", "아직 보고서가 없습니다.")}</p>`;
+    }
+    if (home || tab === "runs") {
+      content += section(
+        home ? tr("Recent runs", "최근 실험") : ui("Experiments & runs"),
+        rows.map(runCard).join(""),
+        home && runs.length ? "" : btn("addRun", ui("Register existing run")),
+      );
+      if (!rows.length)
+        content += `<p>${ui("Connect an external run to input releases.")}</p>`;
+    }
+    if (tab === "artifacts" || (home && results.length))
+      content += section(
+        home ? ui("Recent artifacts") : ui("Project artifacts"),
+        assetRows(home ? results.slice(0, 3) : results, project) ||
+          `<p>${tr("No outputs yet.", "아직 결과물이 없습니다.")}</p>`,
+      );
+    if (home || tab === "inputs") {
+      const inputs = links.map((x) => datasetRow(rel(x.release))).join("");
+      content += section(
+        tr("Project defaults", "프로젝트 기본 릴리스"),
+        inputs,
+        home && links.length ? "" : btn("link", ui("Manage links")),
+      );
+      if (home)
+        content += `<details class="ws-box"><summary>${tr("Project details", "프로젝트 정보")}</summary><p>${html(p.goal)}</p>${repos.map(chip).join("")}${p.repositories?.map((r) => `<code>${html(r)}</code>`).join(" ") || ""}</details>`;
+    }
+    shell(p.title, content, tabs);
+    if (report)
+      click("showLineage", () =>
+        node(".report-view .flow").scrollIntoView({ block: "center" }),
+      );
+    for (const item of app.querySelectorAll<HTMLDetailsElement>(
+      ".run-evidence",
+    )) {
+      item.addEventListener("toggle", () => {
+        if (!item.isConnected) return;
+        const dest = "#" + base + tab + "/" + item.dataset.run;
+        if (
+          (item.open && location.hash !== dest) ||
+          (!item.open && location.hash === dest)
+        ) {
+          history.replaceState(null, "", item.open ? dest : "#" + base + tab);
+          routeKey = location.hash;
+        }
+      });
+    }
     if (tab === "home" || tab === "runs")
-      for (const run of runs) {
+      for (const run of rows) {
         if (!run.job) continue;
         click("receipt-" + run.run, async () => {
           const proof = await api<{
@@ -797,21 +847,12 @@ namespace Workspace {
           );
         });
       }
-    const evidence = new Map<string, Promise<CheckResult>>();
     for (const item of app.querySelectorAll<HTMLElement>("[data-evidence]")) {
       const ref = item.dataset.evidence!;
-      item.closest("details")!.addEventListener("toggle", async () => {
-        if (!item.closest("details")!.open) return;
+      void (async () => {
         item.textContent = ui("Checking sources…");
         try {
-          if (!evidence.has(ref))
-            evidence.set(
-              ref,
-              api<CheckResult>("verify", { release: ref }).finally(() =>
-                evidence.delete(ref),
-              ),
-            );
-          const v = await evidence.get(ref)!;
+          const v = await api<CheckResult>("verify", { release: ref });
           item.textContent =
             v.status === "match"
               ? ui("✓ Sources match")
@@ -819,9 +860,9 @@ namespace Workspace {
         } catch {
           item.textContent = ui("⚠ Unverified sources");
         }
-      });
+      })();
     }
-    if (tab === "inputs" || tab === "home")
+    if (tab === "inputs" || (home && !links.length))
       click("link", () =>
         modal(
           ui("Link input releases"),
@@ -838,7 +879,7 @@ namespace Workspace {
           ui("Confirm links"),
         ),
       );
-    if (tab === "runs" || tab === "home")
+    if (tab === "runs" || (home && !runs.length))
       click("addRun", () =>
         modal(
           ui("Register run"),
@@ -886,21 +927,15 @@ namespace Workspace {
       l ? "selected" : "",
     ) +
     (Object.keys(release.parents).length
-      ? btn("manageRelease", isKorean ? "릴리스" : "Release")
+      ? btn("manageRelease", tr("Manage release", "릴리스 관리"))
       : "");
   async function lineage() {
     const r = release,
       ref = r.release;
     shell(r.title, `<p>${ui("Checking file hashes…")}</p>`, tabs(true));
     const m = await api<Manifest>("manifest", { release: ref });
-    const parents = Object.keys(r.parents);
-    const children = index.release.filter((x) => Object.hasOwn(x.parents, ref));
-    const linked = index.link.filter((x) => x.release === ref),
-      used = index.run.filter((x) => x.inputs.includes(ref));
+    const linked = index.link.filter((x) => x.release === ref);
     const siblings = index.release.filter((x) => x.dataset === r.dataset);
-    const related = Object.keys(r.artifacts || {});
-    const pins = related.length ? badgeList(related, await assets()) : "—";
-    const verifier = await api<CheckResult>("verify", { release: ref });
     const refs = (rows: Release[]) =>
       rows
         .map((x) => link("lineage/" + x.release, x.release, "ws-chip"))
@@ -908,12 +943,12 @@ namespace Workspace {
     shell(
       r.title,
       `<div class="ws-row"><h1>${ref}</h1>${btn("compose", ui("＋ Combine or annotate"), "go")}${m.spec ? btn("refresh", ui("Publish new source version")) : ""}</div>
- <div class="ws-box"><h2>${verifier.status === "match" ? ui("✓ Sources match") : ui("Check sources · ") + verifier.status}</h2><p>${html(m.spec?.path || m.spec?.catalog_ids.join(", ") || ui("Derived release"))} </p><code>SHA-256　${r.digest}</code>
- ${verifier.status === "match" ? "" : pre(verifier)}
- ${m.total ? `<details><summary>${ui("SHA-256 by path ·")} ${m.total}${isKorean ? "개" : ""}</summary><div id="hashes">${pre(m.files)}</div>${m.total > 100 ? btn("more", ui("Next 100")) : ""}</details>` : ""}</div>
- <div class="ws-box"><h2>${ui("Lineage")}</h2><p>${ui("Outputs")}　${pins}</p><p>${ui("Inputs")}　${refs(parents.map(rel))}</p><p>${ui("Derived")}　${refs(children)}</p><p>${ui("All versions")}　${refs(siblings)}</p>
- <p>${ui("Used by projects")}　${linked.map((l) => link("project/" + l.project, l.project)).join(" · ") || "—"}</p>
- <p>${ui("Existing runs")}　${used.map((x) => link("project/" + x.project + "/runs", x.project + " / " + x.run)).join(" · ") || "—"}</p></div>
+ <div class="ws-box">${Lineage.slot("release", ref)}
+ ${linked.length ? `<p>${tr("Project defaults", "프로젝트 기본 릴리스")}　${linked.map((l) => link("project/" + l.project + "/inputs", l.project)).join(" · ")}</p>` : ""}
+ ${siblings.length > 1 ? `<p>${ui("All versions")}　${refs(siblings)}</p>` : ""}</div>
+ <div class="ws-box"><h2 id="sourceCheck" role="status">${ui("Checking file hashes…")}</h2><div id="sourceDiff"></div>
+ <details><summary>${ui("Metadata · Code · SHA-256")}</summary><p>${html(m.spec?.path || m.spec?.catalog_ids.join(", ") || ui("Derived release"))}</p><code>SHA-256　${r.digest}</code>
+ ${m.total ? `<details><summary>${ui("SHA-256 by path ·")} ${m.total}${isKorean ? "개" : ""}</summary><div id="hashes">${pre(m.files)}</div>${m.total > 100 ? btn("more", ui("Next 100")) : ""}</details>` : ""}</details></div>
  <h2>${ui("Episode")}</h2>${Object.entries(r.episodes)
    .map(([id, d]) =>
      link(
@@ -928,6 +963,19 @@ namespace Workspace {
    .join("")}`,
       tabs(true),
     );
+    const status = node("#sourceCheck"),
+      diff = node("#sourceDiff");
+    void api<CheckResult>("verify", { release: ref })
+      .then((v) => {
+        status.textContent =
+          v.status === "match"
+            ? ui("✓ Sources match")
+            : ui("Check sources · ") + v.status;
+        if (v.status !== "match") diff.innerHTML = pre(v);
+      })
+      .catch(() => {
+        status.textContent = ui("⚠ Unverified sources");
+      });
     if (m.total > 100) {
       let offset = 100;
       click("more", async () => {
@@ -1059,7 +1107,7 @@ namespace Workspace {
       .filter((x) => filter === "all" || x.item.type === filter);
     panels.notes.innerHTML = `<div class="ws-tools"><select id="noteType">${opt("all", ui("All annotations")) + opt("subtask", ui("Subtask")) + opt("caption", ui("Caption"))}</select>${btn("addNote", ui("＋ Add"))}</div>
  <div class="ws-lines">${visible.map(({ item, id }) => `<div class="ws-entry ${item.type}" data-note="${id}"><button id="jump${id}"><small>${kind(item.type)}　#${item.start} – ${item.end}</small>${html(item.text)}</button>${btn("edit" + id, ui("Edit"))}</div>`).join("") || `<p>${ui("Add annotations for this interval.")}</p>`}</div>
- <div class="ws-tools"><small>${info.draft.notes ? ui("Draft v") + info.draft.revision : ui("Published")}</small>${info.draft.notes ? btn("discard", ui("Discard")) : ""}${btn("publish", ui("Create release"))}</div>`;
+ <div class="ws-tools"><small>${info.draft.notes ? ui("Draft v") + info.draft.revision : ui("Published")}</small>${info.draft.notes ? btn("discard", ui("Discard")) : ""}</div>`;
     const selector = node<HTMLSelectElement>("#noteType");
     selector.value = filter;
     selector.onchange = () => {
@@ -1084,7 +1132,7 @@ namespace Workspace {
           ui("Discard"),
         ),
       );
-    click("publish", () => compose(release));
+
     node("#noteTrack").innerHTML = notes()
       .map(
         (x, j) =>
@@ -1263,7 +1311,6 @@ namespace Workspace {
     render();
   }
   function controls() {
-    const toolbar = node("#workspaceTools");
     toolbar.innerHTML = `<select id="episodePick" aria-label="${ui("Episode")}">${Object.entries(
       release.episodes,
     )
@@ -1281,8 +1328,8 @@ namespace Workspace {
    )
    .join(
      "",
-   )}</select>${btn("clone", ui("＋ New layout"))}${btn("past", ui("History v") + active.revision)}
- <span id="saved">${active.revision ? ui("✓ Saved") : ui("Auto layout")}</span><span class="space"></span>${btn("derive", ui("Create release"))}${btn("addPanel", ui("＋ Add panel"), "go")}`;
+   )}</select>${btn("clone", ui("＋ New layout"))}${active.revision ? btn("past", ui("History v") + active.revision) : ""}
+ <span id="saved">${active.revision ? ui("✓ Saved") : ui("Auto layout")}</span><span class="space"></span>${btn("publish", ui("Create release"))}`;
     node("#episodePick").onchange = () =>
       go("data/" + release.release + "/" + value("episodePick"));
     node("#layoutPick").onchange = () =>
@@ -1292,58 +1339,36 @@ namespace Workspace {
         commit(active.tree, value("viewName")),
       ),
     );
-    click("past", () => {
-      const versions = info.layouts[active.name];
-      modal(
-        ui("Layout history"),
-        versions
-          .slice()
-          .reverse()
-          .map(
-            (l) =>
-              `<div class="ws-row">${chip("v" + l.revision)} ${html(l.author)} ${html(l.created.slice(0, 16))}${btn("restore" + l.revision, ui("Restore this layout"))}</div>`,
-          )
-          .join("") + pre(active),
-      );
-      versions.forEach((l) =>
-        click("restore" + l.revision, () => commit(l.tree, active.name, l)),
-      );
-    });
-    click("derive", () => compose(release));
-    click("addPanel", () => {
-      const shown = leaves(active.tree),
-        unused = paneKeys.filter(
-          (p) => !shown.includes(p) && (p !== "streams" || !!track),
+    if (active.revision)
+      click("past", () => {
+        const versions = info.layouts[active.name];
+        modal(
+          ui("Layout history"),
+          versions
+            .slice()
+            .reverse()
+            .map(
+              (l) =>
+                `<div class="ws-row">${chip("v" + l.revision)} ${html(l.author)} ${html(l.created.slice(0, 16))}${btn("restore" + l.revision, ui("Restore this layout"))}</div>`,
+            )
+            .join("") + pre(active),
         );
-      if (!unused.length) {
-        toast(ui("All panels are open."));
-        return;
-      }
-      modal(
-        ui("Add panel"),
-        `<label>${ui("Panel")}<select id="newPanel">${unused.map((p) => opt(p, names[p])).join("")}</select></label><label>${ui("Relative to")}<select id="anchor">${shown.map((p) => opt(p, names[p])).join("")}</select></label><select id="dir">${opt("x", ui("Right")) + opt("y", ui("Below"))}</select>`,
-        () => {
-          const anchor = value("anchor") as Panel;
-          return commit(
-            substitute(
-              active.tree,
-              anchor,
-              split(
-                anchor,
-                value("newPanel") as Panel,
-                value("dir") === "y" ? "y" : "x",
-              ),
-            )!,
-          );
-        },
-        ui("Add"),
-      );
-    });
+        versions.forEach((l) =>
+          click("restore" + l.revision, () => commit(l.tree, active.name, l)),
+        );
+      });
+    click("publish", () => compose(release));
+    Dock.panelButton(
+      toolbar,
+      () => active.tree,
+      paneKeys.filter((p) => p !== "streams" || !!track),
+      (tree) => void commit(tree),
+    );
   }
 
   function paint() {
     Dock.mount(
-      node("#board"),
+      board,
       active.tree,
       panels,
       stash,
@@ -1354,14 +1379,13 @@ namespace Workspace {
 
   async function viewer() {
     const r = release;
-    shell(
-      r.title,
-      `<div id="workspaceTools" class="ws-tools"></div><div id="board"><p>${ui("Verifying release against sources…")}</p></div>`,
-      tabs(false),
-      true,
-    );
+    shell(r.title, "", tabs(false), true);
     const stage = node(".ws-wide");
-    stage.append($("error"), deck);
+    toolbar.id = "workspaceTools";
+    toolbar.classList.add("ws-tools");
+    toolbar.replaceChildren();
+    board.replaceChildren(el("p", ui("Verifying release against sources…")));
+    stage.append(toolbar, board, $("error"), deck);
     if (!document.getElementById("noteTrack"))
       deck.insertBefore(el("div"), $("scrub")).id = "noteTrack";
 
@@ -1982,18 +2006,19 @@ namespace Workspace {
       const unread = result.items.filter((n) => !n.read);
       modal(
         tr("Notifications", "알림"),
-        groups
-          .map(
-            (g) =>
-              `<h2>${html(labels[g])}</h2>${result.items
-                .filter((x) => x.kind === g)
-                .map(
-                  (x) =>
-                    `<div class="ws-row"><b>${x.read ? "" : "● "}${html(x.release)}</b>${date(x.expires)} ${bytes(x.bytes)} ${btn("notice" + x.id, tr("Review", "검토"))}</div>`,
-                )
-                .join("")}`,
-          )
-          .join("") || `<p>${ui("Nothing to display.")}</p>`,
+        link("tasks", tr("Task history", "작업 기록") + "　›") +
+          (groups
+            .map(
+              (g) =>
+                `<h2>${html(labels[g])}</h2>${result.items
+                  .filter((x) => x.kind === g)
+                  .map(
+                    (x) =>
+                      `<div class="ws-row"><b>${x.read ? "" : "● "}${html(x.release)}</b>${date(x.expires)} ${bytes(x.bytes)} ${btn("notice" + x.id, tr("Review", "검토"))}</div>`,
+                  )
+                  .join("")}`,
+            )
+            .join("") || `<p>${ui("Nothing to display.")}</p>`),
         unread.length
           ? async () => {
               await api("mark-read", {
@@ -2039,6 +2064,9 @@ namespace Workspace {
     home.hidden = true;
     home.style.display = "none";
     node("header").style.display = "none";
+    dialog.onclose = () => {
+      if (!dialog.open) dialog.replaceChildren();
+    };
     document.body.append(app, stash, dialog, notice);
     stash.append(...Object.values(panels));
   }
@@ -2091,7 +2119,7 @@ namespace Workspace {
       const loaders = await optional(api("loaders"));
       shell(
         ui("Settings"),
-        `<h1>${remoteMachine ? html(remoteMachine) : ui("Local")} ${ui("workspace")}</h1><div class="ws-box"><h2>${ui("Language and appearance")}</h2>${Preferences.button}</div><div class="ws-box"><h2>${ui("Storage")}</h2>${btn("lifeSettings", isKorean ? "릴리스 보관 설정" : "Release defaults")}${pre(paths)}<p>${ui("RobotOps reads external sources and stores projects, releases, drafts and layouts in SQLite on their host.")}</p></div>
+        `<h1>${remoteMachine ? html(remoteMachine) : ui("Local")} ${ui("workspace")}</h1><div class="ws-box"><h2>${ui("Language and appearance")}</h2>${Preferences.button}</div>${link("usage", AIUsage.title + "　›", "ws-item")}<div class="ws-box"><h2>${ui("Storage")}</h2>${btn("lifeSettings", isKorean ? "릴리스 보관 설정" : "Release defaults")}${pre(paths)}<p>${ui("RobotOps reads external sources and stores projects, releases, drafts and layouts in SQLite on their host.")}</p></div>
         ${
           loaders
             ? `<div class="ws-box"><h2>${ui("Dataset loaders")}</h2>${pre(loaders)}<pre>robotctl loader schema
@@ -2100,7 +2128,7 @@ robotctl loader list</pre></div>`
         }
         <div class="ws-box"><h2>${ui("CLI and AI tools")}</h2><p>${ui("Use the same ROBOTOPS_HOME. Restart after changing paths in the environment.")}</p><pre>robotctl workspace settings
 robotctl workspace schema
-robotctl mcp --probe</pre><a href="./">${ui("Open Viewer ↗")}</a></div>`,
+robotctl mcp --probe</pre></div>`,
       );
       click("lifeSettings", Releases.defaults);
       return;
@@ -2220,7 +2248,7 @@ robotctl mcp --probe</pre><a href="./">${ui("Open Viewer ↗")}</a></div>`,
     ))
       open.close();
     dialog.replaceChildren();
-    stash.append($("error"), deck, ...Object.values(panels));
+    stash.append($("error"), deck, board, toolbar, ...Object.values(panels));
     node("#noteTrack")?.replaceChildren();
     caption.textContent = "";
     panels.notes.replaceChildren();
@@ -2247,7 +2275,14 @@ robotctl mcp --probe</pre><a href="./">${ui("Open Viewer ↗")}</a></div>`,
       await start();
       if (signal.aborted) return;
       const current = app.querySelector(".ws-body");
-      if (current) current.scrollTop = scrollPositions.get(routeKey) ?? 0;
+      if (current) {
+        const saved = scrollPositions.get(routeKey);
+        current.scrollTop = saved ?? 0;
+        if (saved === undefined)
+          current
+            .querySelector(".run-evidence[open]")
+            ?.scrollIntoView({ block: "start" });
+      }
     } catch (err) {
       if (signal.aborted || cancelled(err)) return;
       app.inert = false;

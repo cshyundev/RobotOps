@@ -1,6 +1,6 @@
 # Measure RobotOps tool usage
 
-**Workspace → AI usage → Tool calls**. Compare calls, response volume, repeats, failures and time. These metrics show what RobotOps returned. A client can truncate, cache or discard it. No measurement attributes model reasoning to a particular response.
+**Settings → AI usage → Tool calls**. Compare calls, response volume, repeats, failures and time. These metrics show what RobotOps returned. A client can truncate, cache or discard it. No measurement attributes model reasoning to a particular response.
 
 ## Find costly operations
 

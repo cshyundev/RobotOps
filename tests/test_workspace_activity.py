@@ -168,7 +168,8 @@ def test_cancel_from_browser_while_cli_exports(state, tmp_path, monkeypatch):
             )
             try:
                 assert reached.wait(8)
-                page.click("#taskLink")
+                page.click("#lifeAlerts")
+                page.click('dialog a[href="#tasks"]')
                 page.wait_for_selector(".task-row[data-status=running] progress")
                 page.click('.ws-side a[href="#projects"]')
                 page.wait_for_selector("#create")
@@ -180,7 +181,7 @@ def test_cancel_from_browser_while_cli_exports(state, tmp_path, monkeypatch):
             with pytest.raises(progress.Cancelled):
                 job.result(timeout=8)
             page.wait_for_selector(".task-row[data-status=cancelled]")
-            assert page.locator(".ws-side a.chosen").count() == 1
+            assert page.locator(".ws-side a.chosen").count() == 0
             assert not out.exists()
             browser.close()
     finally:

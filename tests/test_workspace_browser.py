@@ -91,6 +91,9 @@ def test_workspace_browser(tmp_path, monkeypatch):
             ).to_be_visible()
             playwright.expect(sidebar.locator('a[href^="#data/"]')).to_have_count(0)
             playwright.expect(sidebar).not_to_contain_text("공용 데이터셋")
+            assert sidebar.locator("a").count() == 4
+            assert page.locator("#taskLink").is_hidden()
+            assert page.locator(".ws-top .display-toggle").count() == 0
             # Leave while a slow episode is still in flight. Its completion
             # must not replace the destination or reload the document.
             page.evaluate("window.navigationProbe = 1")
@@ -147,6 +150,7 @@ def test_workspace_browser(tmp_path, monkeypatch):
             page.click('[data-panel="signal"] [title="패널 닫기"]')
             saved(2)
             page.click("#addPanel")
+            assert page.locator("#dir option").count() == 4
             page.select_option("#newPanel", "signal")
             page.select_option("#anchor", "image")
             page.select_option("#dir", "y")
@@ -237,6 +241,7 @@ def test_workspace_browser(tmp_path, monkeypatch):
                 assert after["draft"] == original["draft"]
                 assert after["layouts"] == original["layouts"]
             page.keyboard.press("Escape")
+            assert page.locator("#publish, #derive").count() == 1
             page.click("#publish")
             page.fill("#ds", "train")
             page.fill("#name", "Training")
@@ -279,24 +284,26 @@ def test_workspace_browser(tmp_path, monkeypatch):
             )
             page.reload()
             page.click(".run-evidence summary")
+            page.click(".run-evidence details summary")
             page.click("#receipt-first")
             page.get_by_text("등록 시점의 영수증과 일치", exact=False).wait_for()
             page.click("#dismiss")
-            page.click(".run-evidence .asset-row")
+            page.click(".run-evidence .flow a.artifact")
             playwright.expect(page.locator("#assetPreview")).to_contain_text("0.985")
             page.click("#checkAsset")
             playwright.expect(page.locator("#assetStatus")).to_contain_text(
                 "전체 파일 일치"
             )
-            page.click('.ws-side a[href="#artifacts"]')
+            page.click('.ws-side a[href="#projects"]')
+            page.click('.ws-content a[href="#artifacts"]')
             page.fill("#artifactQuery", "unknown")
             playwright.expect(page.locator("#assetCount")).to_have_text("결과 0개")
             page.fill("#artifactQuery", "Score")
             page.click("#results .asset-row")
             page.click('.ws-box a[href="#project/review/runs/first"]')
-            page.wait_for_selector(".run-evidence[open] .asset-row")
+            page.wait_for_selector(".run-evidence[open] .flow a.artifact")
             page.click('.ws-top a[href="#project/review/home"]')
-            page.wait_for_selector("#addRun")
+            page.wait_for_selector(".run-evidence")
             execute("project", dict(project="compare", title="Compare"))
             page.click(".ws-content > .asset-row")
             page.click("#shareAsset")
@@ -307,7 +314,7 @@ def test_workspace_browser(tmp_path, monkeypatch):
             page.click('.ws-box a[href="#project/review/runs/first"]')
             page.wait_for_selector("#run-first")
             page.click('.ws-top a[href="#project/review/home"]')
-            page.wait_for_selector("#addRun")
+            page.wait_for_selector(".run-evidence")
             report = tmp_path / "qa.html"
             report.write_text("""<b>QA result</b><script>
                 try{parent.document.body.innerText='unexpected'}catch(e){document.body.append(' isolated')}
@@ -324,10 +331,24 @@ def test_workspace_browser(tmp_path, monkeypatch):
                 ),
             )
             page.reload()
+            page.locator(".report-card").wait_for()
+            assert (
+                page.locator(".ws-content > a").first.get_attribute("href")
+                == "#project/review/reports/qa"
+            )
+            assert page.locator(".run-summary").inner_text() == "Reviewed"
+            assert not page.locator("iframe").count()
             page.get_by_text("Results", exact=True).click()
             playwright.expect(
                 page.frame_locator('iframe[title="Report"]').locator("body")
             ).to_contain_text("isolated")
+            page.click('.flow a[href="#project/review/runs/first"]')
+            page.click('.run-evidence[open] .flow a[href="#lineage/train@r1"]')
+            page.click('.flow a[href="#project/review/runs/first"]')
+            page.click('.run-evidence[open] .flow a[href="#project/review/reports/qa"]')
+            page.wait_for_selector('iframe[title="Report"]')
+            page.go_back()
+            page.wait_for_selector("#run-first[open] .flow a.artifact")
             assert not problems, problems
             # Review an independent sibling, retaining the pinned project input.
             original = util.sha(src)

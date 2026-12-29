@@ -50,6 +50,7 @@ body {
   display: flex;
   align-items: center;
   gap: 9px;
+  padding: 0 12px;
   height: 65px;
   font-size: 22px;
   font-weight: 660;
@@ -98,6 +99,10 @@ body {
   gap: 12px;
 }
 .ws-top {
+  position: sticky;
+  z-index: 5;
+  top: 0;
+  background: #101316;
   height: 60px;
   padding: 0 24px;
   border-bottom: 1px solid var(--edge);
@@ -439,8 +444,12 @@ body {
   .ws-side .ws-brand {
     height: 50px;
   }
-  .ws-side small,
   .ws-foot {
+    display: flex;
+    padding: 0;
+    margin: 0;
+  }
+  .ws-side small {
     display: none;
   }
   .ws-side a {
@@ -722,7 +731,8 @@ body {
 .ws-top button {
   white-space: nowrap;
 }
-#lifeAlerts {
+.ws-top #taskLink:not([hidden]),
+.ws-top #taskLink[hidden] + #lifeAlerts {
   margin-left: auto;
 }
 @media (max-width: 1100px) {
@@ -745,7 +755,7 @@ body {
   margin-left: 0;
 }
 
-.ws-side #taskLink.busy {
+.ws-top #taskLink.busy {
   color: var(--mint);
 }
 .task-row {
@@ -857,5 +867,180 @@ body {
   .usage-stats,
   .usage-history summary {
     grid-template-columns: 1fr 1fr;
+  }
+}
+
+.ws .result-heading {
+  margin: 26px 0 8px;
+}
+.ws .report-card {
+  background: linear-gradient(110deg, #17302d, #192327);
+  border-color: #345c53;
+}
+.ws .report-card b {
+  font-size: 22px;
+  letter-spacing: -0.03em;
+}
+.ws .report-card small:first-child {
+  color: var(--mint);
+}
+.ws .report-card small:last-child,
+.run-count {
+  color: var(--muted);
+  font-weight: 400;
+}
+.ws .run-summary {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 430;
+  margin: 6px 0 0 16px;
+  white-space: pre-line;
+  color: #d6dfe6;
+}
+.ws .run-evidence[open] .run-summary {
+  display: block;
+}
+.run-evidence {
+  scroll-margin-top: 74px;
+}
+.run-viewers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  margin: 16px 0;
+  font-size: 13px;
+}
+.run-viewers span[data-evidence] {
+  margin-left: 8px;
+  color: var(--muted);
+}
+.flow {
+  container-type: inline-size;
+  overflow-wrap: anywhere;
+}
+.ws .flow h2 {
+  font-size: 15px;
+  margin: 0 0 10px;
+}
+.run-evidence .flow {
+  margin-top: 18px;
+  border-top: 1px solid var(--edge);
+  padding-top: 16px;
+}
+.flow-map {
+  display: grid;
+  grid-template-columns: 1fr 0.96fr 1fr;
+  align-items: center;
+  gap: 40px;
+}
+.flow-heading {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 12px;
+  min-height: 24px;
+}
+.flow-heading strong {
+  margin-right: auto;
+  font-weight: 540;
+}
+.ws .flow-heading button {
+  font-size: 16px;
+  line-height: 1;
+  padding: 2px 9px;
+}
+.flow-side {
+  min-width: 0;
+  display: grid;
+  gap: 6px;
+}
+.ws .flow-node {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  border: 1px solid #35414a;
+  border-radius: 9px;
+  background: #13191e;
+  padding: 10px 13px;
+  min-width: 0;
+  color: #e6edf2;
+}
+.ws .flow-node:hover:is(a),
+.ws .flow-node:focus-visible {
+  border-color: var(--mint);
+  background: #20322f;
+}
+.flow-node small {
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #91b7ef;
+}
+.flow-node.run small {
+  color: #ceb4ff;
+}
+.flow-node.report small {
+  color: #f1cb8f;
+}
+.flow-node.release small {
+  color: var(--mint);
+}
+.flow-node span {
+  font:
+    11px/1.5 ui-monospace,
+    monospace;
+  color: #b5c0ca;
+}
+.flow-node b {
+  font-size: 14px;
+  font-weight: 560;
+}
+.ws .flow-node.current {
+  position: relative;
+  background: #1d3432;
+  border-color: #478b79;
+  padding: 16px;
+}
+.flow-node.current b {
+  font-size: 16px;
+}
+.flow-node.current:before,
+.flow-node.current:after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  height: 11px;
+  width: 30px;
+  background: #7caa9e;
+  clip-path: polygon(0 44%, 76% 44%, 76% 0, 100% 50%, 76% 100%, 76% 56%, 0 56%);
+}
+.flow-node.current:before {
+  right: calc(100% + 5px);
+}
+.flow-node.current:after {
+  left: calc(100% + 5px);
+}
+.flow-map:has(.flow-side:first-child p) .current:before,
+.flow-map:has(.flow-side:last-child p) .current:after {
+  display: none;
+}
+@container (max-width:580px) {
+  .flow-map {
+    grid-template-columns: 1fr;
+    gap: 32px;
+  }
+  .flow-node.current:before,
+  .flow-node.current:after {
+    transform: rotate(90deg);
+    left: calc(50% - 12px);
+    width: 24px;
+    top: -22px;
+  }
+  .flow-node.current:after {
+    top: calc(100% + 11px);
   }
 }

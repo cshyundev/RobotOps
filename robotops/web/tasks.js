@@ -127,6 +127,7 @@ var WorkspaceTasks;
                 const count = items.filter(active).length;
                 if (count)
                     delay = list ? 500 : 1200;
+                link.hidden = !!list || !count;
                 link.textContent = "◷　" + WorkspaceTasks.title + (count ? " · " + count : "");
                 link.classList.toggle("busy", !!count);
                 if (list && JSON.stringify(items) !== last) {
