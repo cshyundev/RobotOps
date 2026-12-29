@@ -155,15 +155,47 @@ def _create(fd, name, write):
             raise
 
 
+class BudgetWriter:
+    """Enforce the approved maximum before each ZIP write, including directory entries."""
+
+    def __init__(self, file, limit):
+        self.file = file
+        self.limit = limit
+        self.check_at = 0
+
+    def write(self, data):
+        end = self.file.tell() + len(data)
+        if end > self.limit:
+            raise progress.OutputBudgetExceeded(
+                "ZIP output budget exceeded. Choose a shorter window or raise the budget."
+            )
+        if end >= self.check_at:
+            stats = os.fstatvfs(self.file.fileno())
+            if stats.f_bavail * stats.f_frsize < 64 * 1024**2 + len(data):
+                raise progress.OutputBudgetExceeded(
+                    "Insufficient space to continue the ZIP"
+                )
+            self.check_at = end + 8 * 1024**2
+        return self.file.write(data)
+
+    def __getattr__(self, key):
+        return getattr(self.file, key)
+
+
 def pack(store, ref, loc):
     key = uuid4().hex
     tag = owner_tag(store, ref, loc, key)
     with directory(store, loc, True) as fd:
         if shutil.disk_usage(loc["root"]).free < 16 * 1024**2:
             raise ValueError("Insufficient space. Review cleanup candidates.")
-        meta = _create(
-            fd, key + ".zip", lambda f: release_data.archive(store, ref, f, tag)
-        )
+
+        def write(file):
+            task = progress.current.get()
+            if task and task.max_output_bytes:
+                file = BudgetWriter(file, task.max_output_bytes)
+            release_data.archive(store, ref, file, tag)
+
+        meta = _create(fd, key + ".zip", write)
         return dict(**meta, id=key, directory=identity(os.fstat(fd)))
 
 

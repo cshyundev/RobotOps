@@ -497,7 +497,21 @@ class ViewList(Request):
 VIEW_READ = {"view-list": ViewList, "view-get": GetView, "view-check": ViewSpec}
 VIEWS = {**VIEW_READ, "view-save": SaveView, "view-preview": ViewSpec}
 
+
+class OperationPlan(Request):
+    operation: Literal["register", "derive", "materialize"]
+    request: dict
+    max_output_bytes: int | None = Field(default=None, ge=1, le=2**53 - 1)
+
+
+class OperationSubmit(Request):
+    plan: TaskId
+    confirm: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+OPERATIONS = {"op-plan": OperationPlan, "op-submit": OperationSubmit}
 ACTIONS = {
+    **OPERATIONS,
     **VIEWS,
     **LIFE,
     "list": Overview,
@@ -556,6 +570,7 @@ READ = frozenset(
 )
 WEB = (
     READ
+    | OPERATIONS.keys()
     | (LIFE.keys() - {"release-export"})
     | {
         "register",

@@ -1,4 +1,4 @@
-"""Local research workspace. No source writes, shell execution or job scheduling."""
+"""Local research workspace. No source writes or arbitrary command execution."""
 
 import json
 import sqlite3
@@ -42,6 +42,24 @@ def _layout_fields(ep):
         if arr.ndim in (1, 2, 3) and len(arr) == len(ep) and arr[0].size <= 128
     }
     return len(ep), frozenset(ep.cameras), frozenset(getattr(ep, "streams", {})), axes
+
+
+def registration_spec(q):
+    if bool(q.path) == bool(q.catalog_ids):
+        raise ValueError("Select one local path or catalog_ids")
+    spec = q.model_dump(exclude={"loader"})
+    if q.loader is not None and (not q.loader or not q.path):
+        raise ValueError("A loader requires a local path and version")
+    if q.path:
+        path = Path(q.path).expanduser().absolute()
+        if path.is_symlink():
+            raise ValueError("Register the actual source, not a link")
+        spec["path"] = str(path.resolve(strict=True))
+        from .loaders import pin
+
+        if meta := pin(Path(spec["path"]), q.loader):
+            spec["loader_pin"] = meta
+    return spec
 
 
 class Store:
@@ -155,20 +173,7 @@ class Store:
         )
 
     def register(self, q):
-        if bool(q.path) == bool(q.catalog_ids):
-            raise ValueError("Select one local path or catalog_ids")
-        spec = q.model_dump(exclude={"loader"})
-        if q.loader is not None and (not q.loader or not q.path):
-            raise ValueError("A loader requires a local path and version")
-        if q.path:
-            path = Path(q.path).expanduser().absolute()
-            if path.is_symlink():
-                raise ValueError("Register the actual source, not a link")
-            spec["path"] = str(path.resolve(strict=True))
-            from .loaders import pin
-
-            if meta := pin(Path(spec["path"]), q.loader):
-                spec["loader_pin"] = meta
+        spec = registration_spec(q)
         self.write("source", q.dataset, spec)
         return self.source_release(spec, 0)
 
@@ -681,7 +686,7 @@ class Store:
         return dict(**info, html=html)
 
 
-def transact(fn, write=False):
+def transact(fn, write=False, *, seal=True):
     root = util.STATE / "workspace"
     root.mkdir(parents=True, exist_ok=True, mode=0o700)
     try:
@@ -695,7 +700,8 @@ def transact(fn, write=False):
             )
             conn.execute("BEGIN IMMEDIATE" if write else "BEGIN")
             result = fn(Store(conn))
-            progress.seal()
+            if seal:
+                progress.seal()
             return result
     except sqlite3.Error as exc:
         raise ValueError(f"Workspace storage: {exc}") from exc
@@ -712,6 +718,10 @@ def execute(action, request, *, web=False):
         or getattr(q, "loader", None) is not None
     ):
         raise ValueError("File selection requires the local CLI")
+    if action in ("op-plan", "op-submit"):
+        from .data_ops import execute as operation
+
+        return operation(action, q, web=web)
     if action in VIEWS:
         from .view_store import execute as view_action
 

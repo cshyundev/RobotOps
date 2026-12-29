@@ -246,6 +246,24 @@ def workspace_query(
 
 
 @m.tool()
+def data_operation(
+    action: Literal["op-plan", "op-submit", "tasks", "cancel-task"],
+    request: dict,
+    machine: str | None = None,
+):
+    """Plan catalog registration, derived release or ZIP on one owner. Request {operation:register|derive|materialize,request:{...},max_output_bytes?}. Review the exact target, inputs and budget with the user before op-submit {plan,confirm}. Use tasks or cancel-task {id}. No file paths."""
+    if action not in {"op-plan", "op-submit", "tasks", "cancel-task"}:
+        raise ValueError("Unknown operation")
+    if machine is not None:
+        from .machines import request as remote
+
+        return remote(machine, "workspace/" + action, request)
+    from .workspace import execute
+
+    return execute(action, request, web=True)
+
+
+@m.tool()
 def workspace_edit(
     action: Literal["draft", "layout", "derive", "view-save"], request: dict
 ):

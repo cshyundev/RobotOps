@@ -31,6 +31,14 @@ ACTIVE = ("running", "cancelling", "finalizing")
 current = ContextVar("workspace_task", default=None)
 
 
+class InputsChanged(ValueError):
+    pass
+
+
+class OutputBudgetExceeded(ValueError):
+    pass
+
+
 class Cancelled(RuntimeError):
     pass
 
@@ -115,10 +123,13 @@ def cancel(q):
 
 
 class Task:
-    def __init__(self, action, request):
-        self.id = uuid4().hex
+    def __init__(self, action, request, *, task_id=None):
+        self.id = task_id or uuid4().hex
+        self.action = action
         self.next = 0
         self.sealed = False
+        self.hashes = None
+        self.max_output_bytes = None
         self.details = dict(phase="preparing")
         self.target = getattr(request, "release", None) or request.dataset
         proc = psutil.Process()
@@ -193,6 +204,13 @@ def hash_files(files, read):
     task = current.get()
     if not task:
         return {p: read(p) for p in files}
+    if task.hashes is not None:
+        if task.action == "register" and len(files) != len(task.hashes):
+            raise InputsChanged("Source membership changed")
+        try:
+            return {p: task.hashes[stamp] for p, stamp in files.items()}
+        except KeyError as exc:
+            raise InputsChanged("Input changed since planning. Plan again.") from exc
     result = {}
     done = 0
     total = sum(x[2] for x in files.values())
@@ -218,6 +236,10 @@ def digest(f):
 
 def run(action, q, fn):
     task = Task(action, q)
+    return run_task(task, fn)
+
+
+def run_task(task, fn):
     token = current.set(task)
     try:
         result = fn()
@@ -231,7 +253,7 @@ def run(action, q, fn):
         summary = {
             k: result[k] for k in ("release", "name", "bytes", "sha256") if k in result
         }
-        if action == "verify":
+        if task.action == "verify":
             summary["verification"] = result["status"]
         task.finish("completed", **summary)
         return result
