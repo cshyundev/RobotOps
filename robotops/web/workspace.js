@@ -1590,13 +1590,22 @@ robotctl mcp --probe</pre></details>`);
             toolbar.replaceChildren();
             board.replaceChildren(el("p", tr("Checking sources…", "소스 확인 중…")));
             node(".ws-wide").append(toolbar, board, $("error"), deck);
-            await Views.mount(id, ep, routeController.signal, {
-                panels,
-                board,
-                stash,
-                deck,
-                tools: toolbar,
-            });
+            try {
+                await Views.mount(id, ep, routeController.signal, {
+                    panels,
+                    board,
+                    stash,
+                    deck,
+                    tools: toolbar,
+                });
+            }
+            catch (error) {
+                if (cancelled(error))
+                    return;
+                detach();
+                shell(ui("Viewer"), `<div class="ws-box"><h2>${tr("Could not open view", "뷰를 열 수 없습니다")}</h2><p>${html(error)}</p>${btn("viewLibrary", Views.label)}</div>`);
+                click("viewLibrary", Views.library);
+            }
             return;
         }
         if (route === "artifact")

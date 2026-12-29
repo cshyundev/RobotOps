@@ -78,12 +78,19 @@ var Views;
         ctx.go("viewer/" + id + "/0");
     }
     Views.preview = preview;
-    function artifact(artifact, file) {
-        return preview({
-            sources: [
-                { alias: "output", source: { kind: "artifact", artifact, file } },
-            ],
-        });
+    async function artifact(artifact, file) {
+        const source = { kind: "artifact", artifact, file };
+        const spec = { sources: [{ alias: "output", source }] };
+        try {
+            await ctx.api("view-check", spec);
+        }
+        catch (error) {
+            if (!/\.(csv|tsv|tum)$/i.test(file))
+                throw error;
+            source.mode = "panel";
+            await ctx.api("view-check", spec);
+        }
+        return preview(spec);
     }
     Views.artifact = artifact;
     function report(project, report) {
@@ -98,14 +105,30 @@ var Views;
         return { alias: "input", source: { kind: "episode", release, episode } };
     }
     Views.recording = recording;
-    async function edit(initial, run) {
+    async function edit(initial, run, prior) {
         const { api, dialog } = ctx, list = await ctx.assets(), index = ctx.index();
         const bindings = structuredClone(initial);
         ctx.modal(tr("View sources", "뷰 소스"), '<div id="viewSources"></div>', async () => {
             if (!bindings.length)
                 throw Error(tr("Add a source.", "소스를 추가하세요."));
             const spec = { sources: bindings };
-            await api("view-check", spec);
+            const checked = await api("view-check", spec);
+            if (prior) {
+                if (prior.camera === "*" ||
+                    (prior.camera && checked.cameras.includes(prior.camera)))
+                    spec.camera = prior.camera;
+                // Do not silently bind old traces to different inputs occupying the same slot.
+                const unchanged = initial.every((b, k) => b.alias === bindings[k]?.alias &&
+                    JSON.stringify(b.source) === JSON.stringify(bindings[k]?.source));
+                if (unchanged) {
+                    if (prior.charts)
+                        spec.charts = Object.fromEntries(Object.entries(prior.charts).filter(([, c]) => c.series.every((t) => t.axis < checked.signals[t.signal])));
+                    if (initial.length === bindings.length &&
+                        prior.tree &&
+                        Dock.leaves(prior.tree).every((k) => checked.available.includes(k)))
+                        spec.tree = prior.tree;
+                }
+            }
             await preview(spec);
         }, tr("Open viewer", "뷰어 열기"));
         const root = dialog.querySelector("#viewSources");
@@ -135,14 +158,16 @@ var Views;
             ["report", tr("Report", "리포트")],
         ], list.length ? "artifact" : "episode");
         group.control.id = "viewKind";
-        const item = pick(" ", []), file = pick(tr("File", "파일"), []);
+        const item = pick(tr("Source", "소스"), []), file = pick(tr("File", "파일"), []);
         item.control.id = "viewItem";
         file.control.id = "viewFile";
         const add = el("button", tr("＋ Add", "＋ 추가"));
         add.id = "addSource";
         const fields = el("div", undefined, "view-fields");
         fields.append(group.field, item.field);
-        root.append(cards, fields, file.field, add);
+        const picker = el("div");
+        picker.append(fields, file.field, add);
+        root.append(cards, picker);
         let request = 0;
         async function files() {
             const seq = ++request;
@@ -267,8 +292,7 @@ var Views;
                 }
                 cards.append(card);
             }
-            fields.hidden = bindings.length >= 8;
-            add.hidden = fields.hidden;
+            picker.hidden = bindings.length >= 8;
         }
         add.onclick = () => {
             const v = choices[Number(item.control.value)].value;
@@ -345,6 +369,8 @@ var Views;
         const id = "vs:" + key + ":" + version;
         await choose(id, 0, null, null, signal);
         signal.throwIfAborted();
+        if (!e)
+            throw Error($("error").textContent || "Could not open view");
         const episode = current();
         const info = episode.view_info;
         if (episode.id !== id || !info)
@@ -397,7 +423,15 @@ var Views;
         document.addEventListener("workspace-row", follow, { signal });
         const sources = el("button", tr("Sources", "소스") + " · " + spec.sources.length);
         sources.id = "viewBindings";
-        sources.onclick = () => void edit(spec.sources).catch(ctx.fail);
+        function snapshot() {
+            return {
+                ...spec,
+                tree,
+                charts: Signals.settings(),
+                camera: $("camera").value || null,
+            };
+        }
+        sources.onclick = () => void edit(spec.sources, undefined, snapshot()).catch(ctx.fail);
         const save = el("button", tr("Save view", "뷰 저장"), "go");
         save.id = "saveView";
         const picker = el("button", Views.label);
@@ -414,12 +448,7 @@ var Views;
                     view,
                     title: name.control.value.trim(),
                     previous: view === key ? Number(version) : 0,
-                    spec: {
-                        ...spec,
-                        tree,
-                        charts: Signals.settings(),
-                        camera: $("camera").value || null,
-                    },
+                    spec: snapshot(),
                 });
                 dialog.close();
                 ctx.go("viewer/" + doc.view + "/" + doc.revision);
@@ -431,6 +460,7 @@ var Views;
         };
         function update(next) {
             tree = next;
+            spec.tree = tree;
             Dock.mount(board, tree, cards, stash, update, follow, labels);
         }
         Dock.panelButton(tools, () => tree, info.available, update, labels);

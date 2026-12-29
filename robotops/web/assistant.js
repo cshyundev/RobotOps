@@ -212,8 +212,14 @@ var Assistant;
                 row: e ? i : undefined,
                 revision: e?.revision,
                 camera: e ? $("camera").value || undefined : undefined,
-                view: e?.view_info?.spec,
-                charts: e ? Signals.settings() : undefined,
+                view: e?.view_info
+                    ? {
+                        ...e.view_info.spec,
+                        camera: $("camera").value || null,
+                        charts: Signals.settings(),
+                    }
+                    : undefined,
+                charts: e && !e.view_info ? Signals.settings() : undefined,
             };
             try {
                 await navigator.clipboard.writeText(JSON.stringify(payload));

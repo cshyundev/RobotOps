@@ -3,6 +3,7 @@
 import csv
 import hashlib
 import io
+from copy import copy
 from pathlib import Path
 
 import numpy as np
@@ -78,6 +79,7 @@ def member(store, source):
     if source.mode == "auto" and ext in (".csv", ".tsv", ".tum"):
         ep.t, ep.arrays, ep.paths = table(raw, ext)
         ep.clock = "seconds"
+        clock(ep.t, ep.t[0].item())
     elif source.mode == "auto" and ext == ".ply":
         ep.meta["cloud"] = blobs.preview(store, source.artifact, source.file)["points"]
         if not ep.meta["cloud"]:
@@ -177,9 +179,9 @@ def resolve(store, spec):
         )
         ref = None
     # Keep the pinned input object intact, including any lazy stream handlers.
-    from copy import copy
 
     ep = copy(base)
+    ep.view_cameras = {}
     ep.arrays = dict(base.arrays)
     ep.paths = dict(base.paths)
     ep.meta = dict(base.meta)
@@ -200,6 +202,13 @@ def resolve(store, spec):
         if side.clock == "static":
             continue
         ix, missing = mapping(base.t, side.t, b)
+        # Retain lazy video decoders. Calibration stays in the reference rig.
+        rows = np.where(missing, -1, ix)
+        for cam in side.cameras:
+            name = f"{b.alias}/{cam}"
+            if name in base.cameras or name in ep.view_cameras:
+                raise ValueError("Choose a distinct camera alias")
+            ep.view_cameras[name] = (side, cam, rows)
         matched[b.alias] = dict(samples=int((~missing).sum()), gaps=int(missing.sum()))
 
         def add(target, values):

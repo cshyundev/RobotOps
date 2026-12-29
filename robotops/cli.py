@@ -282,13 +282,34 @@ def _dispatch(a, parser, commands):
 
         from .viewer import serve
 
+        if a.revision is not None and (not a.saved or a.revision < 1):
+            parser.error("--revision requires --saved and a positive revision")
+        options = {"machine": target} if target else {}
+        if a.saved or a.spec:
+            from .workspace import execute as workspace_command
+
+            def query(action, body):
+                if target:
+                    return request(target, "workspace/" + action, body)
+                return workspace_command(action, body)
+
+            if a.spec:
+                spec = json.load(sys.stdin) if a.spec == "-" else read(a.spec)
+                query("view-check", spec)
+                _, key, rev = query("view-preview", spec)["id"].split(":")
+            else:
+                saved = query("view-get", dict(view=a.saved, revision=a.revision or 0))
+                key, rev = saved["view"], saved["revision"]
+            from .workspace_schema import GetView
+
+            options["view"] = GetView(view=key, revision=int(rev))
         if threading.current_thread() is not threading.main_thread():
             return serve(
                 a.port,
                 not a.no_open,
                 workspace=a.workspace,
                 loop=a.loop,
-                **({"machine": target} if target else {}),
+                **options,
             )
         # Allow the viewer's finally block and process resource cleanup to run
         # when a launcher stops the local server.
@@ -299,7 +320,7 @@ def _dispatch(a, parser, commands):
                 not a.no_open,
                 workspace=a.workspace,
                 loop=a.loop,
-                **({"machine": target} if target else {}),
+                **options,
             )
         except KeyboardInterrupt:
             return

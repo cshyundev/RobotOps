@@ -90,6 +90,7 @@ GROUPS = {
 DESCRIPTIONS = {name: text for group in GROUPS.values() for name, text in group.items()}
 
 NOTES = {
+    "view": "robotctl view --spec view.json · robotctl view --saved comparison --revision 2",
     "assistant": "robotctl assistant list --provider codex · robotctl assistant select --provider codex --model ID --effort LEVEL · robotctl assistant reset",
     "usage": "robotctl usage summary --days 7 · robotctl usage history --limit 5 · robotctl usage import --format openai --file events.jsonl · robotctl usage configure --tracking off",
     "machine": 'robotctl machine schema · robotctl machine list · robotctl machine browse --json \'{"kind":"dataset"}\' · robotctl machine inventory',

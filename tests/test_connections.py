@@ -130,6 +130,25 @@ def test_mcp(tmp_path, monkeypatch):
                         "workspace_query", dict(action=action, request=body)
                     )
                     assert not result.isError, result
+                spec = dict(
+                    sources=[
+                        dict(alias="recording", source=dict(kind="episode", **sel))
+                    ]
+                )
+                for tool, action, doc in [
+                    ("workspace_query", "view-check", spec),
+                    (
+                        "workspace_edit",
+                        "view-save",
+                        dict(view="review", title="Review", previous=0, spec=spec),
+                    ),
+                    ("workspace_query", "view-get", dict(view="review")),
+                    ("workspace_query", "view-list", {}),
+                ]:
+                    result = await sess.call_tool(
+                        tool, dict(action=action, request=doc)
+                    )
+                    assert not result.isError, result
                 for action, fields in [
                     ("layout", dict(name="Review", tree="image")),
                     ("draft", dict(notes=[])),

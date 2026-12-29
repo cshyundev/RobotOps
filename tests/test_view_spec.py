@@ -229,3 +229,65 @@ def test_result_viewer(sources, tmp_path, monkeypatch):
     finally:
         proc.terminate()
         proc.wait(timeout=8)
+
+
+def test_secondary_camera(sources, tmp_path):
+    from io import BytesIO
+
+    from PIL import Image
+
+    from robotops.frame_cache import PreviewCache
+    from robotops.playback import Playback
+
+    other = tmp_path / "other.npz"
+    np.savez(
+        other,
+        t=np.array([10.0, 12.0]),
+        left=np.stack([np.full((20, 20, 3), v, dtype=np.uint8) for v in [0, 200]]),
+    )
+    meta = ws("register", dict(dataset="other", title="Secondary", path=str(other)))
+    sel = dict(
+        alias="other",
+        source=dict(
+            kind="episode", release="other@r1", episode=next(iter(meta["episodes"]))
+        ),
+        time="elapsed",
+    )
+    spec = dict(sources=[sources[0], sel], camera="other/left")
+    preview = ws("view-preview", spec)
+    ep, rev = Pinned().episode(preview["id"], None, True)
+    assert ws("view-check", spec)["cameras"] == ["other/left"]
+    playback = Playback()
+    try:
+        cache = PreviewCache(playback)
+
+        def read(i):
+            raw, _ = cache.read(
+                ep, preview["id"], rev, i, ["other/left"], False, lambda: None
+            )
+            return Image.open(BytesIO(raw))
+
+        assert read(2).getpixel((0, 0))[0] == 200
+        assert read(1).size == (480, 270)
+    finally:
+        playback.close()
+
+
+def test_cli_entry(sources, tmp_path, monkeypatch):
+    import sys
+
+    from robotops import cli, viewer
+
+    spec = dict(sources=sources)
+    path = tmp_path / "view.json"
+    path.write_text(json.dumps(spec))
+    ws("view-save", dict(view="motion", title="Motion", previous=0, spec=spec))
+    seen = []
+    monkeypatch.setattr(
+        viewer, "serve", lambda *args, view, **kwargs: seen.append(view)
+    )
+    for args in [["--saved", "motion", "--revision", "1"], ["--spec", str(path)]]:
+        monkeypatch.setattr(sys, "argv", ["robotctl", "view", *args])
+        cli.main()
+    assert [v.revision for v in seen] == [1, 0]
+    assert ws("view-list", {})["total"] == 1

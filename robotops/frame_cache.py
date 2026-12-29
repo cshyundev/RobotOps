@@ -15,6 +15,18 @@ CAMERA_POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix="cameras")
 
 
 def encode(playback, ep, index, cam, preview):
+    extra = getattr(ep, "view_cameras", {}).get(cam)
+    if extra is not None:
+        ep, cam, lookup = extra
+        index = int(lookup[index])
+        if index < 0:
+            from PIL import ImageDraw
+
+            im = Image.new("RGB", (480, 270), "#151b20")
+            ImageDraw.Draw(im).text((240, 135), "No matching frame", anchor="mm")
+            buf = io.BytesIO()
+            im.save(buf, "PNG")
+            return buf.getvalue(), "image/png"
     im = playback.frame(ep, index, cam)
     stream = getattr(ep, "streams", {}).get(cam)
     buf = io.BytesIO()
@@ -56,7 +68,10 @@ class PreviewCache:
     def read(self, ep, ident, revision, index, cameras, preview, validate):
         if not 1 <= len(cameras) <= MAX_CAMERAS or len(set(cameras)) != len(cameras):
             raise ValueError("Choose one to eight distinct cameras")
-        if not 0 <= index < len(ep) or any(c not in ep.cameras for c in cameras):
+        if not 0 <= index < len(ep) or any(
+            c not in ep.cameras and c not in getattr(ep, "view_cameras", {})
+            for c in cameras
+        ):
             raise ValueError("Unknown camera or row")
         keys = [(ident, revision, index, cam, preview) for cam in cameras]
         values = {}

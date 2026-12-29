@@ -19,6 +19,7 @@ _lock = threading.Lock()
 def _check(store, spec):
     ep, scopes, meta = view_sources.resolve(store, spec)
     frames, cameras, streams, axes = workspace._layout_fields(ep)
+    cameras = cameras.union(ep.view_cameras)
     axes = {
         k + " Δs" if k.startswith("capture_ts_ns.") else k: v
         for k, v in axes.items()

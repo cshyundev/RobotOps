@@ -171,7 +171,10 @@ def _scope_options(p, name):
                 help="Only for gc. Cleanup is always a proposal.",
             )
 
-        p.add_argument("action", choices=["schema", *ACTIONS])
+        p.add_argument(
+            "action",
+            choices=["schema", *(key for key in ACTIONS if key != "view-preview")],
+        )
         src = p.add_mutually_exclusive_group()
         src.add_argument("--json", help="Request object as JSON")
         src.add_argument("--file", help="Read a JSON object from a file or - for stdin")
@@ -357,6 +360,14 @@ def _viewer_options(p, name):
     if name == "catalog":
         p.add_argument("--family")
     if name == "view":
+        source = p.add_mutually_exclusive_group()
+        source.add_argument("--saved", help="Open a saved multi-source view ID")
+        source.add_argument(
+            "--spec", help="Open a ViewSpec JSON file or - for stdin without saving"
+        )
+        p.add_argument(
+            "--revision", type=int, help="Exact saved view revision (default latest)"
+        )
         p.add_argument(
             "--workspace",
             action="store_true",

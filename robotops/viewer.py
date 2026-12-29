@@ -233,6 +233,7 @@ def serve(
     loop=False,
     machine=None,
     peer=None,
+    view=None,
 ):
     dynamic = rows is None
     if dynamic:
@@ -531,6 +532,7 @@ def serve(
                     obj = dict(**_metadata(e), revision=revision)
                     if dynamic and id.startswith("vs:"):
                         obj.update(id=id, frame_batch=True, view_info=e.view_info)
+                        obj["cameras"].extend(e.view_cameras)
                     if dynamic and id.startswith("ws:"):
                         obj["id"] = id
                         obj["frame_batch"] = True
@@ -612,12 +614,14 @@ def serve(
 
     server = ViewerServer(port, HTTP, peer)
     url = f"http://127.0.0.1:{server.server_port}{server.prefix}"
-    if workspace or machine:
+    if workspace or machine or view:
         url += "workspace"
     if machine:
         url += "?machine=" + machine
     if loop:
         url += ("&" if machine else "?") + "loop=1"
+    if view:
+        url += f"#viewer/{view.view}/{view.revision}"
     if peer:
         print(json.dumps(peer.handshake()), flush=True)
     else:
