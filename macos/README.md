@@ -17,7 +17,7 @@ Keep one `RobotOps.app` at its current path. Quit and finish jobs using the bund
 
 | Action | Shortcut | What happens |
 | --- | --- | --- |
-| Workspace | ⌘3 | Browse shared datasets and project runs. Reopen the last saved view within a release. |
+| Workspace | ⌘3 | Search local and remote datasets and projects. Manage SSH connections in Settings → Machines. Reopen the last saved view within a release. |
 | Operations | ⌘2 | Plan experiments, manage models, run jobs and use any public tool. |
 | Viewer | ⌘1 | Return to the recording without closing Operations. |
 | Open in Browser | ⌘B | Open the current local Viewer or Workspace URL in the default browser. |

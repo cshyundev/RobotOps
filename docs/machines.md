@@ -14,7 +14,7 @@ robotctl machine list
 
 Require verified host keys, noninteractive OpenSSH login, clean stdout, local Unix socket forwarding and remote TCP forwarding to loopback. Never relax SSH policy. Use the owner's absolute executable and home. Other overrides must already be in the server environment.
 
-Register **only** if the ID is unused. For existing profiles check host and owner, then use `robotctl machine sync --json '{"machine":"gpu"}'`. `local` is reserved. Only `machine` and `host` are required. Trusted local CLI profiles can set `ssh_config` for `-F`. In the UI use **Machines → ＋ Add SSH machine**.
+Register **only** if the ID is unused. For existing profiles check host and owner, then use `robotctl machine sync --json '{"machine":"gpu"}'`. `local` is reserved. Only `machine` and `host` are required. Trusted local CLI profiles can set `ssh_config` for `-F`. In the UI use **Settings → Machines → ＋ Add SSH machine**.
 
 ```sh
 robotctl machine add --json '{"machine":"gpu","host":"gpu-lab","executable":"/opt/robotops/.venv/bin/robotctl","home":"/srv/robotops/state"}'
@@ -25,9 +25,17 @@ robotctl view --machine gpu
 
 ## Browse and verify
 
+**Projects** and **Datasets** show local records and the last synced remote metadata together. Search by name, ID or machine. A machine filter also selects the destination for new records when enabled. Check the destination on the button before writing. Cleanup, release creation and deletion stay scoped to one owner.
+
+The UI refreshes enabled machines in the background when opening a list with stale metadata (over 60 seconds). **Sync** updates the listed machines on demand. A disconnected machine stays offline until explicitly connected. Its cached rows cannot open a viewer or accept edits. Use **Settings → Machines** for connection management, job queues and version-specific search.
+
+`machine browse` reads only local and cached metadata. Use `kind` (`project` or `dataset`), optional `query`, `machine`, `sources` (dataset only), `offset` and `limit` (1–200). A dataset row names its latest visible release. Inspect `machines` for cache times, SSH state and errors. Never join rows by ID alone.
+
 Check the SSH badge before edits. The peer decodes frames, serves signals and meshes. The client renders. Full signal arrays and reports may be large. Inventory caches resource and object summaries. Use live queries for complete metadata or repository filters. Never rely on cache for verification.
 
 ```sh
+robotctl machine browse --json '{"kind":"project","query":"motion","limit":5}'
+robotctl machine browse --json '{"kind":"dataset","machine":"gpu","sources":true}'
 robotctl machine inventory
 robotctl workspace list --all-machines
 robotctl artifact search --all-machines --json '{"project":"motion","type":"metrics"}'

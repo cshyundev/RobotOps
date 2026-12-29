@@ -21,7 +21,7 @@ RobotOps links dataset releases, code revisions, experiment runs and artifacts. 
 | Check a SLAM trajectory or 3D reconstruction | Inspect camera frustums, paths, point clouds, meshes and Gaussian splats together. Check alignment from several viewpoints. |
 | Reuse a dataset across projects | Combine recordings, time windows and edited captions or subtasks into a versioned release. Share it across projects without copying the videos. |
 | Explain an experiment weeks later | Follow a result to its run, code snapshot and input releases, even when several repositories contributed. Keep outputs and HTML reports with the project. |
-| Work with a remote GPU | Browse remote recordings, inspect results and follow jobs locally over SSH. The server keeps the original data and does the processing. |
+| Work with a remote GPU | Find local and remote projects and datasets in one list. Open a result or recording over SSH while the source stays on its server. |
 
 **A release preserves the selection and source hashes.** RobotOps checks the originals before reuse and flags changed or missing files. Keep the originals backed up separately.
 

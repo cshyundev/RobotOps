@@ -27,7 +27,7 @@ CLI from checkout root, or use installed `robotctl`. Pass each JSON object to `.
 
 ## Remote research
 
-Use `--machine gpu` on supported CLI calls. MCP `machine_query` takes `{"action":"query","machine":"gpu","group":"workspace","operation":"verify","request":{"release":"puck@r1"}}`. Keep machine, owner UUID and ID together. Cache is for discovery. Stop on disconnect. [SSH and jobs](machines.md)
+Discover across machines with `robotctl machine browse --json '{"kind":"dataset","query":"puck","limit":5}'` or `machine_query` with `{"action":"browse","request":{"kind":"project","limit":5}}`. Use `machine sync` with `{"machine":"gpu","summary":true}` to refresh an enabled peer. Use `--machine gpu` on supported CLI calls. MCP `machine_query` takes `{"action":"query","machine":"gpu","group":"workspace","operation":"verify","request":{"release":"puck@r1"}}`. Keep machine, owner UUID and ID together. Cache is for discovery. Stop on disconnect. [SSH and jobs](machines.md)
 
 ## Other tasks
 

@@ -111,7 +111,7 @@ printf 'url = "%s"\n' "$ROBOTOPS_URL" | curl --disable --noproxy '*' --silent --
 unset ROBOTOPS_URL
 ```
 
-Check Datasets and Machines. Leave the requested viewer running. Stop only your own process via Ctrl+C or its PID. Restart with the new private address.
+Check Datasets and Settings → Machines. Leave the requested viewer running. Stop only your own process via Ctrl+C or its PID. Restart with the new private address.
 
 ## SSH
 
