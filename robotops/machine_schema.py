@@ -44,6 +44,27 @@ class Profile(Target):
         return self
 
 
+class Browse(Request):
+    """Search local and cached heads without opening SSH connections."""
+
+    kind: Literal["project", "dataset"]
+    machine: Id | None = None
+    query: str = Field(default="", max_length=256)
+    sources: bool = False
+    offset: Row = 0
+    limit: int = Field(default=50, ge=1, le=200)
+
+    @model_validator(mode="after")
+    def sources_only(self):
+        if self.sources and self.kind != "dataset":
+            raise ValueError("sources requires dataset")
+        return self
+
+
+class Sync(Target):
+    summary: bool = False
+
+
 class Serve(Request):
     port: int = Field(ge=1024, le=65535)
 
@@ -84,7 +105,8 @@ ACTIONS = {
     "list": Overview,
     "connect": Target,
     "disconnect": Target,
-    "sync": Target,
+    "sync": Sync,
+    "browse": Browse,
     "status": Target,
     "cache": Target,
     "inventory": Overview,
@@ -104,6 +126,7 @@ WEB_ACTIONS = frozenset(
         "sync",
         "cache",
         "inventory",
+        "browse",
         "status",
         "catalog",
         "jobs",

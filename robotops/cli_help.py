@@ -90,7 +90,7 @@ DESCRIPTIONS = {name: text for group in GROUPS.values() for name, text in group.
 
 NOTES = {
     "usage": "robotctl usage summary --days 7 · robotctl usage history --limit 5 · robotctl usage import --format openai --file events.jsonl · robotctl usage configure --tracking off",
-    "machine": "robotctl machine schema · robotctl machine list · robotctl machine inventory",
+    "machine": 'robotctl machine schema · robotctl machine list · robotctl machine browse --json \'{"kind":"dataset"}\' · robotctl machine inventory',
     "artifact": "robotctl artifact schema · robotctl artifact search · robotctl artifact gc --dry-run",
     "release": "robotctl release create --file recipe.json --ttl 7d · robotctl release cleanup --dry-run · robotctl release delete-plan train@r1",
     "workspace": "robotctl workspace schema · robotctl workspace list · robotctl workspace viewer-state · robotctl workspace tasks · robotctl workspace cancel-task --file task.json · robotctl workspace register --file dataset.json",

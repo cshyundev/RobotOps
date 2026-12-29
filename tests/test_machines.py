@@ -579,3 +579,114 @@ def test_cached_artifacts_keep_producer_scope(monkeypatch):
     assert search(project="p", run="r", tag="eval")[0]["machine"] == "desk"
     with pytest.raises(ValueError, match="live"):
         search(repository="repo")
+
+
+def test_browse_keeps_collisions_offline_and_scoped(isolated, monkeypatch):
+    from robotops import tools
+
+    source = isolated / "input.npz"
+    np.savez(source, t=np.arange(4), reward=np.arange(4.0))
+    workspace.execute("register", dict(dataset="trial", title="Same", path=str(source)))
+    workspace.execute("project", dict(project="arm", title="Arm"))
+    workspace.execute("link", dict(project="arm", release="trial@r1"))
+    workspace.execute(
+        "run",
+        dict(
+            project="arm",
+            experiment="test",
+            run="base",
+            inputs=["trial@r1"],
+            summary="private",
+        ),
+    )
+    workspace.execute(
+        "derive", dict(dataset="view", title="Review", parents=["trial@r1"])
+    )
+    owner = api.node_id()
+
+    def seed(s):
+        for name in ("desk", "spare", "bad"):
+            s.write(
+                "machine",
+                name,
+                dict(
+                    machine=name,
+                    owner="other",
+                    generation=1,
+                    enabled=name != "desk",
+                    host="gpu",
+                ),
+            )
+            if name == "spare":
+                continue
+            s.write(
+                "machine_cache",
+                name,
+                dict(
+                    owner="wrong" if name == "bad" else "other",
+                    synced="2026-01-01T00:00:00+00:00",
+                    dataset=[dict(dataset="trial", release="trial@r1", title="Same")],
+                    release=[
+                        dict(
+                            dataset="trial",
+                            release="trial@r1",
+                            title="Same",
+                            episodes=3,
+                            parents={},
+                        )
+                    ],
+                    project=[dict(project="arm", title="Arm")],
+                    run=[],
+                ),
+            )
+
+    workspace.transact(seed, True)
+
+    def unexpected(*args, **kwargs):
+        pytest.fail(
+            "Discovery must not connect, sample the GPU or refresh the inventory"
+        )
+
+    monkeypatch.setattr(machines, "session", unexpected)
+    monkeypatch.setattr(api, "metrics", unexpected)
+    projects = execute("browse", dict(kind="project"), web=True)
+    assert [(r["id"], r["machine"], r["runs"]) for r in projects["items"]] == [
+        ("arm", "local", 1),
+        ("arm", "desk", 0),
+    ]
+    assert "private" not in json.dumps(projects)
+    assert projects["machines"][-1]["error"] == "Cached identity mismatch"
+    assert projects["machines"][2]["synced"] is None
+    sources = execute("browse", dict(kind="dataset", sources=True))
+    assert sources["total"] == 2
+    assert [r["owner"] for r in sources["items"]] == [owner, "other"]
+    assert sources["items"][1]["cached"]
+    assert not sources["machines"][1]["enabled"]
+    assert (
+        execute("browse", dict(kind="dataset", query="saME", offset=1, limit=1))[
+            "items"
+        ]
+        == sources["items"][1:]
+    )
+    assert (
+        tools.machine_query("browse", machine="desk", request=dict(kind="dataset"))[
+            "items"
+        ]
+        == sources["items"][1:]
+    )
+    assert (
+        execute("browse", dict(kind="dataset", query="review"))["items"][0]["release"]
+        == "view@r1"
+    )
+    for invalid in (
+        dict(machine="unknown"),
+        dict(machine="../foo"),
+        dict(limit=0),
+        dict(sources=True),
+    ):
+        with pytest.raises(ValueError):
+            execute("browse", dict(kind="project", **invalid))
+    with pytest.raises(ValueError, match="Conflicting"):
+        tools.machine_query(
+            "browse", machine="desk", request=dict(kind="dataset", machine="local")
+        )

@@ -26,7 +26,9 @@ def node_id():
             record = s.write("machine_identity", "owner", dict(id=uuid4().hex))
         return record["id"]
 
-    return workspace.transact(create, True)
+    # Avoid queuing discovery behind an active catalog writer.
+    existing = workspace.transact(lambda s: s.get("machine_identity", "owner", {}))
+    return existing["id"] if existing else workspace.transact(create, True)
 
 
 def devices():
@@ -93,7 +95,10 @@ def inventory():
             dataset=overview["dataset"],
             release=[
                 {k: v for k, v in r.items() if k != "episodes"}
-                | dict(episodes=len(r["episodes"]))
+                | dict(
+                    episodes=len(r["episodes"]),
+                    families=sorted({e["family"] for e in r["episodes"].values()}),
+                )
                 for r in overview["release"]
             ],
             run=[

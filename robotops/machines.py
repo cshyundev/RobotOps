@@ -175,6 +175,17 @@ def sync(name):
     return dict(machine=name, cached=False, **doc)
 
 
+def _connected(profile):
+    # Do not wait for an SSH handshake while drawing cached discovery results.
+    tunnel = _sessions.get(profile["machine"])
+    return bool(
+        profile["enabled"]
+        and tunnel
+        and tunnel.process.poll() is None
+        and tunnel.profile["generation"] == profile["generation"]
+    )
+
+
 def listings():
     def load(s):
         return [
@@ -227,6 +238,10 @@ def execute(action, body, *, web=False):
         return dict(items=listings())
     if action == "inventory":
         return inventory_all()
+    if action == "browse":
+        from .machine_browse import browse
+
+        return browse(q, _connected)
     name = q.machine
     if name == "local":
         if action == "status":
@@ -253,7 +268,10 @@ def execute(action, body, *, web=False):
     if action == "cache":
         return cached(name)
     if action == "sync":
-        return sync(name)
+        result = sync(name)
+        if q.summary:
+            return {key: result[key] for key in ("machine", "owner", "synced")}
+        return result
     if action == "query":
         if q.action not in REMOTE_READ[q.group]:
             raise ValueError("Read operations only")
