@@ -79,6 +79,8 @@ def handle_post(handler, dynamic):
         else:
             result = workspace.execute(action, body, web=True)
         return handler.send(result)
+    except (BrokenPipeError, ConnectionResetError):
+        return
     except Exception as ex:
         return handler.send(dict(error=str(ex)), code=422)
 

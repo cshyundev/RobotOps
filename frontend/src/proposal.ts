@@ -10,7 +10,15 @@ namespace Proposal {
   type Review = {
     plan: string;
     confirm: string;
-    request: object;
+    request: {
+      title?: string;
+      catalog_ids?: string[];
+      parents?: string[];
+      release?: string;
+      ttl?: string;
+      episodes?: string[];
+      window?: { start_s: number; end_s: number };
+    };
     estimate: {
       target: string;
       episodes: number;
@@ -310,39 +318,81 @@ namespace Proposal {
               : { max_output_bytes: budget.valueAsNumber * 1024 ** 2 }),
           });
           if (!modal.open) return;
-          const est = plan.estimate;
+          const { estimate: est, request: req } = plan;
+          const grid = el("dl", undefined, "plan-summary");
+          const row = (name: string, value: string) =>
+            grid.append(el("dt", name), el("dd", value));
+          const names = req.catalog_ids ?? req.parents ?? [];
           review.append(
-            el("strong", est.target + " · " + (remoteMachine || ui("Local"))),
             el(
-              "p",
-              est.episodes +
-                tr(" recordings · ", "개 녹화 · ") +
-                est.files +
-                tr(" files · ", "개 파일 · ") +
-                size(est.source_bytes) +
-                tr(" to hash", " 해시 검사"),
+              "strong",
+              req.title || tr("Store release ZIP", "릴리즈 ZIP 저장"),
             ),
+            grid,
+          );
+          row(
+            tr("Target", "대상"),
+            est.target + " · " + (remoteMachine || ui("Local")),
+          );
+          if (names.length) row(tr("Inputs", "입력"), names.join(", "));
+          if (req.episodes?.length)
+            row(tr("Episodes", "에피소드"), req.episodes.join(", "));
+          if (req.window)
+            row(
+              tr("Window", "구간"),
+              req.window.start_s + " – " + req.window.end_s + " s",
+            );
+          if (req.ttl)
+            row(
+              tr("Retention", "보관 기간"),
+              req.ttl.slice(0, -1) + tr(" idle days", "일 미사용 시 만료"),
+            );
+          const count = (n: number, en: string, ko: string) =>
+            n + (isKorean ? ko : " " + en + (n === 1 ? "" : "s"));
+          row(
+            tr("Verification", "해시 검사"),
+            size(est.source_bytes) +
+              " · " +
+              count(est.files, "file", "개 파일"),
+          );
+          row(
+            tr("Storage", "저장"),
+            est.max_output_bytes
+              ? tr("ZIP limit ", "ZIP 상한 ") +
+                  size(est.max_output_bytes) +
+                  " · " +
+                  size(est.free_bytes!) +
+                  tr(" free", " 여유")
+              : tr("References only", "참조만 저장"),
+          );
+          review.append(
             el(
               "p",
-              est.max_output_bytes
-                ? tr(
-                    "Decode and compress. ZIP limit ",
-                    "디코딩 및 압축. ZIP 상한 ",
-                  ) +
-                    size(est.max_output_bytes) +
-                    " · " +
-                    size(est.free_bytes!) +
-                    tr(" free", " 여유")
-                : tr(
-                    "Reference only. Original media stays in place.",
-                    "참조로 저장합니다. 원본 미디어는 그대로 유지됩니다.",
-                  ),
+              count(est.episodes, "recording", "개 녹화") +
+                " · " +
+                (est.max_output_bytes
+                  ? tr(
+                      "Decodes images and compresses on the owner.",
+                      "소유 머신에서 영상을 디코딩하고 압축합니다.",
+                    )
+                  : tr(
+                      "Original media stays in place.",
+                      "원본 미디어는 그대로 유지됩니다.",
+                    )),
             ),
           );
+          const detail = el("details");
+          detail.append(
+            el("summary", tr("Request details", "요청 상세")),
+            el("pre", JSON.stringify(req, null, 2)),
+          );
+          review.append(detail);
+        } else {
+          review.append(
+            el("strong", tr("Temporary Viewer changes", "뷰어 임시 변경")),
+            el("pre", JSON.stringify(result.request, null, 2)),
+          );
         }
-        review.append(
-          el("pre", JSON.stringify(plan?.request ?? result.request, null, 2)),
-        );
         stage(true);
         approve.textContent = plan
           ? tr("Start in background", "백그라운드 실행")

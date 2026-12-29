@@ -1,4 +1,4 @@
-"""Controller-local model preferences. No shell, inference, OAuth or SSH here.
+"""Controller-local model preferences and routing to scoped planning.
 
 Vendor catalogs are snapshots, not evidence of credentials or entitlement.
 Expose only normalized model IDs and supported effort options to the UI.
