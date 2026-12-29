@@ -14,6 +14,7 @@ dependencies = [
     "numcodecs<0.16",
     "pyyaml",
     "psutil",
+    "tiktoken>=0.9,<1",
     "opencv-python-headless",
     "huggingface-hub>=2.4,<3",
     "httpx",

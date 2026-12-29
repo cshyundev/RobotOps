@@ -6,6 +6,7 @@ from . import jobs
 
 POSITIONALS = {
     "commands": [],
+    "usage": [],
     "loader": [],
     "agent": [],
     "artifact": [],
@@ -95,6 +96,11 @@ def command_parser():
 
 
 def _scope_options(p, name):
+    if name == "usage":
+        from .usage import options
+
+        options(p)
+        return
     if name in ("release", "notifications"):
         from .cli_release import options
 

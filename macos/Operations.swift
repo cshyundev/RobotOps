@@ -144,7 +144,7 @@ func preview(_ args: [String]) -> String {
     process.executableURL = Runtime.python
     process.arguments = Runtime.cli + args
     process.currentDirectoryURL = cwd
-    process.environment = Runtime.environment
+    process.environment = Runtime.environment.merging(["ROBOTOPS_UI": "1"]) { _, v in v }
     process.standardInput = FileHandle.nullDevice
     for target in [out, err] { try Data().write(to: target) }
     let stdout = try FileHandle(forWritingTo: out)

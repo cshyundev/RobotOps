@@ -1,5 +1,6 @@
 import json
 import re
+import sqlite3
 import subprocess
 import sys
 from pathlib import Path
@@ -98,6 +99,9 @@ def _structured(a, target):
         if a.file
         else json.loads(a.json or "{}")
     )
+    from .usage_capture import structured
+
+    structured(body)
     if getattr(a, "all_machines", False):
         from .machines import aggregate
 
@@ -116,7 +120,19 @@ def _structured(a, target):
 def dispatch():
     parser, commands = command_parser()
     a = parser.parse_args()
+    from .usage_capture import cli
+
+    with cli(a):
+        _dispatch(a, parser, commands)
+
+
+def _dispatch(a, parser, commands):
     c = a.cmd
+    if c == "usage":
+        from .usage import execute
+
+        show(execute(a))
+        return
 
     target = getattr(a, "machine", None)
     if target is not None:
@@ -428,6 +444,7 @@ def main():
         KeyError,
         IndexError,
         RuntimeError,
+        sqlite3.Error,
         subprocess.SubprocessError,
         yaml.YAMLError,
     ) as ex:

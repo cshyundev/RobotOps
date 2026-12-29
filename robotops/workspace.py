@@ -707,6 +707,10 @@ def execute(action, request, *, web=False):
         or getattr(q, "loader", None) is not None
     ):
         raise ValueError("File selection requires the local CLI")
+    if action in ("usage-summary", "usage-history"):
+        from .usage_store import read
+
+        return read(action, q)
     if action == "tasks":
         return progress.query(q)
     if action == "cancel-task":

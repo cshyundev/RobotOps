@@ -12,7 +12,15 @@ from .jobs import list_jobs, select_jobs, status, submit
 from .planning import missing_model_packages
 from .review import issues, neighbors
 
-m = FastMCP("robotops")
+
+class ObservedMCP(FastMCP):
+    async def call_tool(self, name, arguments):
+        from .usage_capture import mcp
+
+        return await mcp(self, super().call_tool, name, arguments)
+
+
+m = ObservedMCP("robotops")
 
 
 @m.tool()
@@ -117,6 +125,8 @@ def workspace_query(
         "list",
         "tasks",
         "viewer-state",
+        "usage-summary",
+        "usage-history",
         "schema",
         "verify",
         "inspect",
@@ -150,6 +160,8 @@ def workspace_query(
                 "list",
                 "tasks",
                 "viewer-state",
+                "usage-summary",
+                "usage-history",
                 "verify",
                 "inspect",
                 "sample",
@@ -173,6 +185,8 @@ def workspace_query(
         "list",
         "tasks",
         "viewer-state",
+        "usage-summary",
+        "usage-history",
         "verify",
         "inspect",
         "sample",

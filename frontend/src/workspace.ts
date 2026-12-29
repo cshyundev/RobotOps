@@ -221,6 +221,8 @@ namespace Workspace {
           "manifest",
           "inspect",
           "tasks",
+          "usage-summary",
+          "usage-history",
           "primitive",
           "notifications",
           "release-list",
@@ -294,19 +296,22 @@ namespace Workspace {
   function shell(title: string, content: string, tabs = "", wide = false) {
     app.inert = false;
     const section =
-      location.hash === "#tasks"
-        ? "tasks"
-        : location.hash === "#machines"
-          ? "machines"
-          : location.hash.startsWith("#project")
-            ? "projects"
-            : location.hash.startsWith("#artifact")
-              ? "artifacts"
-              : "datasets";
+      location.hash === "#usage"
+        ? "usage"
+        : location.hash === "#tasks"
+          ? "tasks"
+          : location.hash === "#machines"
+            ? "machines"
+            : location.hash.startsWith("#project")
+              ? "projects"
+              : location.hash.startsWith("#artifact")
+                ? "artifacts"
+                : "datasets";
     app.innerHTML = `<div class="ws-side"><a class="ws-brand" href="#datasets"><span>◈</span> RobotOps</a>
  <small>${remoteMachine ? "REMOTE · " + html(remoteMachine) : "WORKSPACE"}</small>${link("projects", "▤　Projects", section === "projects" ? "chosen" : "")}${link("datasets", "▱　Datasets", section === "datasets" ? "chosen" : "")}
  ${link("artifacts", "◫　Artifacts", section === "artifacts" ? "chosen" : "")} <a href="workspace#machines" class="${section === "machines" ? "chosen" : ""}">▣　Machines</a>
  <a id="taskLink" href="#tasks" class="${section === "tasks" ? "chosen" : ""}">◷　${WorkspaceTasks.title}</a>
+ <a href="#usage" class="${section === "usage" ? "chosen" : ""}">◫　${AIUsage.title}</a>
  <div class="ws-foot">${link("settings", "⚙　" + ui("Settings"))}${remoteMachine ? '<a href="workspace">←　Local workspace</a>' : '<a href="./">↗　Viewer</a>'}<small>●　${remoteMachine ? "SSH · " + html(remoteMachine) : "LOCAL WORKSPACE"}</small></div></div>
  <div class="ws-body"><div class="ws-top"><strong>${remoteMachine ? chip("SSH · " + remoteMachine) + "　" : ""}${html(title)}</strong>${tabs}${btn("lifeAlerts", isKorean ? "알림" : "Alerts")}${Preferences.button}</div><div class="${wide ? "ws-wide" : "ws-content"}">${content}</div></div>`;
     Releases.attach();
@@ -2061,6 +2066,11 @@ namespace Workspace {
       routeKey = location.hash;
     }
     const [route, id, ep] = location.hash.slice(1).split("?")[0].split("/");
+    if (route === "usage") {
+      shell(AIUsage.title, '<div id="usageView"></div>');
+      AIUsage.attach(node("#usageView"), routeController.signal, api);
+      return;
+    }
     if (route === "tasks") {
       notice.textContent = "";
       shell(

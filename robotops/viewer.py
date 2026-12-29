@@ -366,7 +366,7 @@ def serve(
                             '<link rel="stylesheet" href="workspace.css"></head>',
                         ).replace(
                             "</body>",
-                            '<script src="tasks.js"></script><script src="workspace.js"></script></body>',
+                            '<script src="usage.js"></script><script src="tasks.js"></script><script src="workspace.js"></script></body>',
                         )
                     elif dynamic:
                         html = html.replace(
@@ -377,6 +377,7 @@ def serve(
                 if page in (
                     "workspace.js",
                     "tasks.js",
+                    "usage.js",
                     "workspace.css",
                     "preferences.css",
                     "preferences.js",

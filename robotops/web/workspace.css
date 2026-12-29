@@ -788,3 +788,74 @@ body {
   max-width: 9em;
   margin-top: 4px;
 }
+
+.usage-controls h1 {
+  margin: 0;
+}
+.usage-stats,
+.usage-bar,
+.usage-history summary {
+  display: grid;
+  align-items: center;
+  gap: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.usage-stats {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.usage-stats .ws-box {
+  margin: 0;
+  height: 100%;
+}
+.usage-stats strong {
+  display: block;
+  color: var(--mint);
+  font-size: clamp(18px, 2vw, 29px);
+  overflow-wrap: anywhere;
+}
+.usage-bar {
+  grid-template-columns: minmax(120px, 2fr) 3fr auto minmax(76px, 1fr);
+  padding-block: 5px;
+  overflow-wrap: anywhere;
+}
+.usage-bar progress {
+  width: 100%;
+  height: 9px;
+  accent-color: var(--mint);
+}
+.usage-bar b,
+.usage-history strong {
+  text-align: right;
+}
+.usage-history details + details {
+  border-top: 1px solid var(--edge);
+}
+.usage-history summary {
+  grid-template-columns: 1.6fr 1fr 1.3fr 0.7fr;
+  cursor: pointer;
+  padding: 10px 0;
+  overflow-wrap: anywhere;
+}
+.usage-history details p,
+.usage-history small {
+  overflow-wrap: anywhere;
+}
+.usage-history summary b::before {
+  content: "▸  ";
+  color: var(--mint);
+}
+.usage-history details[open] b::before {
+  content: "▾  ";
+}
+.usage-history span,
+.usage-history time,
+#usageView small {
+  color: var(--muted);
+  font-size: 12px;
+}
+@media (max-width: 940px) {
+  .usage-stats,
+  .usage-history summary {
+    grid-template-columns: 1fr 1fr;
+  }
+}

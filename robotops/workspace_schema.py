@@ -4,6 +4,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from .usage_store import Query as UsageQuery
+
 Id = Annotated[str, Field(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$")]
 Ref = Annotated[str, Field(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}@r[1-9][0-9]*$")]
 Title = Annotated[str, Field(min_length=1, max_length=160, pattern=r"\S")]
@@ -394,6 +396,8 @@ ACTIONS = {
     **LIFE,
     "list": Overview,
     "viewer-state": ViewerState,
+    "usage-summary": UsageQuery,
+    "usage-history": UsageQuery,
     "tasks": Tasks,
     "cancel-task": CancelTask,
     "remember-view": RememberView,
@@ -427,6 +431,8 @@ READ = frozenset(
         *LIFE_READ,
         "list",
         "viewer-state",
+        "usage-summary",
+        "usage-history",
         "tasks",
         "loaders",
         "loader-schema",

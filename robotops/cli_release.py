@@ -76,6 +76,9 @@ def execute(a):
     elif op in CHANGES:
         action = "retention"
         body["operation"] = op
+    from .usage_capture import structured
+
+    structured(body)
     if a.machine:
         from .machines import request
 

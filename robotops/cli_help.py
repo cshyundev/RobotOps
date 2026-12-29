@@ -25,6 +25,7 @@ def release():
 
 GROUPS = {
     "Getting started": {
+        "usage": "Review local AI usage, configure capture and ingest provider counters",
         "commands": "Show commands and options as JSON",
         "doctor": "Inspect installation, paths and models",
         "selftest": "Test in a temporary workspace",
@@ -88,6 +89,7 @@ GROUPS = {
 DESCRIPTIONS = {name: text for group in GROUPS.values() for name, text in group.items()}
 
 NOTES = {
+    "usage": "robotctl usage summary --days 7 · robotctl usage history --limit 5 · robotctl usage import --format openai --file events.jsonl · robotctl usage configure --tracking off",
     "machine": "robotctl machine schema · robotctl machine list · robotctl machine inventory",
     "artifact": "robotctl artifact schema · robotctl artifact search · robotctl artifact gc --dry-run",
     "release": "robotctl release create --file recipe.json --ttl 7d · robotctl release cleanup --dry-run · robotctl release delete-plan train@r1",
