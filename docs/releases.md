@@ -2,6 +2,8 @@
 
 A release fixes source hashes, parent digests, selections and annotations. Projects share exact IDs. Retention, storage receipts and use dates can change independently. Source registrations are protected. **Keep original bytes available.**
 
+For planned background work, use [Agent or data_operation](agent-plans.md). The following direct commands still run synchronously.
+
 ## From source to subset
 
 1. Choose one owner. Verify all parents live. Keep machine, owner UUID, release ID and digest together. All sources must share one OS device identity. Separate mounts can differ. No automatic transfers.
