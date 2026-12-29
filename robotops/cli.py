@@ -159,6 +159,20 @@ def _dispatch(a, parser, commands):
     elif c == "assistant":
         from .assistant import execute
 
+        if a.action == "propose":
+            if a.provider or a.model or a.effort or not (a.file or a.json):
+                raise ValueError(
+                    "Use --file or --json with selection, prompt, scope and inputs or viewer"
+                )
+            body = (
+                (json.load(sys.stdin) if a.file == "-" else read(a.file))
+                if a.file
+                else json.loads(a.json)
+            )
+            show(execute(a.action, body))
+            return
+        if a.file or a.json:
+            raise ValueError("Use --file or --json only with propose")
         show(
             execute(
                 a.action,

@@ -427,6 +427,35 @@ def test_loopback_ssh(isolated):
         assert status == "completed"
         assert "audit" in execute("logs", req)["text"]
         assert not (root / "client" / "jobs" / job["id"]).exists()
+        from robotops.tools import data_operation
+
+        plan = data_operation(
+            "op-plan",
+            dict(
+                operation="derive",
+                request=dict(dataset="subset", title="Subset", parents=["demo@r1"]),
+            ),
+            machine="desk",
+        )
+        task = data_operation(
+            "op-submit",
+            dict(plan=plan["plan"], confirm=plan["confirm"]),
+            machine="desk",
+        )
+        execute("disconnect", TARGET)
+        execute("connect", TARGET)
+        for _ in range(80):
+            item = data_operation("tasks", dict(id=task["id"]), machine="desk")[
+                "items"
+            ][0]
+            if item["status"] == "completed":
+                break
+            time.sleep(0.1)
+        assert item["release"] == "subset@r1", item
+        assert all(
+            row["dataset"] != "subset"
+            for row in workspace.execute("list", {})["dataset"]
+        )
         t = machines.session("desk")
         subprocess.check_call(
             [str(launcher), "machine", "disconnect", "--json", json.dumps(TARGET)]

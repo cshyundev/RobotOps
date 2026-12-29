@@ -327,6 +327,32 @@ var Live;
         if (prev.playback.playing)
             play();
     }
+    function context() {
+        if (!surface || !e)
+            return;
+        return {
+            frame: i,
+            frames: n,
+            clock: e.clock,
+            signals: Signals.dimensions(),
+            cameras: e.cameras,
+            paths: Object.keys(e.paths),
+            available: surface.available,
+            display: settings(),
+        };
+    }
+    Live.context = context;
+    async function adjust(request, target) {
+        if (viewer !== target.viewer)
+            throw Error("Viewer changed. Request a new plan.");
+        await change({
+            action: "adjust",
+            request,
+            expected_revision: target.expected_revision,
+            deadline: Date.now() + 3000,
+        });
+    }
+    Live.adjust = adjust;
     async function change(cmd) {
         check(cmd.deadline, cmd.expected_revision);
         if (changing)
@@ -354,6 +380,27 @@ var Live;
                 case "playback":
                     transport(cmd.request, cmd.action === "play" || !!anim);
                     break;
+                case "adjust": {
+                    const q = cmd.request;
+                    if (q.patch)
+                        validate(q.patch);
+                    const row = q.seek ? seek(q.seek.frame, q.seek.time) : undefined;
+                    try {
+                        if (q.patch)
+                            display(q.patch);
+                        if (row !== undefined) {
+                            stop(false);
+                            setFrame(row);
+                        }
+                        if (q.playback || q.transport)
+                            transport(q.playback ?? {}, q.transport ? q.transport === "play" : !!anim);
+                    }
+                    catch (err) {
+                        await restore(prev, cmd.deadline);
+                        throw err;
+                    }
+                    break;
+                }
                 case "patch":
                     validate(cmd.request);
                     try {

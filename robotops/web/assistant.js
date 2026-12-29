@@ -1,7 +1,7 @@
 // Generated from frontend/src/assistant.ts. Run npm run build in frontend.
 "use strict";
 // Selection lives on the controller, even when the visible source is remote.
-// This boundary never starts an agent, submits prompts or changes vendor settings.
+// The model picker hands off to a separate review step for explicit requests.
 var Assistant;
 (function (Assistant) {
     const tr = (en, ko) => (isKorean ? ko : en);
@@ -35,7 +35,7 @@ var Assistant;
         close.ariaLabel = ui("Close");
         close.onclick = () => dialog.close();
         bar.append(title, el("span", undefined, "space"), close);
-        const note = el("p", tr("Set the model for local handoff. No request is sent.", "로컬 전달용 모델을 설정합니다. AI에 요청을 보내지 않습니다."));
+        const note = el("p", tr("Choose a model for one task or copy context to your agent.", "작업에 사용할 모델을 선택하거나 에이전트에 전달할 맥락을 복사하세요."));
         const tabs = el("div", undefined, "agent-providers");
         function field(label, id) {
             const box = el("label", label), control = el("select");
@@ -54,7 +54,11 @@ var Assistant;
         const handoff = el("button", tr("Copy context", "맥락 복사"));
         handoff.id = "agentCopy";
         handoff.title = tr("Copy selected agent, IDs, row and view settings. No media or private URLs.", "모델, ID, 행, 뷰 설정을 복사합니다. 미디어와 비공개 URL은 제외합니다.");
-        actions.append(reset, el("span", undefined, "space"), handoff, save);
+        const plan = el("button", tr("Plan a task", "작업 계획"), "agent-save");
+        plan.id = "agentPlan";
+        plan.hidden = !location.pathname.endsWith("/workspace") && !Live.direct;
+        save.classList.remove("agent-save");
+        actions.append(reset, el("span", undefined, "space"), handoff, save, plan);
         const detail = el("div", undefined, "agent-detail"), source = el("small");
         detail.append(source, refresh);
         dialog.append(bar, note, tabs, m.box, f.box, detail, status, actions);
@@ -67,7 +71,7 @@ var Assistant;
             tabs.append(b);
         }
         function disabled(state) {
-            save.disabled = handoff.disabled = state || !model.value;
+            plan.disabled = save.disabled = handoff.disabled = state || !model.value;
             refresh.disabled = state;
             reset.hidden = !saved;
             reset.disabled = state;
@@ -85,7 +89,7 @@ var Assistant;
             }
             disabled(false);
             if (!allowDefault)
-                save.disabled = handoff.disabled = true;
+                plan.disabled = save.disabled = handoff.disabled = true;
         }
         function warn(message) {
             status.textContent = message;
@@ -176,6 +180,11 @@ var Assistant;
             model: model.value,
             effort: effort.value || null,
         });
+        plan.onclick = () => {
+            const selected = choice();
+            dialog.close();
+            Proposal.open(selected);
+        };
         reset.onclick = async () => {
             try {
                 disabled(true);

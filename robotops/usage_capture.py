@@ -232,6 +232,7 @@ def cli(args):
     if (
         os.getenv("ROBOTOPS_UI") == "1"
         or args.cmd in SKIP
+        or (args.cmd == "assistant" and action == "propose")
         or (args.cmd == "verify" and args.signals is not None)
         or (args.cmd == "machine" and action == "serve")
         or (args.cmd == "workspace" and action in READS)

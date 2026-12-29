@@ -5,6 +5,9 @@ var WorkspaceTasks;
 (function (WorkspaceTasks) {
     const tr = (en, ko) => (isKorean ? ko : en);
     const labels = {
+        waiting: tr("Waiting for data worker", "데이터 작업 대기"),
+        checking: tr("Checking inputs", "입력 확인"),
+        publishing: tr("Preparing release", "릴리즈 준비"),
         running: tr("Running", "진행 중"),
         preparing: tr("Preparing", "준비 중"),
         cancelling: tr("Cancelling", "취소 중"),

@@ -16,6 +16,7 @@ def handle_post(handler, dynamic):
         "/assistant/list",
         "/assistant/select",
         "/assistant/reset",
+        "/assistant/propose",
     )
     origin = "http://" + handler.headers.get("Host", "")
     local = {

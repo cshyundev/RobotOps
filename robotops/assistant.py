@@ -181,6 +181,10 @@ def status(selection, models, state):
 
 def execute(action, body):
     path = util.STATE / "assistant.json"
+    if action == "propose":
+        from .agent_planner import propose
+
+        return propose(body)
     if action == "reset":
         Request.model_validate(body)
         _write(path, {})
@@ -230,7 +234,10 @@ def _write(path, value):
 
 
 def options(p):
-    p.add_argument("action", choices=["list", "select", "reset"])
+    p.add_argument("action", choices=["list", "select", "reset", "propose"])
+    src = p.add_mutually_exclusive_group()
+    src.add_argument("--file", help="Proposal request JSON or - for stdin")
+    src.add_argument("--json", help="Proposal request as JSON")
     p.add_argument("--provider", choices=PROVIDERS)
     p.add_argument(
         "--model",

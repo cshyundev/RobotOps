@@ -346,7 +346,40 @@ namespace Live {
     setFrame(prev.frame);
     if (prev.playback.playing) play();
   }
+  export type Adjustment = {
+    patch?: Partial<Display>;
+    seek?: { frame?: number; time?: number };
+    playback?: PlayOptions;
+    transport?: "play" | "pause";
+  };
+  export function context() {
+    if (!surface || !e) return;
+    return {
+      frame: i,
+      frames: n,
+      clock: e.clock,
+      signals: Signals.dimensions(),
+      cameras: e.cameras,
+      paths: Object.keys(e.paths),
+      available: surface.available,
+      display: settings(),
+    };
+  }
+  export async function adjust(
+    request: Adjustment,
+    target: NonNullable<ReturnType<typeof binding>>,
+  ) {
+    if (viewer !== target.viewer)
+      throw Error("Viewer changed. Request a new plan.");
+    await change({
+      action: "adjust",
+      request,
+      expected_revision: target.expected_revision,
+      deadline: Date.now() + 3000,
+    });
+  }
   type Operation = { expected_revision?: number | null; deadline: number } & (
+    | { action: "adjust"; request: Adjustment }
     | { action: "seek"; request: { frame?: number; time?: number } }
     | { action: "play" | "playback"; request: PlayOptions }
     | { action: "pause" | "undo" | "inspect"; request: object }
@@ -381,6 +414,27 @@ namespace Live {
         case "playback":
           transport(cmd.request, cmd.action === "play" || !!anim);
           break;
+        case "adjust": {
+          const q = cmd.request;
+          if (q.patch) validate(q.patch);
+          const row = q.seek ? seek(q.seek.frame, q.seek.time) : undefined;
+          try {
+            if (q.patch) display(q.patch);
+            if (row !== undefined) {
+              stop(false);
+              setFrame(row);
+            }
+            if (q.playback || q.transport)
+              transport(
+                q.playback ?? {},
+                q.transport ? q.transport === "play" : !!anim,
+              );
+          } catch (err) {
+            await restore(prev, cmd.deadline);
+            throw err;
+          }
+          break;
+        }
         case "patch":
           validate(cmd.request);
           try {

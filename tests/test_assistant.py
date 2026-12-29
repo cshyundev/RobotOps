@@ -215,3 +215,177 @@ def test_agent_picker(prefs):
     finally:
         proc.terminate()
         proc.wait(timeout=8)
+
+
+def test_proposal_cli_boundaries(prefs, tmp_path, monkeypatch):
+    from robotops import agent_planner
+
+    monkeypatch.setenv("OPENAI_API_KEY", "placeholder")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "placeholder")
+    programs = []
+    for vendor, model in (("codex", "model-a"), ("claude", "new")):
+        fake = tmp_path / vendor
+        fake.write_text(
+            f"#!{sys.executable}\n"
+            + """
+import json, os,sys
+args=sys.argv[1:]
+assert "--effort" in args and "high" in args
+assert not os.getenv("OPENAI_API_KEY") and not os.getenv("ANTHROPIC_API_KEY")
+assert not os.listdir(".")
+assert "PRIVATE" not in sys.stdin.read()
+assert "--tools" in args or "read-only" in args
+print(json.dumps({"dataset":"hands","title":"Hands","catalog_ids":["clip"]}))
+"""
+        )
+        fake.chmod(0o700)
+        programs.append(str(fake))
+        monkeypatch.setattr(agent_planner, "_program", lambda name: programs[-1])
+        body = dict(
+            prompt="Register clip",
+            scope="register",
+            inputs=["clip"],
+            selection=dict(provider=vendor, model=model, effort="high"),
+        )
+        assert execute("propose", body)["request"]["dataset"] == "hands"
+        with pytest.raises(ValueError, match="approved"):
+            execute("propose", body | dict(inputs=["other"]))
+        with pytest.raises(ValueError, match="model"):
+            execute(
+                "propose", body | dict(selection=dict(provider=vendor, model="missing"))
+            )
+    monkeypatch.setattr(
+        agent_planner, "_local", lambda *_: b'{"path":"/tmp","dataset":"x","title":"X"}'
+    )
+    with pytest.raises(ValueError, match="Invalid"):
+        execute("propose", body)
+    assert not (util.STATE / "workspace/catalog.sqlite").exists()
+
+
+def test_ollama_proposal(prefs, monkeypatch):
+    class Handler(BaseHTTPRequestHandler):
+        def send(self, obj):
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(json.dumps(obj).encode())
+
+        def do_GET(self):
+            self.send(dict(models=[dict(name="local")]))
+
+        def do_POST(self):
+            doc = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            if self.path == "/api/show":
+                self.send({"thinking": {"values": [True, False]}})
+                return
+            assert self.path == "/api/chat" and not doc["think"] and not doc["stream"]
+            assert "secrets" not in doc["messages"][0]["content"]
+            self.send(dict(message=dict(content='{"seek":{"frame":3}}')))
+
+    with HTTPServer(("127.0.0.1", 0), Handler) as server:
+        monkeypatch.setattr(assistant, "OLLAMA_PORT", server.server_port)
+        worker = threading.Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        try:
+            body = dict(
+                selection=dict(provider="ollama", model="local", effort="off"),
+                scope="viewer",
+                viewer=dict(frames=5),
+                prompt="Show row 3",
+            )
+            assert execute("propose", body)["request"] == dict(seek=dict(frame=3))
+            with pytest.raises(ValueError, match="context"):
+                execute("propose", body | dict(viewer=dict(secrets="secret")))
+        finally:
+            server.shutdown()
+            worker.join()
+
+
+def test_agent_review_and_run(prefs, tmp_path, monkeypatch):
+    import numpy as np
+
+    from robotops.workspace import execute as ws
+
+    pw = pytest.importorskip("playwright.sync_api")
+    src = tmp_path / "clip.npz"
+    np.savez(src, t=np.arange(12) / 4, grip=np.arange(12.0), reward=np.arange(12.0))
+    util.write(util.STATE / "sources.json", dict(clip=str(src)))
+    executable = tmp_path / "codex"
+    executable.write_text(
+        f"#!{sys.executable}\n"
+        + """
+import sys,json
+prompt=sys.stdin.read()
+result={"dataset":"raw","title":"Raw","catalog_ids":["clip"]}
+if "trim video" in prompt:
+    result={"dataset":"short","title":"Short","parents":["raw@r1"],"window":{"start_s":0,"end_s":2}}
+if "overlay" in prompt:
+    result={"seek":{"frame":5},"patch":{"tree":"signal","charts":{"signal":{"series":[{"signal":"grip"},{"signal":"reward"}]}}}}
+print(json.dumps(result))
+"""
+    )
+    executable.chmod(0o700)
+    monkeypatch.setenv("PATH", str(tmp_path) + os.pathsep + os.environ["PATH"])
+    proc = subprocess.Popen(
+        [
+            sys.executable,
+            "-m",
+            "robotops.cli",
+            "view",
+            "--workspace",
+            "--no-open",
+            "--port",
+            "0",
+        ],
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        url = proc.stdout.readline().strip()
+        with pw.sync_playwright() as playwright:
+            browser = playwright.chromium.launch()
+            page = browser.new_page()
+            page.set_default_timeout(7000)
+            errors = []
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.goto(url + "#datasets")
+
+            def propose(scope, prompt):
+                page.click(".ws-top .agent-button")
+                page.select_option("#agentModel", "model-a")
+                page.click("#agentPlan")
+                page.select_option("#agentScope", scope)
+                if scope != "viewer":
+                    page.locator(".proposal-options input").first.check()
+                page.fill("#agentPrompt", prompt)
+                page.click("#agentGenerate")
+                page.wait_for_selector("#agentApprove")
+
+            for count, action, prompt in [
+                (1, "register", "use clip"),
+                (2, "derive", "trim video"),
+            ]:
+                propose(action, prompt)
+                assert len(ws("list", {})["release"]) == count - 1
+                page.click("#agentApprove")
+                page.wait_for_selector("#agentRequest a")
+                for _ in range(150):
+                    if len(ws("list", {})["release"]) == count:
+                        break
+                    page.wait_for_timeout(40)
+                assert len(ws("list", {})["release"]) == count
+                page.keyboard.press("Escape")
+            page.goto(url + "#data/short@r1")
+            page.wait_for_selector("#board .ws-pane")
+            propose("viewer", "overlay both signals, show frame 5")
+            assert page.evaluate("i") == 0
+            page.click("#agentApprove")
+            page.wait_for_selector("#liveUndo")
+            assert page.evaluate("i") == 5
+            assert page.evaluate("Signals.settings().signal.series.length") == 2
+            page.click("#liveUndo")
+            assert page.evaluate("i") == 0
+            assert not errors
+            browser.close()
+    finally:
+        proc.terminate()
+        proc.wait(timeout=6)
