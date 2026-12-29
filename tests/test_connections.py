@@ -78,6 +78,7 @@ def test_mcp(tmp_path, monkeypatch):
                     "list_issues",
                     "artifact_query",
                     "artifact_stage",
+                    "viewer_control",
                     "workspace_query",
                     "workspace_edit",
                     "machine_query",

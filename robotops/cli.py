@@ -152,6 +152,10 @@ def _dispatch(a, parser, commands):
         from .cli_release import execute
 
         show(execute(a))
+    elif c == "viewer":
+        from .live_viewer import run
+
+        show(run(a))
     elif c == "assistant":
         from .assistant import execute
 

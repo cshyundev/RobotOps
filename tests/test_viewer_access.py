@@ -86,3 +86,29 @@ def test_machine_actions_require_session_and_origin(viewer):
             ).status_code
             == 403
         )
+
+
+def test_live_browser_boundary(viewer):
+    client, url, origin = viewer
+    base = url.removesuffix("workspace") + "live/"
+    headers = {"Origin": origin, "X-RobotOps-Workspace": "1"}
+    payload = {"tab": "a" * 32}
+    assert client.post(base + "leave", json=payload, headers=headers).status_code == 200
+    for more in [
+        {"Origin": "null"},
+        {"X-RobotOps-Workspace": "0"},
+        {"X-RobotOps-Machine": "peer"},
+    ]:
+        assert (
+            client.post(
+                base + "leave", json=payload, headers=headers | more
+            ).status_code
+            == 403
+        )
+    assert client.post(base + "seek", json=payload, headers=headers).status_code == 403
+    assert (
+        client.post(
+            base + "poll", json=payload | {"action": "play"}, headers=headers
+        ).status_code
+        == 422
+    )

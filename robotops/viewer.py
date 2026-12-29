@@ -386,6 +386,8 @@ def serve(
                     "preferences.css",
                     "preferences.js",
                     "assistant.js",
+                    "live.js",
+                    "capture.js",
                     "locale.js",
                     "style.css",
                     "app.js",
@@ -612,7 +614,10 @@ def serve(
             except Exception as ex:
                 self.send(dict(error=str(ex)), code=422)
 
+    from .live_viewer import Broker
+
     server = ViewerServer(port, HTTP, peer)
+    server.live = None if peer else Broker()
     url = f"http://127.0.0.1:{server.server_port}{server.prefix}"
     if workspace or machine or view:
         url += "workspace"
@@ -631,5 +636,7 @@ def serve(
     try:
         server.serve_forever()
     finally:
+        if server.live:
+            server.live.close()
         server.server_close()
         playback.close()

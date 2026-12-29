@@ -9,6 +9,7 @@ from .checks import validate
 from .data import catalog, load
 from .hub import MODELS
 from .jobs import list_jobs, select_jobs, status, submit
+from .live_protocol import Action as ViewerAction
 from .planning import missing_model_packages
 from .review import issues, neighbors
 
@@ -21,6 +22,25 @@ class ObservedMCP(FastMCP):
 
 
 m = ObservedMCP("robotops")
+
+
+@m.tool()
+def viewer_control(
+    action: ViewerAction,
+    viewer: str | None = None,
+    expected_revision: StrictInt | None = None,
+    request: dict | None = None,
+):
+    """Local display only. List, then inspect by viewer. Pass viewer + expected_revision for all other actions. Seek {frame} or {time}, play/playback {start,end,loop,speed}, patch {tree,charts,camera,layers}, apply ViewSpec, undo. Capture returns an image, only on request. Reinspect on conflict."""
+    from .live_viewer import execute, jpeg
+
+    result = execute(action, viewer, expected_revision, request)
+    if action == "capture":
+        from mcp.server.fastmcp import Image
+
+        image = Image(data=jpeg(result), format="jpeg")
+        return [result, image]
+    return result
 
 
 @m.tool()

@@ -9,6 +9,7 @@ POSITIONALS = {
     "usage": [],
     "loader": [],
     "agent": [],
+    "viewer": [],
     "assistant": [],
     "artifact": [],
     "workspace": [],
@@ -120,6 +121,10 @@ def _scope_options(p, name):
             action="store_true",
             help="Execute reviewed Python code with your account permissions during prepare",
         )
+    if name == "viewer":
+        from .live_protocol import options
+
+        options(p)
     if name == "assistant":
         from .assistant import options
 
