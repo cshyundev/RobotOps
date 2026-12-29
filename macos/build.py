@@ -73,6 +73,7 @@ def bundle_python(tmp, resources, rust):
     )
     run("uv", "build", "--wheel", "--out-dir", tmp)
     (wheel,) = tmp.glob("robotops_local-*.whl")
+    run(sys.executable, "tools/distribution.py", "--wheel", wheel)
     with zipfile.ZipFile(wheel) as archive:
         archive.extractall(packages)
     # The remote CLI stages a whitelisted source tree from the package parent.
@@ -139,6 +140,13 @@ def build(tmp, rust):
     run("xcrun", "swift", "macos/Icon.swift", icons)
     run("iconutil", "-c", "icns", icons, "-o", resources / "RobotOps.icns")
     bundle_python(tmp, resources, rust)
+    run(
+        sys.executable,
+        "tools/distribution.py",
+        "--stage",
+        resources,
+        *(["--rust"] if rust else []),
+    )
     run("codesign", "--force", "--sign", "-", "--timestamp=none", app)
     run("codesign", "--verify", "--deep", "--strict", app)
     return app

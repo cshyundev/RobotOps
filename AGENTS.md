@@ -31,6 +31,11 @@
 | Performance | Same inputs and settings, end-to-end cost including copies | Output parity, sample count, cache conditions, latency distribution and memory |
 | macOS | Swift owns windows, file selection, downloads and child lifetimes. Keep signed bundle immutable. For local delivery run `python macos/build.py --install --rust` (omit `--rust` if unavailable). Keep one stable installed app, same directory and state. Remove disposable test bundles. | Signature, Finder launch, workspace, open, restart, quit, server cleanup, Operations in disposable queue |
 
+## Licensing
+
+- MITNC-1.0 covers original material. Preserve upstream terms. Review dependency, asset, model revision and codec changes at the exact version. Never grant local model approval on someone else's behalf.
+- Run [distribution checks](docs/licensing.md) on lock changes and before shipping. Check actual binaries, notices, source obligations and exports. Keep weights and private data out of builds.
+
 ## Release
 
 - SemVer. Before 1.0 bump minor for capabilities or breaking changes, patch for compatible fixes. Flag breaks with migration notes. After 1.0 bump major for breaks. Documentation alone needs no bump.

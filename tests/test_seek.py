@@ -12,6 +12,7 @@ def movie(p, stamps):
         stream = container.add_stream("mpeg4", rate=30)
         stream.cctx.width, stream.cctx.height = 64, 48
         stream.cctx.pix_fmt = "yuv420p"
+        # Keep backward probes between keyframes even on solid-color cuts.
         stream.cctx.options = {"g": "18", "bf": "2", "sc_threshold": "1000000000"}
         for i, pts in enumerate(stamps):
             a = np.full((48, 64, 3), i * 4, np.uint8)

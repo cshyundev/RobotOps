@@ -2,6 +2,8 @@
 
 Run commands from the project root unless a block changes directories. The launcher uses uv and Python 3.12. Model packages and weights are optional. See [adapters](primitive-loaders.md), [validation rules](reference/validation.ko.md) and [build prerequisites](../macos/README.md#build-and-verify).
 
+See [video build and distribution checks](licensing.md) before installing from source or changing dependencies.
+
 ## Where changes belong
 
 | Concern | Source of truth |

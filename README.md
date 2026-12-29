@@ -45,6 +45,6 @@ Codex, Claude Code, GitHub Copilot and Cursor can use the [same CLI or MCP tools
 
 ## License
 
-RobotOps is source-available under [MITNC-1.0](LICENSE). Section 2 restricts Anthropic and related parties. Independent users can choose their own tools for their own non-Anthropic purposes under `2(c). Preserve the notice and exclusion when sharing copies or derivatives.
+RobotOps is source-available under [MITNC-1.0](LICENSE). Section 2 restricts Anthropic and related parties. Independent users can choose their own tools for their own non-Anthropic purposes under Section 2(c). Preserve the notice and exclusion when sharing copies or derivatives.
 
 [Third-party software and models](THIRD_PARTY_NOTICES.md) retain their own terms. Using RobotOps grants no rights to someone else's recordings, weights or results.
