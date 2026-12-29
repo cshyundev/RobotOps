@@ -122,7 +122,7 @@ private final class RobotOps: NSObject, NSApplicationDelegate, WKNavigationDeleg
     ).target = self
     file.addItem(withTitle: "Show Workspace", action: #selector(workspace), keyEquivalent: "3")
       .target = self
-    file.addItem(withTitle: "Show Viewer", action: #selector(library), keyEquivalent: "l").target =
+    file.addItem(withTitle: "Browse Recordings", action: #selector(library), keyEquivalent: "l").target =
       self
     file.addItem(
       withTitle: "Open in Browser", action: #selector(openBrowser), keyEquivalent: "b"
@@ -144,7 +144,7 @@ private final class RobotOps: NSObject, NSApplicationDelegate, WKNavigationDeleg
   private let tools: [(String, String, Selector)] = [
     ("Workspace", "square.grid.2x2", #selector(workspace)),
     ("Operations", "slider.horizontal.3", #selector(showOperations)),
-    ("Open", "folder", #selector(pick)), ("Viewer", "books.vertical", #selector(library)),
+    ("Open", "folder", #selector(pick)),
     ("Open in Browser", "safari", #selector(openBrowser)),
     ("Reload", "arrow.clockwise", #selector(refresh)),
   ]
@@ -281,7 +281,7 @@ private final class RobotOps: NSObject, NSApplicationDelegate, WKNavigationDeleg
     progress.stopAnimation(nil)
     web.isHidden = true
     stack.isHidden = false
-    status.stringValue = message + "\n\nChoose Open, Viewer or Workspace to continue."
+    status.stringValue = message + "\n\nChoose Open or Workspace to continue."
     if smoke {
       fputs(message + "\n", stderr)
       exit(1)

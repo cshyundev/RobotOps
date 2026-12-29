@@ -22,7 +22,7 @@ Keep one `RobotOps.app` at its current path. Quit and finish jobs using the bund
 | Viewer | ⌘1 | Return to the recording without closing Operations. |
 | Open in Browser | ⌘B | Open the current local Viewer or Workspace URL in the default browser. |
 | Open | ⌘O | Choose an NPZ, HDF5, MP4 or Parquet file, a Zarr store, a supported LeRobot root, or a folder of recordings. |
-| Viewer | ⌘L | Return to the catalog and its registration diagnostics. |
+| Browse Recordings | ⌘L | Return to the catalog and its registration diagnostics. |
 | Reload | ⌘R | Restart the local viewer and reopen the current source. This resets the playhead. |
 | Quit | ⌘Q | Close the window and stop its local server. Closing the last window also quits. |
 
@@ -30,7 +30,7 @@ Keep the app running and the browser address private. Reloading the backend or c
 
 ## Results
 
-Open **Projects → Experiments & runs → Outputs**. Verify before **Share with project**. The [Artifacts index](../docs/artifacts.md) covers all projects. **AI usage** shows [tool traffic](../docs/ai-usage.md).
+Open **Projects → select project → Outputs**. Verify before **Share with project**. The [Artifacts index](../docs/artifacts.md) covers all projects. **Settings → AI usage** shows [tool traffic](../docs/ai-usage.md).
 
 ## Operations
 
