@@ -79,7 +79,7 @@ The app starts a private Python process on a random IPv4 loopback port. It uses 
 
 ## Build and verify
 
-On an Apple silicon Mac, install Xcode Command Line Tools with a macOS 15 or newer SDK, uv and a managed Python 3.12. Run these commands from the repository root in a logged-in desktop session. The initial build may need network access.
+On an Apple silicon Mac, install Xcode Command Line Tools with a macOS 15 or newer SDK, pkg-config, uv and a managed Python 3.12. First sync compiles [the pinned video library](../docs/licensing.md#video-build). Run these commands from the repository root in a logged-in desktop session. The initial build may need network access.
 
 ```sh
 uv python install 3.12

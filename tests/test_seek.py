@@ -9,10 +9,10 @@ from robotops.data import video_frame
 
 def movie(p, stamps):
     with av.open(str(p), mode="w") as container:
-        stream = container.add_stream("libx264", rate=30)
+        stream = container.add_stream("mpeg4", rate=30)
         stream.cctx.width, stream.cctx.height = 64, 48
         stream.cctx.pix_fmt = "yuv420p"
-        stream.cctx.options = {"g": "12", "bf": "2"}
+        stream.cctx.options = {"g": "18", "bf": "2", "sc_threshold": "1000000000"}
         for i, pts in enumerate(stamps):
             a = np.full((48, 64, 3), i * 4, np.uint8)
             f = av.VideoFrame.from_ndarray(a, format="rgb24")

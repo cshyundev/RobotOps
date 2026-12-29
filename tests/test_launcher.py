@@ -6,11 +6,18 @@ import subprocess
 from pathlib import Path
 
 
+def copy_launcher(root, script):
+    (root / "video").mkdir()
+    for name in ("backend.py", "pyproject.toml"):
+        (root / "video" / name).write_text("fixture")
+    shutil.copy2(Path(__file__).resolve().parents[1] / "robotctl", script)
+
+
 def test_portable_launcher(tmp_path):
     root = tmp_path / "project with spaces"
     root.mkdir()
     script = root / "robotctl"
-    shutil.copy2(Path(__file__).resolve().parents[1] / "robotctl", script)
+    copy_launcher(root, script)
     (root / "uv.lock").write_text("lock one")
     (root / "pyproject.toml").write_text("metadata")
     link = tmp_path / "run"
@@ -103,7 +110,7 @@ def test_optional_upgrade_is_retryable_and_cannot_hide_required_failures(tmp_pat
     root = tmp_path / "offline install"
     root.mkdir()
     ctl = root / "robotctl"
-    shutil.copy2(Path(__file__).resolve().parents[1] / "robotctl", ctl)
+    copy_launcher(root, ctl)
     (root / "uv.lock").write_text("lock")
     (root / "pyproject.toml").write_text("project")
     uv = tmp_path / "uv"
@@ -180,7 +187,7 @@ def test_source_launcher_is_independent_of_neighboring_interpreters(tmp_path):
     root = tmp_path / "outputs/project"
     root.mkdir(parents=True)
     script = root / "robotctl"
-    shutil.copy2(Path(__file__).resolve().parents[1] / "robotctl", script)
+    copy_launcher(root, script)
     for name in ("uv.lock", "pyproject.toml"):
         (root / name).touch()
     neighbor = tmp_path / "work/env"

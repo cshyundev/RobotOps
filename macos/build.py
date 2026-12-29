@@ -81,6 +81,9 @@ def bundle_python(tmp, resources, rust):
         shutil.copy2(ROOT / name, packages / name)
     for name in ("uv.lock", "pyproject.toml"):
         shutil.copy2(ROOT / name, packages / name)
+    (packages / "video").mkdir()
+    for name in ("backend.py", "pyproject.toml"):
+        shutil.copy2(ROOT / "video" / name, packages / "video" / name)
     if rust:
         run(deps / "bin/python", "native/build.py")
         (extension,) = (ROOT / "robotops").glob("_robotops_native.cpython-312-*.so")

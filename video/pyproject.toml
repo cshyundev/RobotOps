@@ -1,0 +1,15 @@
+[project]
+name = "av"
+version = "19.1.0+robotops.1"
+requires-python = ">=3.12,<3.13"
+
+[build-system]
+build-backend = "backend"
+backend-path = ["."]
+requires = [
+    "setuptools==84.2.1", "cython==3.3.2", "wheel==0.48.0", "packaging==26.4",
+    "meson==1.13.1", "ninja==1.13.2", "patchelf==0.17.2.4; sys_platform=='linux'",
+]
+
+[tool.uv]
+cache-keys = [{ file = "pyproject.toml" }, { file = "backend.py" }]

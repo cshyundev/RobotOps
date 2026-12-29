@@ -73,10 +73,11 @@ def _sources(root):
     from .evidence import NOTICES
 
     package = root / "robotops"
+    required = (*NOTICES, "video/backend.py", "video/pyproject.toml")
     paths = [
         root / "pyproject.toml",
         root / "uv.lock",
-        *(root / name for name in NOTICES),
+        *(root / name for name in required),
         *package.glob("*.py"),
         *(package / "web").glob("*"),
     ]
@@ -92,8 +93,10 @@ def _sources(root):
         )
         and p.resolve().is_relative_to(root)
     )
-    if any(Path(name) not in files for name in NOTICES):
-        raise ValueError("Missing RobotOps notices for remote dispatch")
+    if any(Path(name) not in files for name in required):
+        raise ValueError(
+            "Missing RobotOps notices or video build files for remote dispatch"
+        )
     return files
 
 

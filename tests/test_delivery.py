@@ -59,7 +59,7 @@ def test_resume_fingerprint(tmp_path, monkeypatch):
 
 def test_video_json(tmp_path):
     with av.open(str(tmp_path / "scene.mp4"), mode="w") as container:
-        stream = container.add_stream("libx264", rate=24)
+        stream = container.add_stream("mpeg4", rate=24)
         stream.cctx.width, stream.cctx.height = 64, 48
         for i in range(24):
             frame = av.VideoFrame.from_ndarray(

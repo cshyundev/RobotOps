@@ -32,6 +32,8 @@ command -v ssh
 grep '^version =' pyproject.toml
 ```
 
+For 0.42+ install the host build prerequisites before first sync, including on source-dispatch peers. On Debian/Ubuntu these are `build-essential pkg-config nasm zlib1g-dev curl ca-certificates`. Use a uv-managed Python 3.12 or supply matching development headers. Allow time for the first local FFmpeg build. For an offline install also stage the [verified video sources](licensing.md#video-build) and Python build requirements. Update both SSH ends together.
+
 Fresh dedicated environment only. Check `UV_PROJECT_ENVIRONMENT` and `.venv` first. Choose **one** profile. Base sync can remove model packages. Use `--offline` for a populated cache. Preserve `uv.lock`.
 
 ```bash

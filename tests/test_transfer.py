@@ -86,6 +86,8 @@ def test_remote_preview_offline(stub):
     assert not calls and info["host"] == "example" and not transfer.STATE.exists()
     assert {
         "robotops/cli.py",
+        "video/backend.py",
+        "video/pyproject.toml",
         "LICENSE",
         "THIRD_PARTY_NOTICES.md",
         "robotops/web/THREE-LICENSE.txt",

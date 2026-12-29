@@ -41,6 +41,7 @@ case "${ROBOTOPS_MODELS:-auto}" in
   *) echo "ROBOTOPS_MODELS must be auto, 0 or 1" >&2; exit 2 ;;
 esac
 key="$root $(cksum <"$root/uv.lock") $(cksum <"$root/pyproject.toml")"
+key="$key $(cksum <"$root/video/backend.py") $(cksum <"$root/video/pyproject.toml")"
 prev=$(cat "$stamp" 2>/dev/null || true)
 if [ "$prev" = "models $key" ]; then profile=models; fi
 ensure_profile() {
