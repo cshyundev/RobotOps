@@ -355,6 +355,8 @@ def test_loopback_ssh(isolated):
             parents=[sel["release"]],
             ttl="1d",
         )["release"]
+        trace = owner("lineage", kind="release", id=ref)
+        assert trace["upstream"]["items"][0]["id"] == sel["release"]
         managed = owner("materialize", release=ref)
         assert (
             managed["bytes"] > 0
@@ -364,6 +366,7 @@ def test_loopback_ssh(isolated):
         assert owner("notifications")["unread"] == 1
         preview = owner("delete-plan", release=ref)
         owner("delete-release", release=ref, token=preview["token"], confirm=ref)
+        assert owner("lineage", kind="release", id=ref)["center"]["deleted"]
         assert owner("verify", release=sel["release"])["status"] == "match"
         assert workspace.execute("release-list", {}) == []
         old = machines.session("desk")
