@@ -1,6 +1,6 @@
 [project]
 name = "robotops-local"
-version = "0.46.0"
+version = "0.47.0"
 license = "LicenseRef-MITNC-1.0"
 license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
 requires-python = ">=3.12,<3.13"
