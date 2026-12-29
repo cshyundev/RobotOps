@@ -38,3 +38,7 @@ Use `--machine gpu` on supported CLI calls. MCP `machine_query` takes `{"action"
 | Tool overhead | `usage-summary` with `{"kind":"tool","days":7,"limit":5}` | [Usage](ai-usage.md) |
 
 Require explicit intent for edits, publishing, job submission, transfers and deletion. Inspect current revisions before writing. Check outcomes before retrying.
+
+## Pinned models
+
+`./robotctl models --json` shows tested and active terms. Resolution uses a job pin, then a local activation, then the tested revision. Shared Hub branch heads are ignored. For an unreviewed revision, inspect its exact card and license and obtain approval for the intended use. Only then run `./robotctl download TASK FULL_SHA --reviewed-license ID [--offline] [--activate]` on the owner. The local review persists even if installation fails. It cannot authorize another revision or server. Never infer terms from the family name.

@@ -17,6 +17,7 @@ from PIL import Image
 
 from .arrays import finite, samples
 from .frames import FrameStore
+from .model_terms import terms
 from .util import STATE, read, sha, write
 from .weights import snapshot_digest
 
@@ -50,7 +51,10 @@ def resolve_snapshot(task, revision=None, download=False):
                 "[0-9a-f]{40}", revision
             ):
                 raise ValueError(f"Invalid revision for {task}")
-    return Path(
+    if revision is None:
+        revision = TESTED[task]
+    terms(STATE, MODELS[task], revision)
+    path = Path(
         snapshot_download(
             MODELS[task],
             revision=revision,
@@ -58,6 +62,9 @@ def resolve_snapshot(task, revision=None, download=False):
             allow_patterns=["*.json", "*.safetensors", "*.model", "*.txt"],
         )
     )
+    if path.name != revision:
+        raise ValueError("Downloaded snapshot differs from the requested revision")
+    return path
 
 
 def neural_runtime():
@@ -521,11 +528,13 @@ TESTED = {
 }
 
 
-def install(task, revision, *, offline=False, activate=False):
+def install(task, revision, *, offline=False, activate=False, reviewed_license=None):
     from .weights import inspect_snapshot
 
     if task not in MODELS or not re.fullmatch("[0-9a-f]{40}", revision):
         raise ValueError("Choose a supported model and a full pinned revision")
+    if reviewed_license is not None:
+        terms(STATE, MODELS[task], revision, reviewed=reviewed_license)
     path = snapshot(task, revision, not offline)
     if activate:
         if path.name != revision:
@@ -541,13 +550,19 @@ def inventory():
 
     models = []
     for task, repo in MODELS.items():
-        row = dict(task=task, repo=repo, tested=TESTED[task])
+        row = dict(
+            task=task,
+            repo=repo,
+            tested=TESTED[task],
+            tested_terms=terms(STATE, repo, TESTED[task]),
+        )
         try:
             path = snapshot(task)
             info = inspect_snapshot(task, path)
             row.update(
                 path=str(path),
                 revision=path.name,
+                terms=terms(STATE, repo, path.name),
                 bytes=sum(w["bytes"] for w in info["weights"]),
             )
         except (OSError, ValueError, KeyError, TypeError) as exc:

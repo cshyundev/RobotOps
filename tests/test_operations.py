@@ -58,7 +58,7 @@ def test_install_checks_assets_before_switching(tmp_path, monkeypatch, capsys):
     import huggingface_hub
 
     monkeypatch.setattr(hub, "STATE", tmp_path)
-    rev = "a" * 40
+    rev = hub.TESTED["embedding"]
     other = "b" * 40
     calls = []
 
@@ -83,9 +83,12 @@ def test_install_checks_assets_before_switching(tmp_path, monkeypatch, capsys):
     assert Path(capsys.readouterr().out.strip()) == folder
     assert calls[-1][-1] is True
     assert hub.snapshot("embedding") == folder
-    assert hub.resolve_snapshot("embedding", other) == tmp_path / other
+    before = calls.copy()
+    with pytest.raises(ValueError, match="Review model terms"):
+        hub.resolve_snapshot("embedding", other)
+    assert calls == before
     with pytest.raises(ValueError):
-        hub.install("embedding", other, activate=True)
+        hub.install("embedding", other, activate=True, reviewed_license="Apache-2.0")
     assert calls[-1][-1] is False
     assert read(tmp_path / "models/embedding.json") == {"revision": rev}
     assert hub.inventory()["models"][1]["revision"] == rev
@@ -164,7 +167,15 @@ def test_model_download_to_empty_cache(tmp_path):
         )
         cli = [sys.executable, "-B", "-m", "robotops.cli"]
         subprocess.run(
-            cli + ["download", "embedding", revision, "--activate"],
+            cli
+            + [
+                "download",
+                "embedding",
+                revision,
+                "--activate",
+                "--reviewed-license",
+                "MIT",
+            ],
             env=env,
             check=True,
             timeout=25,
@@ -174,6 +185,25 @@ def test_model_download_to_empty_cache(tmp_path):
             subprocess.check_output(cli + ["models", "--json"], env=env, timeout=20)
         )
         assert r["models"][1]["revision"] == revision
+        assert r["models"][1]["terms"]["license"] == "MIT"
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+def test_model_terms_bound_to_repository_and_revision(tmp_path):
+    from robotops.model_terms import REVIEWED, terms
+
+    for task, repo in hub.MODELS.items():
+        rev = hub.TESTED[task]
+        assert (repo, rev) in REVIEWED
+        row = terms(tmp_path, repo, rev)
+        assert row["license"] == "Apache-2.0" and rev in row["card"]
+        with pytest.raises(ValueError):
+            terms(tmp_path, repo, rev, reviewed="MIT")
+    rev = "d" * 40
+    terms(tmp_path, repo, rev, reviewed="MIT")
+    assert terms(tmp_path, repo, rev)["review"] == "local"
+    for other, sha in [("another/model", rev), (repo, "e" * 40)]:
+        with pytest.raises(ValueError, match="Review model terms"):
+            terms(tmp_path, other, sha)

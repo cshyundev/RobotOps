@@ -280,6 +280,11 @@ def _environment_options(p, name):
         )
     if name == "download":
         p.add_argument(
+            "--reviewed-license",
+            metavar="ID",
+            help="Record your approval of this exact model revision after license review",
+        )
+        p.add_argument(
             "--offline", action="store_true", help="Only use the local cache"
         )
         p.add_argument(

@@ -375,7 +375,15 @@ def _dispatch(a, parser, commands):
                 parser.error("use pinned revision")
             from .hub import install
 
-            print(install(a.task, a.revision, offline=a.offline, activate=a.activate))
+            print(
+                install(
+                    a.task,
+                    a.revision,
+                    offline=a.offline,
+                    activate=a.activate,
+                    reviewed_license=a.reviewed_license,
+                )
+            )
         elif a.json:
             from .hub import inventory
 
