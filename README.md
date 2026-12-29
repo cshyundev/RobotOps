@@ -1,14 +1,16 @@
 # RobotOps
 
-**Inspect a robot recording, find the frame where something went wrong, and trace an experiment back to the exact data it used.**
+**AI-native operations for robotics research.**
 
-RobotOps is a local workspace for robotics researchers. It brings camera footage, 3D motion and sensor readings together in a browser or Mac app. Your recordings can stay on your workstation or an SSH-connected GPU server.
+Let your AI agent write code, process recordings and run experiments. Use RobotOps to explore the data, interpret results and decide what to try next.
+
+RobotOps links dataset releases, code revisions, experiment runs and artifacts. You and your agent can trace a result back to its inputs and reuse verified work across projects.
 
 [Open your first recording](#open-your-first-recording) · [Give your agent a task](#give-your-agent-a-task) · [한국어 안내](docs/guide.ko.md)
 
 ![RobotOps Viewer at frame 58 showing the camera, tool trajectory, signal traces and validation warning for a synthetic puck transfer](docs/viewer.png)
 
-*Why did tracking confidence drop? In this synthetic transfer, the warning spans frames 57–59. Click the dip in the graph to see the camera frame, gripper width and tool position at that instant.*
+*Your agent flags a drop in tracking confidence at frames 57–59 of this synthetic transfer. Click the dip to compare the video, gripper width and tool position, then decide whether to keep the recording for training.*
 
 ## What can I do with it?
 
@@ -24,6 +26,8 @@ RobotOps is a local workspace for robotics researchers. It brings camera footage
 **A release preserves the selection and source hashes.** RobotOps checks the originals before reuse and flags changed or missing files. Keep the originals backed up separately.
 
 ## Open your first recording
+
+Review recordings in a browser or the Mac app. The original files can stay on your workstation or an SSH-connected GPU server.
 
 - **Mac** · [Install or open RobotOps](macos/README.md) on Apple silicon and press **⌘O** to inspect a file or folder. Choose **Workspace → Datasets** to save layouts and track releases.
 - **Linux** · Follow [workstation setup](docs/agent-setup.md) to open the local browser viewer. Add a [GPU server](docs/machines.md) when needed.

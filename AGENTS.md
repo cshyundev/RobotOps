@@ -4,6 +4,14 @@
 - **Setup or restart** → [Linux](docs/agent-setup.md) or [macOS](macos/README.md). Preserve state and active jobs.
 - **Engineering** → rules below and [module map and checks](docs/development.md). Check for narrower instructions. Read [security](docs/security.md) before changing viewer, SSH, model loading or publishing.
 
+## Product principles
+
+**AI handles execution. Humans drive research. RobotOps connects the two.**
+
+- Make routine work executable through the CLI and expose scoped MCP tools where appropriate. Reuse verified inputs, results and lineage to avoid repeated work and unnecessary context.
+- Design each screen around the data, result or decision the researcher needs. Show supporting evidence and reveal advanced controls on demand. Routine review should require no code or setup steps.
+- Keep direct controls when they are faster than asking an agent, such as scrubbing a timeline or selecting a region. Keep consequential decisions and approvals explicit.
+
 ## Session and Git
 
 1. Inspect `git status -sb`, `git worktree list`, recent commits, `git describe --tags --always` and actual diffs. Respect the requested branch. Preserve unrelated files, staged changes, tags and measurement branches.
