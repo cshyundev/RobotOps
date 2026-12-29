@@ -33,6 +33,7 @@ Discover across machines with `robotctl machine browse --json '{"kind":"dataset"
 
 | Goal | First read | Details |
 | --- | --- | --- |
+| Compare inputs and results | [ViewSpec](view-spec.md) · `view-check` → `robotctl view --spec view.json` → approved `view-save` |
 | New format | `loaders` | [Adapters](primitive-loaders.md) |
 | Project output | `artifact_query` → `search` with `project` and `limit` | [Artifacts](artifacts.md) |
 | Job evidence | `job-lineage` with `job` | [Receipts](lineage.md) |

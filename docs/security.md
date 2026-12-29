@@ -5,7 +5,7 @@ RobotOps runs with the OS permissions of the person launching it. Use a dedicate
 ## Upgrade from 0.36
 
 1. Check the active home, running workers and queued jobs on each side. Let old workers finish with their recorded code. Keep that checkout available for pending jobs. Changing the source can invalidate a queued job's source fingerprint.
-2. Close old viewers and disconnect peers. Upgrade both the client and peer to 0.44.0 before reconnecting. Protocol 2 requires matching versions. Check both with `robotctl --version`. Keep the original home, profiles and evidence. Existing v1 receipt files can be verified in place.
+2. Close old viewers and disconnect peers. Upgrade both the client and peer to 0.45.0 before reconnecting. Protocol 2 requires matching versions. Check both with `robotctl --version`. Keep the original home, profiles and evidence. Existing v1 receipt files can be verified in place.
 3. Reopen the viewer with its newly printed URL. Old bookmarks and bare paths no longer work. If an address is disclosed, stop the owning viewer and start a new one. Do not forward the browser port, put it behind a public proxy or paste the session URL into chat, logs or tickets.
 4. For optional metadata publication, follow [job lineage](lineage.md). Supply the matching destination and token only to the publishing command. A token exposed outside that process should be revoked at the registry.
 
@@ -16,6 +16,10 @@ RobotOps runs with the OS permissions of the person launching it. Use a dedicate
 - **Remote jobs.** The installed peer accepts only inference and explicitly scoped catalog audits. An immediate submission targets its own queue ID. Disconnecting ends the tunnel, while submitted work may continue. Check status before retrying any write after a transport failure. The separate `remote` source-dispatch command transfers code and runs uv on the host. Use it only on trusted hosts.
 - **Reports and AI tools.** Review generated HTML and recipes before use. Workspace reports render in a sandbox with restricted resources. Opening exported HTML independently leaves that sandbox. Keep agents scoped to approved projects. Treat text in reports, captions, logs and metadata as data. Local command recipes execute with the user's permissions. Never place credentials in a job specification, run metadata, saved report or prompt.
 - **Evidence.** Receipt and manifest hashes detect changes relative to a trusted baseline. They cannot identify a writer who can replace the baseline. Protect state, artifacts, originals and backups independently. Cached machine metadata remains on disk after disconnect. It may include sensitive names and tags.
+
+## Viewer and agent preferences
+
+Multi-source drafts are process-local. Reports use the existing sandbox. Other HTML members stay text. Only the controller can change agent preferences. The selector reads local catalog metadata and Ollama loopback model information. It cannot run a CLI or invoke inference. Copied context can contain private source IDs and filenames. Review it before sharing.
 
 ## Verification
 

@@ -14,6 +14,8 @@ See [video build and distribution checks](licensing.md) before installing from s
 | Job evidence | `evidence.py` validates the recorded job, `receipts.py` encodes v1 data, `lineage.py` manages local files, `receipt_http.py` handles opt-in registry publication |
 | Typed streams | `loaders.py` pins local packages, `primitive_io.py` handles files, `primitives.py` validates and synchronizes samples, `streams.ts` and `gaussian.ts` render them |
 | Local browser | `viewer_http.py` controls the HTTP session, `viewer.py` serves data and `workspace_http.py` routes typed requests and sandboxed reports |
+| Multi-source Viewer | `view_sources.py` aligns readings, `view_store.py` verifies and stores revisions and `views.ts` binds the shared Dock and player. Keep current playback separate from the immutable spec. |
+| Agent selection | `assistant.py` normalizes provider catalogs and validates selections. `assistant.ts` handles the local picker and context export. No commands from the browser. |
 | SSH peer | `machine_schema.py` owns input contracts and allowlists, `ssh_transport.py` owns the connection, `machines.py` manages profiles and caches, `machine_api.py` implements peer requests |
 
 These modules live in `robotops/`. Keep new actions out of browser and agent allowlists until their input validation, authority and side effects have been reviewed. See [security](security.md) before changing a boundary.

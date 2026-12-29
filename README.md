@@ -17,6 +17,7 @@ RobotOps links dataset releases, code revisions, experiment runs and artifacts. 
 | When you need to… | RobotOps helps you… |
 | --- | --- |
 | Debug a teleoperated grasp or review a first-person demonstration | Step through cameras, overlay joints and trajectories on calibrated images, and compare signals on one timeline. Save a different panel layout for each review. |
+| Compare runs against their inputs | Open a [saved view](docs/view-spec.md) with the original cameras, SLAM paths, measured signals and an experiment report. |
 | Screen recordings before training | Flag timing gaps and invalid signals, then check the affected frames with tracking, optical flow or segmentation. |
 | Check a SLAM trajectory or 3D reconstruction | Inspect camera frustums, paths, point clouds, meshes and Gaussian splats together. Check alignment from several viewpoints. |
 | Reuse a dataset across projects | Combine recordings, time windows and edited captions or subtasks into a versioned release. Share it across projects without copying the videos. |
@@ -39,7 +40,7 @@ Start with MP4, NPZ, HDF5, Zarr, Parquet or supported LeRobot layouts. [External
 
 > Check the release linked to my grasp experiment. Find the frames flagged for low tracking confidence and compare them with gripper width. Give me the release ID, timestamps and rows so I can review them. Leave the data unchanged.
 
-Codex, Claude Code, GitHub Copilot and Cursor can use the [same CLI or MCP tools](docs/agent-workflows.md). **AI usage** shows which calls repeat and how much text they return. No AI account is required to use the viewer.
+Codex, Claude Code, GitHub Copilot and Cursor can use the [same CLI or MCP tools](docs/agent-workflows.md). Use **Agent** to choose a Codex, Claude Code or Ollama model and copy the current review context. **AI usage** shows which calls repeat and how much text they return. No AI account is required to use the viewer.
 
 [Connect an agent](docs/agent-connect.md) · [Viewer controls](docs/viewer.md) · [Development](docs/development.md) · [Security](docs/security.md) · [Benchmarks](benchmarks/README.md)
 

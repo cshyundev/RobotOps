@@ -5,6 +5,7 @@
 | Direct review | **Datasets → Browse recordings** opens the local catalog. Mac **⌘O** opens a file or folder temporarily. **⌘L** or `./robotctl view` opens the catalog. Register a local source with `./robotctl add session /absolute/path`. |
 | Persistent review | Mac **⌘3** or `./robotctl view --workspace` → **Datasets → Register from catalog**. Choose the owner first. Opening a dataset checks its sources. |
 | Browser | **⌘B** opens the active view. Keep the app running. The full loopback URL is private and changes after restart. |
+| Compare results | From a recording choose **Sources**, from a run use **Combine results**, or open a file or report with **Viewer**. Choose the time alignment and confirm shared coordinates before layering 3D outputs. **Save view** stores a revision. Reopen under **Projects / Datasets → Views** on the owner. [ViewSpec](view-spec.md) |
 | Check one frame | Space toggles playback. Arrow keys step one row. Click a graph to seek. **Loop** repeats (`./robotctl view --loop`). Playback may skip rows under load. |
 | Change layout | Drag a title to the center to swap, an edge to split. Drag dividers to resize. Double-click to expand. Use **×** or **＋ Add panel**. |
 | Compare signals | **Compare & filter** → choose up to 8 channel/axis pairs → **Apply**. Shared scale for like units, separate scales for shapes. Toggle via legend. Add Signals 2 or 3 for separate graphs. |
