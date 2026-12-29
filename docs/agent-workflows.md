@@ -21,6 +21,10 @@ CLI from checkout root, or use installed `robotctl`. Pass each JSON object to `.
 - Missing episode ID? Use registration output or CLI `manifest` with `{"release":"puck@r1","limit":1}` and read `episodes` keys. The limit applies to files only. Use `list` once for unresolved IDs. Use `schema` only for unknown fields. Both return broad responses.
 - Sample 1–100 rows. Preserve integer timestamps, missing values and units. Cite owner, release, digest, episode, zero-based rows and clock. Never align episodes by row alone.
 
+## Trace a result
+
+`lineage` → `{"kind":"run","project":"demo","id":"trial-1","limit":5}`. Follow `upstream.items` or `downstream.items` by kind and ID. Include project only for run/report. Use exact release IDs (`puck@r1`). Page with `before` (upstream offset) or `after` (downstream offset). Recorded dependencies exclude project defaults and shares. Deleted releases are historical. Verify before use.
+
 ## Remote research
 
 Use `--machine gpu` on supported CLI calls. MCP `machine_query` takes `{"action":"query","machine":"gpu","group":"workspace","operation":"verify","request":{"release":"puck@r1"}}`. Keep machine, owner UUID and ID together. Cache is for discovery. Stop on disconnect. [SSH and jobs](machines.md)

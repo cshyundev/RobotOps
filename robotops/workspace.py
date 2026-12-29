@@ -578,6 +578,11 @@ class Store:
             update=True,
         )
 
+    def lineage(self, q):
+        from .workspace_lineage import neighborhood
+
+        return neighborhood(self, q)
+
     def job_lineage(self, q):
         from .lineage import describe
 

@@ -277,6 +277,25 @@ class Link(Release):
     previous: Ref | None = None
 
 
+class Lineage(Request):
+    """Direct recorded inputs and uses. before/after are upstream/downstream offsets."""
+
+    kind: Literal["release", "run", "artifact", "report"]
+    id: Ref | Id
+    project: Id | None = None
+    before: Row = 0
+    after: Row = 0
+    limit: int = Field(default=12, ge=1, le=100)
+
+    @model_validator(mode="after")
+    def scope(self):
+        if (self.kind == "release") != ("@" in self.id):
+            raise ValueError("Use an exact version for releases only")
+        if (self.kind in ("run", "report")) != (self.project is not None):
+            raise ValueError("Specify project for runs and reports only")
+        return self
+
+
 class JobLineage(Request):
     """Check a completed job and show its project and artifact references."""
 
@@ -421,6 +440,7 @@ ACTIONS = {
     "project": Project,
     "link": Link,
     "run": Run,
+    "lineage": Lineage,
     "job-lineage": JobLineage,
     "report": Report,
     "read-report": ReportRef,
@@ -442,6 +462,7 @@ READ = frozenset(
         "sample",
         "inspect",
         "search",
+        "lineage",
         "job-lineage",
     }
 )

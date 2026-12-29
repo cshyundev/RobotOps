@@ -344,3 +344,77 @@ def test_owner_resume_is_separate_from_layout_and_source(ws, monkeypatch, tmp_pa
     assert execute("inspect", sel) == before
     monkeypatch.setattr(util, "STATE", tmp_path / "other")
     assert execute("viewer-state", {})["last"] is None
+
+
+def test_recorded_lineage_is_versioned_and_project_scoped(ws, tmp_path, monkeypatch):
+    from robotops import artifacts, tools
+
+    monkeypatch.setenv("ROBOTOPS_ARTIFACTS", str(tmp_path / "assets"))
+    for project in ("active", "other", "unused"):
+        execute("project", dict(project=project, title=project))
+        execute("link", dict(project=project, release="cup@r1"))
+        if project != "unused":
+            execute(
+                "run",
+                dict(
+                    project=project,
+                    run="try",
+                    experiment="test",
+                    summary="ok",
+                    inputs=["cup@r1"],
+                ),
+            )
+    file = tmp_path / "test.html"
+    file.write_text("test")
+    execute(
+        "report",
+        dict(
+            project="active",
+            report="one",
+            runs=["try", "try"],
+            path=str(file),
+            title="QA",
+            method="m",
+        ),
+    )
+    a = artifacts.execute(
+        "import",
+        dict(
+            project="active", run="try", name="scores", type="metrics", path=str(file)
+        ),
+    )["artifact"]
+    artifacts.execute("share", dict(artifact=a, project="unused"))
+    execute("derive", dict(dataset="derived", title="Cups", parents=["cup@r1"]))
+    (ws[0] / "annotation.txt").write_text("move")
+    execute("refresh", dict(dataset="cup", previous=1))
+    execute("link", dict(project="active", release="cup@r2", previous="cup@r1"))
+    ws[0].rename(tmp_path / "offline")
+
+    def query(kind, id, **options):
+        return execute("lineage", dict(kind=kind, id=id, **options), web=True)
+
+    run = query("run", "try", project="active")
+    assert query("run", "try", project="other")["downstream"]["total"] == 0
+    assert [r["id"] for r in run["upstream"]["items"]] == ["cup@r1"]
+    assert [r["id"] for r in run["downstream"]["items"]] == [a, "one"]
+    assert query("report", "one", project="active")["upstream"]["items"] == [
+        run["center"]
+    ]
+    assert query("artifact", a)["downstream"]["total"] == 0
+    assert query("artifact", a)["upstream"]["items"][0] == run["center"]
+    assert query("release", "cup@r2")["downstream"]["total"] == 0
+    old = tools.workspace_query("lineage", dict(kind="release", id="cup@r1"))
+    assert old["downstream"]["total"] == 4
+    assert (
+        query("release", "cup@r1", after=1, limit=2)["downstream"]["items"]
+        == old["downstream"]["items"][1:3]
+    )
+    assert query("release", "derived@r1")["upstream"]["items"] == [old["center"]]
+    for bad in [
+        dict(kind="release", id="cup"),
+        dict(kind="run", id="try"),
+        dict(kind="release", id="cup@r1", project="active"),
+        dict(kind="artifact", id=a, limit=101),
+    ]:
+        with pytest.raises(ValueError):
+            query(**bad)
