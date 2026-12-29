@@ -35,6 +35,7 @@ GROUPS = {
     "Data management": {
         "artifact": "Manage central artifacts and provenance",
         "loader": "Register and validate versioned dataset adapters",
+        "assistant": "Inspect Codex, Claude Code or Ollama models and select local agent preferences",
         "agent": "Set up project instructions for AI assistants",
         "release": "Manage retention, export and safe cleanup",
         "notifications": "Review release and storage alerts",
@@ -89,6 +90,7 @@ GROUPS = {
 DESCRIPTIONS = {name: text for group in GROUPS.values() for name, text in group.items()}
 
 NOTES = {
+    "assistant": "robotctl assistant list --provider codex · robotctl assistant select --provider codex --model ID --effort LEVEL · robotctl assistant reset",
     "usage": "robotctl usage summary --days 7 · robotctl usage history --limit 5 · robotctl usage import --format openai --file events.jsonl · robotctl usage configure --tracking off",
     "machine": 'robotctl machine schema · robotctl machine list · robotctl machine browse --json \'{"kind":"dataset"}\' · robotctl machine inventory',
     "artifact": "robotctl artifact schema · robotctl artifact search · robotctl artifact gc --dry-run",

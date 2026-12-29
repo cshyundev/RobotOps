@@ -205,7 +205,7 @@ var Workspace;
     ${link("datasets", "▱　" + tr("Datasets", "데이터셋"), selected("datasets"))}
     <div class="ws-foot">${remoteMachine ? '<a href="workspace">←　Local workspace</a>' : ""}${link("settings", "⚙　" + ui("Settings"), selected("settings"))}
     <small id="machineStatus">${remoteMachine ? html(remoteMachine) : ui("Local")}</small></div></nav>
-    <div class="ws-body"><div class="ws-top"><strong>${remoteMachine ? chip("SSH · " + remoteMachine) + "　" : ""}${html(title)}</strong>${context}${tabs}<a id="taskLink" hidden href="#tasks">${WorkspaceTasks.title}</a>${btn("lifeAlerts", tr("Alerts", "알림"))}${wide ? Preferences.button : ""}</div><div class="${wide ? "ws-wide" : "ws-content"}">${content}</div></div>`;
+    <div class="ws-body"><div class="ws-top"><strong>${remoteMachine ? chip("SSH · " + remoteMachine) + "　" : ""}${html(title)}</strong>${context}${tabs}<a id="taskLink" hidden href="#tasks">${WorkspaceTasks.title}</a>${btn("lifeAlerts", tr("Alerts", "알림"))}${Assistant.button}${wide ? Preferences.button : ""}</div><div class="${wide ? "ws-wide" : "ws-content"}">${content}</div></div>`;
         if (!node("#directory") && route !== "machines")
             void connectionStatus();
         Lineage.attach(app, api);

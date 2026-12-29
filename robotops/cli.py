@@ -152,6 +152,19 @@ def _dispatch(a, parser, commands):
         from .cli_release import execute
 
         show(execute(a))
+    elif c == "assistant":
+        from .assistant import execute
+
+        show(
+            execute(
+                a.action,
+                {
+                    k: v
+                    for k, v in vars(a).items()
+                    if k in ("model", "provider", "effort") and v is not None
+                },
+            )
+        )
     elif c == "agent":
         from .agent_setup import execute
 

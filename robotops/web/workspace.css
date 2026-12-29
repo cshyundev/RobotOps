@@ -751,7 +751,7 @@ body {
   background: #9e3738;
   border-color: #cf6662;
 }
-.ws-top #lifeAlerts + button {
+.ws-top #lifeAlerts ~ .display-toggle {
   margin-left: 0;
 }
 

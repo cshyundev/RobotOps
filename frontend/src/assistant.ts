@@ -1,0 +1,300 @@
+// Selection lives on the controller, even when the visible source is remote.
+// This boundary never starts an agent, submits prompts or changes vendor settings.
+namespace Assistant {
+  const tr = (en: string, ko: string) => (isKorean ? ko : en);
+  type Choice = { provider: string; model: string; effort: string | null };
+  interface Catalog {
+    provider: string;
+    selection: Choice | null;
+    state: string;
+    status: string;
+    source: string;
+    models: { id: string; name: string; efforts: string[] }[];
+  }
+  export const button = `<button class="agent-button" aria-haspopup="dialog"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linejoin="round" aria-hidden="true"><path d="M8 3Q9 10 15 11Q9 12 8 18Q7 12 1 11Q7 10 8 3Z"/><path d="M15 1v6 M12 4h6"/></svg>${tr("Agent", "에이전트")}</button>`;
+  if (!location.pathname.endsWith("/workspace"))
+    document.querySelector("header")!.insertAdjacentHTML("beforeend", button);
+  const names = [
+    ["codex", "Codex"],
+    ["claude", "Claude Code"],
+    ["ollama", "Ollama"],
+  ];
+  async function api(action: string, body: unknown): Promise<Catalog> {
+    const response = await fetch("assistant/" + action, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-RobotOps-Workspace": "1",
+      },
+      body: JSON.stringify(body),
+    });
+    if (!response.ok)
+      throw Error(
+        tr(
+          "Selection changed. Refresh and choose again.",
+          "목록을 새로고침한 후 다시 선택하세요.",
+        ),
+      );
+    return response.json();
+  }
+  function open() {
+    stop();
+    const dialog = el("dialog", undefined, "agent-dialog");
+    dialog.setAttribute("aria-labelledby", "agentTitle");
+    const bar = el("div", undefined, "agent-title"),
+      title = el("strong", tr("Agent", "에이전트")),
+      close = el("button", "×");
+    title.id = "agentTitle";
+    close.ariaLabel = ui("Close");
+    close.onclick = () => dialog.close();
+    bar.append(title, el("span", undefined, "space"), close);
+    const note = el(
+      "p",
+      tr(
+        "Set the model for local handoff. No request is sent.",
+        "로컬 전달용 모델을 설정합니다. AI에 요청을 보내지 않습니다.",
+      ),
+    );
+    const tabs = el("div", undefined, "agent-providers");
+    function field(label: string, id: string) {
+      const box = el("label", label),
+        control = el("select");
+      control.id = id;
+      box.append(control);
+      return { box, control };
+    }
+    const m = field(tr("Model", "모델"), "agentModel"),
+      f = field(tr("Effort", "추론 강도"), "agentEffort");
+    const model = m.control,
+      effort = f.control;
+    const status = el("p", undefined, "agent-status");
+    status.setAttribute("role", "status");
+    const actions = el("div", undefined, "agent-actions"),
+      refresh = el("button", tr("Refresh", "새로고침")),
+      reset = el("button", tr("Reset", "초기화")),
+      save = el("button", tr("Save selection", "선택 저장"), "agent-save");
+    save.id = "agentSave";
+    refresh.id = "agentRefresh";
+    reset.id = "agentReset";
+    const handoff = el("button", tr("Copy context", "맥락 복사"));
+    handoff.id = "agentCopy";
+    handoff.title = tr(
+      "Copy selected agent, IDs, row and view settings. No media or private URLs.",
+      "모델, ID, 행, 뷰 설정을 복사합니다. 미디어와 비공개 URL은 제외합니다.",
+    );
+    actions.append(reset, el("span", undefined, "space"), handoff, save);
+    const detail = el("div", undefined, "agent-detail"),
+      source = el("small");
+    detail.append(source, refresh);
+    dialog.append(bar, note, tabs, m.box, f.box, detail, status, actions);
+    document.body.append(dialog);
+    let provider = "",
+      seq = 0,
+      rows: Catalog["models"] = [],
+      saved: Choice | null = null;
+
+    for (const [key, name] of names) {
+      const b = el("button", name);
+      b.dataset.provider = key;
+      b.onclick = () => void load(key);
+      tabs.append(b);
+    }
+    function disabled(state: boolean) {
+      save.disabled = handoff.disabled = state || !model.value;
+      refresh.disabled = state;
+      reset.hidden = !saved;
+      reset.disabled = state;
+    }
+    function levels(preferred?: string | null, allowDefault = true) {
+      const options = rows.find((row) => row.id === model.value)?.efforts || [];
+      effort.replaceChildren(
+        new Option(tr("Provider default", "공급자 기본값"), ""),
+      );
+      options.forEach((key) => effort.add(new Option(key, key)));
+      effort.disabled = !model.value || !options.length;
+      if (preferred && options.includes(preferred)) effort.value = preferred;
+      if (!allowDefault) {
+        effort.selectedIndex = -1;
+        effort.disabled = false;
+      }
+      disabled(false);
+      if (!allowDefault) save.disabled = handoff.disabled = true;
+    }
+    function warn(message: string) {
+      status.textContent = message;
+      status.classList.add("attention");
+    }
+    async function load(key?: string, preferred?: string, level?: string) {
+      const id = ++seq;
+      disabled(true);
+      model.disabled = effort.disabled = true;
+      source.textContent = tr("Checking models…", "모델 확인 중…");
+      status.classList.remove("attention");
+      status.textContent = "";
+      try {
+        const data = await api("list", {
+          provider: key,
+          model: preferred || undefined,
+        });
+        if (seq !== id || !dialog.open) return;
+        provider = data.provider;
+        for (const tab of tabs.children)
+          tab.setAttribute(
+            "aria-pressed",
+            String((tab as HTMLElement).dataset.provider === provider),
+          );
+        rows = data.models;
+        saved = data.selection;
+        const previous = saved?.provider === provider ? saved : null;
+        const requested = preferred || previous?.model;
+        const chosen = rows.find((v) => v.id === requested);
+        model.replaceChildren(
+          new Option(tr("Select a model", "모델 선택"), ""),
+        );
+        for (const row of rows) {
+          const option = new Option(
+            row.name.toLowerCase() === row.id.toLowerCase()
+              ? row.id
+              : row.name + " · " + row.id,
+            row.id,
+          );
+          model.add(option);
+        }
+        model.value = chosen?.id || "";
+        model.disabled = !rows.length;
+        const prior =
+          level ?? (previous?.model === chosen?.id ? previous?.effort : null);
+        const missing = !!chosen && !!prior && !chosen.efforts.includes(prior);
+        levels(prior, !missing);
+        source.textContent =
+          (data.source === "cache"
+            ? tr("Local CLI cache", "로컬 CLI 캐시")
+            : tr("Local Ollama", "로컬 Ollama")) +
+          " · " +
+          rows.length;
+        if (data.state === "unavailable")
+          warn(
+            provider === "ollama"
+              ? tr(
+                  "Ollama is unavailable at 127.0.0.1:11434.",
+                  "로컬 Ollama에 연결할 수 없습니다.",
+                )
+              : tr(
+                  "No readable model cache. Open the provider CLI, then refresh.",
+                  "공급자의 CLI를 실행한 후 새로고침하세요.",
+                ),
+          );
+        else if (requested && !chosen)
+          warn(
+            requested +
+              tr(
+                " is no longer listed. Choose a replacement.",
+                " 모델이 목록에 없습니다. 다시 선택하세요.",
+              ),
+          );
+        else if (missing)
+          warn(
+            tr(
+              "Effort is no longer supported. Choose again.",
+              "지원이 종료된 추론 강도입니다. 다시 선택하세요.",
+            ),
+          );
+        else if (!rows.length)
+          warn(tr("No models found.", "사용 가능한 모델이 없습니다."));
+        else if (chosen && !chosen.efforts.length)
+          status.textContent = tr(
+            "No selectable effort advertised.",
+            "선택 가능한 추론 강도 정보가 없습니다.",
+          );
+        else if (saved)
+          status.textContent =
+            tr("Saved · ", "저장됨 · ") +
+            [saved.provider, saved.model, saved.effort]
+              .filter(Boolean)
+              .join(" / ");
+      } catch (err) {
+        if (id === seq) {
+          warn(String(err));
+          refresh.disabled = false;
+        }
+      }
+    }
+    model.onchange = () => {
+      status.textContent = "";
+      status.classList.remove("attention");
+      if (provider === "ollama" && model.value)
+        void load(provider, model.value);
+      else levels();
+    };
+    effort.onchange = () => {
+      status.textContent = "";
+      disabled(false);
+    };
+    refresh.onclick = () =>
+      void load(
+        provider,
+        model.value,
+        effort.selectedIndex < 0 ? undefined : effort.value,
+      );
+    const choice = (): Choice => ({
+      provider,
+      model: model.value,
+      effort: effort.value || null,
+    });
+    reset.onclick = async () => {
+      try {
+        disabled(true);
+        await api("reset", {});
+        await load(provider);
+      } catch (err) {
+        warn(String(err));
+        disabled(false);
+      }
+    };
+    save.onclick = async () => {
+      try {
+        disabled(true);
+        await api("select", choice());
+        dialog.close();
+      } catch (err) {
+        warn(String(err));
+        refresh.disabled = false;
+        model.disabled = false;
+        effort.disabled = true;
+      }
+    };
+    handoff.onclick = async () => {
+      const path = location.pathname.endsWith("/workspace")
+        ? location.hash.split("?")[0].slice(1)
+        : "recording";
+      const payload = {
+        selection: choice(),
+        machine: remoteMachine || "local",
+        route: path,
+        recording: e?.id,
+        row: e ? i : undefined,
+        revision: e?.revision,
+        camera: e ? $("camera").value || undefined : undefined,
+        view: e?.view_info?.spec,
+        charts: e ? Signals.settings() : undefined,
+      };
+      try {
+        await navigator.clipboard.writeText(JSON.stringify(payload));
+        status.classList.remove("attention");
+        status.textContent = tr("Context copied", "맥락 복사 완료");
+      } catch {
+        warn(tr("Clipboard unavailable.", "클립보드를 사용할 수 없습니다."));
+      }
+    };
+    dialog.onclose = () => {
+      seq++;
+      dialog.remove();
+    };
+    dialog.showModal();
+    void load();
+  }
+  document.addEventListener("click", (ev) => {
+    if (ev.target instanceof Element && ev.target.closest(".agent-button"))
+      open();
+  });
+}

@@ -384,6 +384,7 @@ def serve(
                     "workspace.css",
                     "preferences.css",
                     "preferences.js",
+                    "assistant.js",
                     "locale.js",
                     "style.css",
                     "app.js",
