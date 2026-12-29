@@ -1,75 +1,15 @@
-# Central artifacts
+# Project artifacts
 
-An artifact is a named, versioned set of files from one producing project. Its run identifies the experiment. Another project can refer to that same artifact without duplicating the files or changing the producer. Git repositories describe code provenance and can be linked to multiple projects.
+On the producing owner, use `robotctl artifact ACTION --file -` with JSON stdin or MCP `artifact_query` with `{"action":"search","request":{"project":"motion","limit":5}}`. Verify each exact ID before reuse. Preserve producer, run, input pins and Git snapshot. One repo can serve many projects and vice versa.
 
-Start in **Projects → Experiments & runs**. Expand a run for its inputs, output files, settings and code. **Outputs** includes produced, shared and consumed results. Follow a file set to inspect its producer, consuming runs, dependent releases, versions, checksums and metadata. Use **Share with project** to establish a verified reference. The global **Artifacts** index supports search, type, repository and project filters, storage accounting and cleanup proposals. In the macOS Operations window, select `artifact` in **All tools** and supply an action and JSON or a request file.
+| Task | Route |
+| --- | --- |
+| Find a result | Projects → Experiments & runs → Outputs, or filtered `search`, then `inspect` / `verify` / `lineage` |
+| New output | `artifact_stage` or CLI `begin` → write only inside returned path → close writers → `commit` with producing run. [Disposable example](artifact-example.md) |
+| Inventory only | `./robotctl artifact scan --json '{"roots":["/absolute/research/checkout"]}'` then **stop** |
+| Local paths, repository registration, imports, working copies | Owner CLI only. [Agent connection](agent-connect.md) |
 
-## For agents operating in another checkout
-
-Use an absolute path to `robotctl` and the same environment as the desktop. Check `workspace settings` before writing. From this source checkout run `python3 examples/agent_context.py --project PROJECT_ID` for reusable local instructions or `python3 examples/agent_context.py --mcp` for a stdio descriptor. These print to stdout and never modify a repository or client. Keep personal paths out of Git.
-
-Use `artifact schema` for JSON request contracts. Send one request via `--file -`, `--file request.json` or `--json`. All examples below run locally. For MCP clients, `artifact_query` takes `{"action":"search","request":{"project":"motion"}}`. Other reads are `schema`, `inspect`, `verify`, `lineage`, `usage` and `gc`. `artifact_stage` accepts `begin` and `commit` only. Let the client write newly generated results into the returned staging directory. Use the CLI for path selection, Git registration, materialization and imports. Grant tools according to the task. Do not submit inference or publish results just to inspect them.
-
-### Proposal-only discovery
-
-```sh
-./robotctl artifact scan --json '{"roots":["/absolute/research/checkout"]}'
-```
-
-Use explicit project roots, not a whole home directory. The scanner reads directory metadata and Git tracked paths. It groups likely outputs using names and extensions. The result includes exact relative `members`, sizes, examples, tracking status and reasons. Hidden directories, selected sensitive names, dependency and data directories, nested Git checkouts and symlinks are excluded. In a directory without its own Git metadata tracking is unconfirmed. A parent folder can contain additional files. Never treat a group name as an import list. Sizes are logical bytes before deduplication. This is a heuristic inventory and cannot determine scientific ownership, quality or safe deletion.
-
-**For inventory requests stop after the proposal.** Never call `import`, `commit`, `materialize` or a cleanup operation on existing outputs as part of discovery.
-
-### End-to-end example with new files only
-
-Run from this repository in a POSIX shell with Python 3.12. This creates two example projects in an isolated state. It produces and reuses a new metric file. The final line prints the temporary workspace path.
-
-```sh
-(
-set -eu
-tmp=$(mktemp -d)
-export ROBOTOPS_HOME="$tmp/state" ROBOTOPS_ARTIFACTS="$tmp/store"
-export ROBOTOPS_WORKSPACE="$tmp/empty" ROBOTOPS_BENCH="$tmp/empty"
-./robotctl workspace project --json '{"project":"motion","title":"Motion"}'
-./robotctl workspace project --json '{"project":"review","title":"Review"}'
-printf 'time_s,reward\n0,0\n1,1\n' > "$tmp/example.csv"
-./robotctl workspace register --file - <<JSON
-{"dataset":"demo","title":"Example","path":"$tmp/example.csv"}
-JSON
-./robotctl workspace link --json '{"project":"motion","release":"demo@r1"}'
-./robotctl workspace verify --json '{"release":"demo@r1"}'
-./robotctl artifact begin --json '{"project":"motion","name":"Max reward","type":"metrics","tags":["demo"]}' > "$tmp/stage.json"
-key=$(python3 -c 'import sys,json;print(json.load(open(sys.argv[1]))["artifact"])' "$tmp/stage.json")
-python3 - "$tmp" <<'PY'
-import csv,json,sys
-from pathlib import Path
-root=Path(sys.argv[1])
-out=Path(json.loads((root/"stage.json").read_text())["path"])
-with (root/"example.csv").open() as stream:
-    result=max(float(r["reward"]) for r in csv.DictReader(stream))
-(out/"metric.json").write_text(json.dumps({"max":result}))
-PY
-./robotctl workspace run --json '{"project":"motion","experiment":"Signal check","run":"r01","inputs":["demo@r1"],"summary":"Measured maximum reward"}'
-./robotctl artifact commit --file - <<JSON
-{"artifact":"$key","run":"r01"}
-JSON
-./robotctl artifact verify --file - <<JSON
-{"artifact":"$key"}
-JSON
-./robotctl workspace run --file - <<JSON
-{"project":"review","experiment":"Metric review","run":"qa1","artifacts":["$key"],"summary":"Checked metric file integrity"}
-JSON
-./robotctl artifact lineage --file - <<JSON
-{"artifact":"$key"}
-JSON
-./robotctl artifact materialize --file - <<JSON
-{"artifact":"$key","path":"$tmp/working-copy"}
-JSON
-./robotctl artifact usage
-./robotctl artifact gc --dry-run
-printf 'Disposable workspace at %s\n' "$tmp"
-)
-```
+Scan reports candidate groups, relative `members`, sizes before deduplication and Git tracking where known. Use explicit checkout roots. Hidden, sensitive, dependency, data and nested Git directories and symlinks may be omitted. Inspect exact members. Group names prove neither ownership nor safe deletion. Never move, import, publish or clean up during discovery.
 
 ## Research contracts
 

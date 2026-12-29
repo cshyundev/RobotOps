@@ -1,12 +1,14 @@
 # Development
 
-Run commands from the project root unless a block changes directories. The launcher uses uv and Python 3.12. Model packages and weights are optional. For the exact dataset adapters and validation rules see the [operations manual](guide.ko.md).
+Run commands from the project root unless a block changes directories. The launcher uses uv and Python 3.12. Model packages and weights are optional. See [adapters](primitive-loaders.md), [validation rules](reference/validation.ko.md) and [build prerequisites](../macos/README.md#build-and-verify).
 
 ## Where changes belong
 
 | Concern | Source of truth |
 | --- | --- |
 | CLI and generated desktop forms | `cli_parser.py` defines arguments, `cli_help.py` describes them, `cli.py` dispatches, `cli_jobs.py` handles queue commands and `cli_output.py` formats shared output |
+| Agent instructions | `agent_setup.py` generates project blocks, `tools.py` exposes MCP contracts and [agent workflows](agent-workflows.md) routes tasks |
+| Usage | `usage_capture.py` measures tools, `usage_providers.py` imports model events, `usage_store.py` persists counters |
 | Job evidence | `evidence.py` validates the recorded job, `receipts.py` encodes v1 data, `lineage.py` manages local files, `receipt_http.py` handles opt-in registry publication |
 | Typed streams | `loaders.py` pins local packages, `primitive_io.py` handles files, `primitives.py` validates and synchronizes samples, `streams.ts` and `gaussian.ts` render them |
 | Local browser | `viewer_http.py` controls the HTTP session, `viewer.py` serves data and `workspace_http.py` routes typed requests and sandboxed reports |

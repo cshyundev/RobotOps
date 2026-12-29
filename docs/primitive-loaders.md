@@ -1,10 +1,8 @@
 # Typed streams and external dataset loaders
 
-RobotOps 0.40 introduces manifest version 1 for Workspace recordings. The existing catalog and its adapters stay available. A custom loader describes one recording with multiple streams. It is local to the machine that owns the data. Keep private adapters and data outside this checkout. A shared release can be linked to multiple projects.
+Manifest v1 describes one recording on the data owner. Prefer built-in readers. Keep private adapters outside both the source and checkout. MCP `workspace_query` actions `loaders` and `loader-schema` expose installed IDs and the contract. Registration and preparation require the local CLI.
 
 ## Start with a source
-
-Use the CLI on the data host. The same arguments are available in macOS Operations under All tools. In the commands below, replace `robotctl` with the absolute path to the launcher if needed.
 
 - For a standalone Gaussian PLY, SPLAT, triangle PLY, OBJ or STL file, register the path directly. RGB vertex PLYs are detected as colored point clouds. Existing releases keep their original reader.
 - For a self-contained manifest with literal values, register `name.robotops.json` or `name.robotops.yaml`. For a directory that already contains `streams.json` or `streams.yaml`, register the directory.
@@ -16,7 +14,7 @@ robotctl workspace verify --json '{"release":"room@r1"}'
 robotctl view --workspace
 ```
 
-Open **Datasets → Room**. Use the 3D scene for geometry, the Camera panel for rasters and the Streams panel for samples, matrix heatmaps and embedding comparisons. Add or rearrange panels as needed. The selected stream and embedding reference row are part of the saved layout. Use **Settings → Dataset loaders** to check installed adapters. A stream warning reports display rows without a matching sample.
+In **Datasets → Room**, inspect geometry in 3D, rasters in Camera and samples in Streams. Warnings indicate unmatched rows.
 
 ## Author a declarative adapter
 
@@ -39,7 +37,6 @@ streams:
 ```
 
 ```sh
-robotctl loader schema
 robotctl loader register --id arm@1.0.0 --path /adapters/arm.yaml
 robotctl loader list
 robotctl loader inspect --id arm@1.0.0
@@ -96,7 +93,9 @@ robotctl loader prepare --id custom@1.0.0 --source /data/capture --allow-python
 robotctl loader validate --id custom@1.0.0 --source /data/capture
 ```
 
-RobotOps stores the adapter under `ROBOTOPS_HOME/loaders` and the prepared output under `ROBOTOPS_HOME/prepared`. Preparation is keyed to the exact source path, bytes and adapter version. Browser, MCP, SSH reads and release verification never execute the script. The release pins the loader ID, bytes, schema version and any prepared manifest including the interpreter version string. Dependency environments are not reproduced. Preserve the registry and preparations alongside workspace state when backing up. A missing loader or digest mismatch blocks access.
+- Back up `loaders/` and `prepared/` under `ROBOTOPS_HOME`. Preparation keys include source path, bytes and adapter version.
+- Releases pin loader ID, bytes, schema, prepared manifest and interpreter version when applicable. Keep dependency environments separately. Missing or mismatched loaders block access.
+- Browser, MCP, SSH reads and release checks never execute the preparation script.
 
 Changed Python inputs require a fresh preparation. For changed code, register a new version and publish with `robotctl workspace refresh --json '{"dataset":"arm","previous":1,"loader":"arm@1.0.1"}'`. Existing release pins are retained. Changing source bytes in place can invalidate older releases. No recovery copy is made.
 

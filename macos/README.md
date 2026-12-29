@@ -2,21 +2,16 @@
 
 # RobotOps for macOS
 
-Double-click **RobotOps.app** in Finder. If you have the desktop ZIP, expand it first. You can drag the app to the Dock for quick access. The viewer and the Operations window can stay open side by side. English is the default. Open **Settings → Language** in Workspace or Viewer to choose Korean. The Operations panel follows the app window. The toolbar, menus and CLI reference use English.
-
-This build targets **Apple silicon and macOS 15 or later**. It includes Python 3.12, the compiled viewer, CPU processing libraries, PyTorch, torchvision and Transformers. Viewing works offline without installing developer tools. This is a locally signed build for this Mac. It has no Developer ID signature or Apple notarization. Gatekeeper may block a downloaded copy. For another Mac, build from trusted source below.
+**Apple silicon · macOS 15+**. Expand the ZIP and open **RobotOps.app**. Includes Python 3.12, viewer assets, CPU tools, PyTorch, torchvision and Transformers. Viewing works offline. The app is signed locally without Apple notarization or Developer ID. If Gatekeeper blocks a downloaded copy, [build trusted source](#build-and-verify).
 
 ## Update the installed app
 
-Keep one `RobotOps.app`. Quit the app and finish any jobs using its bundled runtime. For a ZIP update, expand in a temporary folder, then replace the previous app at the same path in Finder. Keep versioned ZIPs for archival use.
+Keep one `RobotOps.app` at its current path. Quit and finish jobs using the bundled runtime.
 
-For a source install, update the trusted checkout to the intended revision and double-click [Update RobotOps.command](../Update%20RobotOps.command). It uses the local checkout and includes the optional Rust encoder when Cargo is available. It does not pull Git changes or check for updates in the background. The build prerequisites below apply.
-
-```sh
-uv run --no-project --python 3.12 python macos/build.py --install
-```
-
-The installer defaults to `~/Applications/RobotOps.app`. In the original desktop handoff it installs beside `RobotOps.html` so that the CLI and app continue using the same library. For an existing custom installation, supply its parent folder as the positional argument on every update. Avoid switching destinations. The installer stages a new signed build on the same volume, tests it with disposable data, then exchanges the two bundles atomically. Failed checks leave the current installation in place. It refuses an older version, a symlink, an unrecognized bundle or a running app. A build without `--install` still requires a fresh packaging destination.
+- **ZIP** · Expand elsewhere and replace the stable bundle in Finder.
+- **Source** · Update the trusted checkout first. Double-click [Update RobotOps.command](../Update%20RobotOps.command) or use [build and verify](#build-and-verify). The script includes Rust when Cargo is available. It never pulls changes.
+- **Destination** · Default `~/Applications` or beside `RobotOps.html` in the original handoff. For a custom path always pass the existing parent directory to the builder.
+- **Checks** · The installer signs and tests a staged build before atomic replacement. A running app, symlink, unknown bundle or downgrade blocks installation.
 
 ## Inspect a recording
 
@@ -31,40 +26,33 @@ The installer defaults to `~/Applications/RobotOps.app`. In the original desktop
 | Reload | ⌘R | Restart the local viewer and reopen the current source. This resets the playhead. |
 | Quit | ⌘Q | Close the window and stop its local server. Closing the last window also quits. |
 
-The browser uses the same server as the app. Keep the app open and the address private. Quitting, reloading the backend or opening another source ends the session. A browser tab has its own playback state. Use **Settings** in the upper right to change language, world up, grid, axes and colors. The app and browser read preferences from the same local state at page load.
-
-Press **Space** to play or pause and **← / →** to step. Check **Loop** for continuous playback. Drag panel titles to rearrange the Viewer. Use **Compare & filter** to overlay traces, then click a legend entry to toggle its visibility. Use **Review** to find flagged frames. When you export validation JSON, select a destination in the macOS save dialog. Treat exports as private if the recording contains sensitive information.
-
-The app opens Workspace on launch. Register catalog items under **Datasets**, or choose **Viewer** for direct catalog access. See the [agent and workspace guide](../docs/agent-workflows.md) for CLI equivalents and input formats. **Open** only selects data for the current session. It leaves source files and the saved catalog unchanged. A plain folder lists supported files at its top level. Select the root of a LeRobot dataset to load its metadata.
+Keep the app running and the browser address private. Reloading the backend or changing source ends the session. Open selects files temporarily. Choose a LeRobot root or a folder with supported top-level files. Register catalog items under **Datasets** for persistent review. See [viewer controls](../docs/viewer.md).
 
 ## Results
 
-Open a project, expand **Experiments & runs**, and choose an output. The detail stays in the project and links to upstream and downstream runs, reports through the project tab, and related releases. Use **Share with project** to add a reference after verification. **Artifacts** searches the shared store. In Operations → All tools, choose `artifact`, its action and JSON request. Use `--file` for long requests. For portable instructions and examples, see [Central artifacts](../docs/artifacts.md).
+Open **Projects → Experiments & runs → Outputs**. Verify before **Share with project**. The [Artifacts index](../docs/artifacts.md) covers all projects. **AI usage** shows [tool traffic](../docs/ai-usage.md).
 
 ## Operations
 
-Click **Operations** or press **⌘2**. The app runs the bundled `robotops.cli` in separate processes with the same state and report paths as the viewer. Every operation is also available from the source CLI. The viewer has no HTTP endpoint for running commands.
+**⌘2** opens the bundled CLI forms. They share the viewer's state. Relative paths resolve from the displayed working directory.
 
 ### First experiment without Terminal
 
-1. In **All tools**, select `selftest`. Use **New path…** beside `--export-project` to choose a new folder. Click **Run**. This creates a 120-frame example, signal files and a recipe.
-2. Select `add`. Use a fresh name such as `puck` and browse to the generated `puck.npz`. Run the command to register it. Use **Viewer** in the viewer to reload the catalog.
-3. In **New experiment**, choose **Open…** and open the exported `job.yaml`. The recipe expects the ID `puck`. If you picked another name, change it in both steps. You can also construct a recipe by selecting an episode, frames, models and an optional segmentation box and clicking **Update recipe**. This replaces the editor contents after confirmation.
-4. Review the YAML or JSON in the editor. Use **Check plan** to check inputs, disk estimates and model availability. Edit and plan again if needed. **Save…** saves a reusable recipe. Relative inspect paths resolve from the recipe directory, or the displayed working directory for a new draft.
-5. Choose **Queue only** to queue or **Run this job** to queue and start a worker targeting that ID. A running worker may already pick up a newly queued job. Only run trusted recipes. A `command` step can execute external programs with your permissions.
-6. In **Job queue**, select the job. Check **Logs**, **Results** and **Verify** for logs, files and verification. Use **Export…** and select a new path for a portable report with an `index.html`.
+1. **All tools → selftest → --export-project → New path…**. Export to a fresh folder.
+2. **add** registers the generated `puck.npz` as `puck`. For another ID update both recipe steps.
+3. **New experiment → Open…** loads `job.yaml`. Alternatively choose frames, models and regions and use **Update recipe** to replace editor contents.
+4. **Check plan** verifies inputs, disk estimates and models. Run trusted recipes only. A `command` step can execute programs with your permissions.
+5. **Queue only** allows existing workers to claim the job. **Run this job** targets this ID. In **Job queue** inspect Logs, Results and Verify. Export to a new folder for `index.html`.
 
 ### Manage work
 
-The queue refreshes every four seconds while active. You can also refresh manually. Filter by state, name or ID. **Cancel job** asks the CLI to cancel a queued or running job. **Resume in queue** resumes a stopped job under its existing ID. **Retry with new ID** creates a new queued job. Resume preserves the CLI's evidence checks. Finish older jobs with their matching release or submit a fresh job when source verification prevents a resume.
-
-**Run all pending jobs** starts a general worker after confirmation. This can process all eligible work, including new submissions. In All tools, running `submit`, `retry` or `resume` without `--queue-only` retains the same CLI behavior and may start a detached worker. Closing the Operations window preserves running commands. Quit waits for foreground workers to finish or for you to cancel the job. Detached CLI workers can continue after the app exits.
+- Refresh every four seconds while active. Filter by state, name or ID. Resume retains the ID and checks saved evidence. Retry creates a new ID. Finish older jobs with matching code.
+- **Run all pending jobs** can process the entire queue including new submissions. CLI submit, retry and resume can launch detached workers unless `--queue-only` is set.
+- Closing Operations preserves commands. Quit waits for foreground workers. Detached workers can outlive the app.
 
 ### Install models
 
-In **Models**, check the active revision, local weight size and device availability. Flow, tracking and segmentation are built in. Depth Anything, DINOv2 and SigLIP use separately cached weights. Use **Tested version** to fill the tested revision or enter a full 40-character lowercase commit. **Install and use** can download from Hugging Face. **Use cached model** is offline. Each selection checks the snapshot and hashes the weight files before recording the default for this workspace. The shared Hub reference is left in place. Revisions explicitly pinned by a recipe take priority.
-
-The equivalent commands for a local selection are shown below. Omit `--offline` to permit a download. Omitting `--activate` keeps the current workspace selection.
+CPU flow, tracking and segmentation are bundled. For depth, DINOv2 or SigLIP, check device and cache in **Models**. Choose **Tested version** or a full 40-character lowercase commit. **Use cached model** stays offline. **Install and use** can download weights. Activation checks files and sets the workspace default. Explicit recipe pins take precedence.
 
 ```sh
 ./robotctl models --json
@@ -74,9 +62,7 @@ The equivalent commands for a local selection are shown below. Omit `--offline` 
 
 ### All tools and output
 
-Search **All tools** by CLI name or description. This page reads `robotctl commands` and generates the public forms from the parser, including required fields, mutually exclusive targets, switches, choices and multi-value arguments. **Help** shows the command's own help. Use **Browse…** to select an existing file or folder. **New path…** selects a new destination. For multiple IDs, use spaces, commas or the episode menu.
-
-The bottom panel shows the command preview, exit code and recent output. Select a previous command to return to its output. **Copy and save** copies the preview or saves full stdout, stderr and the editor recipe where available. Commands run directly using an argument array. History is temporary and keeps up to 30 completed entries. Save important recipes and outputs before quitting. Use absolute paths when sharing a recipe across workspaces. The source launcher uses the caller's working directory.
+**Help** shows the selected command. **Browse…** selects existing inputs. **New path…** chooses a destination. Separate IDs with spaces or commas. Inspect exit code and output. **Copy and save** preserves full output and recipes. History holds 30 completed entries until quit. Treat exports as private.
 
 - `mcp` uses standard input and output. Copy or save the client configuration, then import it in your MCP client so it can launch RobotOps. Check `--probe` to test a real local handshake and list tools. Recreate the configuration if you move the app.
 - `remote` needs an SSH alias, keys, known host and compatible remote environment. Use `--dry-run` to inspect the transfer before connecting.
@@ -120,7 +106,7 @@ For distribution, package the verified app from its stable path. Set `app` to th
 )
 ```
 
-The Operations test compiles a separate Swift test runner and uses the bundled runtime with a disposable catalog and queue. It exercises form generation, submission, cancellation, resume, a targeted worker, retry, verification, export, remote dry run and MCP. Add `--models` to use pre-cached tested snapshots offline. The viewer test verifies the signature and version, exports a temporary recording using the bundled interpreter, opens Workspace and a recording in WebKit, checks the image and WebGL scene, and confirms both ports close. Also launch the app in Finder and exercise the toolbar with your library. See [development](../docs/development.md) for the shared tests.
+The tests use temporary data to check signatures, WebKit rendering, shutdown, forms, queue lifecycle, export, remote dry run and MCP. Use `--models` with pre-cached snapshots only. Also check Finder launch and toolbar. See [development](../docs/development.md).
 
 ## Release notifications
 

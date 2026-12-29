@@ -1,12 +1,12 @@
 # Workspace releases
 
-A release belongs to one workspace. Multiple projects may link the same exact version. Registering a source creates a protected snapshot. Deriving a release pins parent digests, selected episodes, optional annotations and row bounds. TTL, storage receipts and use dates live outside that immutable content.
+A release fixes source hashes, parent digests, selections and annotations. Projects share exact IDs. Retention, storage receipts and use dates can change independently. Source registrations are protected. **Keep original bytes available.**
 
 ## From source to subset
 
-In **Datasets**, choose the machine first. Open a recording in Viewer or choose **Create release**. Select the exact inputs. A time window applies to every selected recording, in seconds relative to its first timestamp. The end is exclusive. Each recording needs a strictly increasing time axis and at least one selected row. Nested windows retain absolute row bounds. Annotations use inclusive row indices and are clipped to the new range.
-
-The CLI accepts the same request as `workspace derive`. Replace the sample references with verified IDs from `workspace list`. Supply the current version number in `previous` when publishing a new version of a derived dataset.
+1. Choose one owner. Verify all parents live. Keep machine, owner UUID, release ID and digest together. All sources must share one OS device identity. Separate mounts can differ. No automatic transfers.
+2. Use **Datasets → Create release**, `workspace derive` or MCP `workspace_edit` with action `derive`. Set `previous` to the current dataset version when updating a derived dataset.
+3. Windows are relative to each episode's first timestamp, end exclusive. Require increasing clocks and at least one selected row per episode. Nested windows preserve absolute bounds. Annotation rows are inclusive and clipped.
 
 ```sh
 robotctl release create --ttl 7d --file - <<'JSON'
@@ -18,11 +18,18 @@ robotctl release info grasp@r1
 robotctl workspace verify --json '{"release":"grasp@r1"}'
 ```
 
-Add `--machine gpu` to execute on the registered SSH owner. Keep the profile, workspace UUID, reference and digest together. One request can only address one workspace. Mixed source filesystems are rejected using the device identity reported by the OS. Multiple mounts of the same physical volume can have different device IDs. A local disk and a NAS mounted on the same computer generally count as different locations. No automatic transfers occur.
+Add `--machine gpu` for a registered SSH owner. [Request fields](workspace-writes.md)
 
 ## Physical storage and export
 
-By default only metadata is created. Source files and referenced artifacts remain necessary for verification and Viewer. The optional **Store ZIP** action writes a private, independently owned file beside the first registered source on its filesystem, in `.robotops-releases-<uid>` with directory mode 0700 and file mode 0600. A folder source uses its parent directory. File sources use the containing directory. Choose a subdirectory of a mount as the input. RobotOps refuses to cross a mount boundary to write beside its root. Shared storage must support private user directories. If the parent is read-only, use a virtual release and export to an approved destination. A private ZIP never replaces source verification.
+| Operation | Stored content | Lifetime |
+| --- | --- | --- |
+| Default | Selection metadata only | Requires original inputs |
+| `materialize` / Store ZIP | Private ZIP beside first source | Managed per release. Verification still needs sources. |
+| `export-copy` / Export ZIP | Independent named ZIP beside first source | User-owned. Survives deletion. |
+| `export --out` | New ZIP or JSON recipe at owner-local path | User-owned. Recipe requires original inputs and catalog. |
+
+Use the first file's containing directory or folder's parent on the same filesystem. Managed ZIPs use `.robotops-releases-<uid>` (0700), files 0600. No crossing mount roots or overwriting files. For read-only parents use a virtual release and owner CLI export. Browser and SSH RPC reject arbitrary output paths.
 
 ```sh
 robotctl release materialize grasp@r1
@@ -31,27 +38,23 @@ robotctl release export grasp@r1 --format recipe --out ./grasp.json
 robotctl release export-copy grasp@r1 --machine gpu
 ```
 
-**Export ZIP** and `export-copy` create a separately named file beside the first source. The filename and checksum are returned. For another destination run `export --out` directly on the owner. Web and SSH RPC do not accept arbitrary output paths. Existing files are never overwritten. Exported copies belong to the user and are never cleaned up by a release deletion. **Recipe** saves the pinned selection and annotations as JSON. It needs the owner's catalog and original inputs to reproduce the release.
-
 A ZIP contains `manifest.json` and normalized episode data under relative member names. Read arrays with `numpy.load(file, allow_pickle=False)`. The `t` member preserves the episode clock. Signal and path dictionaries map names to NPY members. Typed streams use a per-row `lookup` with -1 for gaps, optional counts and face indices, and numeric or Unicode NPY values. Video frames are decoded to PNGs and indexed by row. Typed image streams preserve array values. Scene point clouds use the viewer sample. Treat the archive as data for analysis. It does not include raw containers, audio, robot assets, external artifacts or a full workspace backup. Decoded images can take more space than compressed video. Export only the window you need. Large exports are synchronous and serialize workspace edits.
 
 ## Retention and reminders
 
-**Settings → Release defaults** configures new releases on the selected owner. The starting policy is 30 idle days for GUI and CLI, and 7 for MCP. Existing releases remain pinned. An explicit `--ttl` overrides the default. Use `7d` for a sliding period, `YYYY-MM-DD` for a fixed end of day in UTC, or `forever` to pin. Viewing an episode, reading samples, resolving inputs, registering a run, storing or exporting a ZIP and explicit use refresh idle periods. Listing, inspecting, verifying and downloading the recipe leave them unchanged. Extension adds a fixed number of days to the later of now and the deadline. Use `set` to restore a sliding period or unpin.
+- **Settings → Release defaults** applies to new derived releases. Initial idle limits are 30 days for GUI/CLI, 7 for MCP. Existing protected releases stay pinned.
+- `--ttl` overrides the default. `7d` slides, `YYYY-MM-DD` expires at UTC day end, `forever` pins. `extend` adds days to the later of now or deadline. `set` can unpin. Change policy only with approval.
+- Views, sampling, resolving, run registration, ZIP creation/export and explicit use refresh idle limits. Listing, inspection, verification and recipe downloads do not.
+- Alerts cover deadlines within three days, expiry, storage warnings and interrupted deletions. Read status is per owner. [Mac reminders](../macos/README.md#release-notifications)
 
 ```sh
 robotctl release defaults
-robotctl release set-defaults --days 30 --agent-days 7
-robotctl release pin grasp@r1
-robotctl release set grasp@r1 --ttl 30d
-robotctl release extend grasp@r1 --days 30
-robotctl release use grasp@r1
 robotctl notifications list
 robotctl notifications mark-read --ids EVENT_ID
 robotctl release cleanup --dry-run
 ```
 
-Alerts group upcoming deadlines within three days, expired releases, storage warnings and interrupted deletions. Read status is per workspace. The Mac app also offers opt-in **RobotOps → Local Release Notifications** while Workspace runs. It checks the local owner on launch and every 15 minutes. Remote alerts are visible on their respective workspace pages.
+For authorized changes choose one of `release pin ID`, `release extend ID --days 30`, `release set ID --ttl 30d` or `release use ID`. Owner defaults use `release set-defaults --days 30 --agent-days 7`.
 
 ## Deletion requires review
 

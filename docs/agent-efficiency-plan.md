@@ -1,8 +1,9 @@
 # Proposal for efficient AI access to RobotOps
 
-**Design only.** The proposed optimizations have not shipped. Existing commands
-are shown for baseline measurements. For the current interface use
-[the agent workflow](agent-workflows.md). The baseline is commit `35abadc`.
+**Design archive · baseline `35abadc`.** Commands marked as proposals below are
+not an API reference. The [current guide](agent-workflows.md) now skips
+unnecessary discovery. Measure tool traffic with [AI usage](ai-usage.md).
+Scoped endpoints and cursors below remain proposals.
 
 ## Decision
 
@@ -16,11 +17,26 @@ The first implementation should remove compulsory whole-workspace discovery,
 support exact or filtered lookup and describe one operation at a time. Leave
 change feeds until repeated queries show they are worth maintaining.
 
+## Documentation check
+
+One synthetic `puck@r1` recording, known owner and episode, same tool implementation
+(`5d4ffb4`), `o200k_base`, counting CLI stdout or MCP text only. Both paths
+verified the input and returned identical camera and signal descriptors.
+
+| Transport | Original sequence | With known IDs |
+| --- | ---: | ---: |
+| CLI | settings + list + schema + verify + inspect, 13,020 tokens | verify + inspect, 266 |
+| MCP | list + schema + verify + inspect, 7,410 tokens | verify + inspect, 270 |
+
+This measures optional discovery overhead, not a change to response sizes or
+model usage. Add `release-info` when a digest is needed and missing.
+The larger historical benchmark below used a different build and catalog.
+
 ## Where the tokens go
 
-The managed instruction block in `robotops/agent_setup.py` asks all four
-clients to start with settings, list and schema. The local skill repeats this
-sequence. The `workspace_query` description also recommends list and schema.
+At the baseline, the managed instruction block in `robotops/agent_setup.py` asked all four
+clients to start with settings, list and schema. The local skill repeated this
+sequence. The `workspace_query` description also recommended list and schema.
 `Store.overview` joins several unrelated collections in one response. A small
 question can therefore load every release's episode map, links, runs and
 reports. Adding viewer state and task operations increased the CLI schema
@@ -39,7 +55,7 @@ by 1,504 tokens even for users asking only about camera names.
 
 The representative question was “What cameras and signal shapes does the
 only episode in training07@r3 have?” The fresh CLI workflow costs 24,824
-response tokens with the current guidance. The final two responses cost 228.
+response tokens with the baseline guidance. The final two responses cost 228.
 That gap makes initial discovery the priority. A known exact selection can
 already use the small responses once its owner and contract are known.
 A client-side pipe can reduce visible text for a CLI user, but still requires
