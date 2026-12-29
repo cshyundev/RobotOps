@@ -53,7 +53,7 @@ wheels = [
 
 [[package]]
 name = "av"
-version = "19.1.0+robotops.1"
+version = "19.1.0+robotops.2"
 source = { directory = "video" }
 
 [[package]]
