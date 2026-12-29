@@ -1311,12 +1311,29 @@ namespace Workspace {
   // Coalesce picker changes during a slow SSH save, retaining the new
   // revision as the optimistic lock for the final selection.
   let pendingSettings: Layout | null = null;
+  function currentLayout(): Layout {
+    const charts = Signals.settings();
+    const primary = charts.signal?.series[0];
+    return {
+      ...active,
+      ...track?.settings(),
+      camera: $("camera").value || null,
+      signal: primary?.signal ?? null,
+      axis: primary?.axis ?? 0,
+      charts,
+    };
+  }
   async function commit(
     tree: Tree,
     name = active.name,
     settings = active,
     picker = false,
   ) {
+    if (Live.temporary() && name === active.name && (picker || !dialog.open)) {
+      active = { ...settings, tree };
+      if (!picker) paint();
+      return;
+    }
     if (writing) {
       if (picker) {
         pendingSettings = settings;
@@ -1377,6 +1394,7 @@ namespace Workspace {
     }
   }
   function use(l: Layout, rebuild = true, apply = true) {
+    Live.reset();
     active = l;
     const recent = index.recent[release.release],
       name = l.revision ? l.name : null;
@@ -1428,7 +1446,7 @@ namespace Workspace {
     );
     click("clone", () =>
       modal(ui("New layout"), input("viewName", ui("Name")), () =>
-        commit(active.tree, value("viewName")),
+        commit(active.tree, value("viewName"), currentLayout()),
       ),
     );
     if (active.revision)
@@ -1537,23 +1555,31 @@ namespace Workspace {
     restoreView(info.viewport);
     renderNotes();
     follow();
-    const saveSettings = () => {
-      const charts = Signals.settings();
-      const primary = charts.signal?.series[0];
-      void commit(
-        active.tree,
-        active.name,
-        {
-          ...active,
-          ...track?.settings(),
-          camera: $("camera").value || null,
-          signal: primary?.signal ?? null,
-          axis: primary?.axis ?? 0,
-          charts,
-        },
-        true,
-      );
-    };
+    const saveSettings = () =>
+      void commit(active.tree, active.name, currentLayout(), true);
+    Live.attach({
+      tree: () => active.tree,
+      available: paneKeys.filter((p) => p !== "streams" || !!track),
+      update: (tree) => {
+        active = { ...currentLayout(), tree };
+        paint();
+      },
+      busy: () => writing || !!pendingSettings,
+      layout: () => [active.name, active.revision],
+      status: (temporary) => {
+        if (temporary) active = currentLayout();
+        else
+          active =
+            info.layouts[active.name].find(
+              (l) => l.revision === active.revision,
+            ) ?? active;
+        node("#saved").textContent = temporary
+          ? tr("Preview", "미리보기")
+          : active.revision
+            ? ui("✓ Saved")
+            : ui("Auto layout");
+      },
+    });
     mounted = true;
     lastPayload = "";
     rememberRow();
@@ -2263,6 +2289,7 @@ robotctl mcp --probe</pre></details>`,
         });
       } catch (error) {
         if (cancelled(error)) return;
+        Live.loadError();
         detach();
         shell(
           ui("Viewer"),
@@ -2312,7 +2339,7 @@ robotctl mcp --probe</pre></details>`,
     fail(err);
   }
   function rememberRow() {
-    if (!mounted || !e || !canRemember) return;
+    if (Live.temporary() || !mounted || !e || !canRemember) return;
     const viewer: Viewport = {
       ...selection(),
       digest: release.digest,
@@ -2419,6 +2446,7 @@ robotctl mcp --probe</pre></details>`,
       }
     } catch (err) {
       if (signal.aborted || cancelled(err)) return;
+      Live.loadError();
       app.inert = false;
       app.innerHTML = `<div class="ws-content"><a href="workspace#projects">${ui("Projects")}</a>　<a href="workspace#datasets">${ui("Datasets")}</a>　<a href="workspace#machines">${ui("Settings")} › ${ui("Machines")}</a><p>${html(remoteMachine)} ${html(err)}</p></div>`;
     }

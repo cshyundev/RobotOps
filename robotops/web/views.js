@@ -71,6 +71,12 @@ var Views;
         await load();
     }
     Views.library = library;
+    async function prepare(spec) {
+        await ctx.api("view-check", spec);
+        const next = await ctx.api("view-preview", spec);
+        return "#viewer/" + next.id.split(":")[1] + "/0";
+    }
+    Views.prepare = prepare;
     async function preview(spec) {
         const next = await ctx.api("view-preview", spec);
         const [, id] = next.id.split(":");
@@ -473,6 +479,7 @@ var Views;
         }
         Signals.restore(spec.charts || {});
         update(tree);
+        Live.attach({ tree: () => tree, update, available: info.available });
         graph();
         render();
     }

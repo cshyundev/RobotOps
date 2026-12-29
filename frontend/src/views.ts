@@ -18,7 +18,7 @@ namespace Views {
     offset_s?: number;
     tolerance_s?: number;
   };
-  type Spec = {
+  export type Spec = {
     sources: Binding[];
     tree?: Dock.Tree | null;
     charts?: Signals.Settings;
@@ -142,6 +142,11 @@ namespace Views {
       }
     }
     await load();
+  }
+  export async function prepare(spec: Spec) {
+    await ctx.api("view-check", spec);
+    const next = await ctx.api<{ id: string }>("view-preview", spec);
+    return "#viewer/" + next.id.split(":")[1] + "/0";
   }
   export async function preview(spec: Spec) {
     const next = await ctx.api<{ id: string }>("view-preview", spec);
@@ -649,6 +654,7 @@ namespace Views {
     }
     Signals.restore(spec.charts || {});
     update(tree);
+    Live.attach({ tree: () => tree, update, available: info.available });
     graph();
     render();
   }

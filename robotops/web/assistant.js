@@ -208,6 +208,7 @@ var Assistant;
                 selection: choice(),
                 machine: remoteMachine || "local",
                 route: path,
+                live: Live.binding(),
                 recording: e?.id,
                 row: e ? i : undefined,
                 revision: e?.revision,
@@ -225,6 +226,12 @@ var Assistant;
                 await navigator.clipboard.writeText(JSON.stringify(payload));
                 status.classList.remove("attention");
                 status.textContent = tr("Context copied", "맥락 복사 완료");
+                if (payload.live)
+                    window.setTimeout(() => {
+                        if (dialog.open &&
+                            status.textContent === tr("Context copied", "맥락 복사 완료"))
+                            dialog.close();
+                    }, 750);
             }
             catch {
                 warn(tr("Clipboard unavailable.", "클립보드를 사용할 수 없습니다."));

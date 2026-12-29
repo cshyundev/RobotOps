@@ -50,8 +50,10 @@ function upAxis(family) {
         return appearance.up;
     return family === "EgoDex" ? "y" : family === "Mobile UMI" ? "down" : "z";
 }
-const lineColor = (key) => appearance.line === "auto" ? pathColor(key) : appearance.line;
-const markerColor = (key) => appearance.point === "auto" ? pathColor(key) : appearance.point;
+const lineColor = (key) => Live.color(key) ??
+    (appearance.line === "auto" ? pathColor(key) : appearance.line);
+const markerColor = (key) => Live.color(key) ??
+    (appearance.point === "auto" ? pathColor(key) : appearance.point);
 function restyleScene() {
     if (!e)
         return;
@@ -87,6 +89,8 @@ function list() {
     }));
 }
 async function choose(id, at = null, camName = null, reference = null, signal) {
+    if (Live.direct)
+        Live.detach();
     const tag = ++request;
     stop(false);
     clearTimeout(timer);
@@ -230,6 +234,10 @@ async function choose(id, at = null, camName = null, reference = null, signal) {
                 $("facts").replaceChildren();
             }
         }
+    }
+    finally {
+        if (tag === request && e && Live.direct)
+            Live.attach(Live.direct);
     }
 }
 function cameras() {
@@ -679,7 +687,10 @@ function makeHands() {
         const lines = new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({ color }));
         lines.frustumCulled = false;
         world.add(lines);
-        styleScene.push(() => lines.material.color.set(lineColor(hand.root)));
+        styleScene.push(() => {
+            lines.visible = Live.visible(hand.root);
+            lines.material.color.set(lineColor(hand.root));
+        });
         return { hand, lines };
     });
 }
@@ -779,7 +790,9 @@ function drawProjection(photo, lens) {
         ctx.stroke();
         ctx.globalAlpha = 1;
     }
-    const paths = Object.entries(ep.paths).filter(([name, pts]) => pts.length === n && !(name === "camera" && lens.name === "ego"));
+    const paths = Object.entries(ep.paths).filter(([name, pts]) => Live.visible(name) &&
+        pts.length === n &&
+        !(name === "camera" && lens.name === "ego"));
     const span = $("trail").value;
     if (span !== "0") {
         const start = span === "all" ? 0 : Math.max(0, frame - Number(span) + 1), end = span === "all" ? n - 1 : frame;
@@ -792,6 +805,8 @@ function drawProjection(photo, lens) {
     }
     if ($("skeletonOn").checked) {
         for (const hand of ep.hands) {
+            if (!Live.visible(hand.root))
+                continue;
             const color = lineColor(hand.root), joint = (key) => handJoint(hand, key, frame);
             stroke(hand.edges.map(([a, b]) => [joint(a), joint(b)]), color, 1.65, 0.94);
             for (const key of Object.keys(hand.points))
@@ -859,6 +874,7 @@ for (const id of ["overlayOn", "skeletonOn", "trail"])
 let drawStreams;
 // Detach session data but retain the WebGL renderer and its context.
 function leaveRecording() {
+    Live.detach();
     ++request;
     stop(false);
     clearTimeout(timer);
@@ -996,9 +1012,11 @@ function sceneInit() {
         world.add(line);
         let dot = new THREE.Mesh(new THREE.SphereGeometry(0.012, 16, 12), new THREE.MeshBasicMaterial({ color }));
         world.add(dot);
-        dots.push([dot, pts]);
+        dots.push([dot, pts, name]);
         let s = el("span", "● " + name + "  ");
         styleScene.push(() => {
+            line.visible = Live.visible(name);
+            s.hidden = !line.visible;
             line.material.color.set(lineColor(name));
             dot.material.color.set(markerColor(name));
             dot.scale.setScalar(((ep.cloud?.length || ep.family === "Scene"
@@ -1113,9 +1131,9 @@ function render() {
         m.matrix.set(...v[i], 0, 0, 0, 1);
         m.matrixWorldNeedsUpdate = true;
     }
-    for (const [m, v] of dots) {
+    for (const [m, v, name] of dots) {
         const point = v[i];
-        m.visible = !!point;
+        m.visible = !!point && Live.visible(name);
         if (point)
             m.position.copy(point);
     }
@@ -1280,11 +1298,12 @@ function play() {
         return;
     if (anim)
         return stop();
-    if (i === n - 1)
-        setFrame(0);
+    const [first, last] = Live.bounds();
+    if (i < first || i >= last)
+        setFrame(first);
     const ep = current();
     const timeAt = (row) => ep.clock === "index" ? row / 15 : ep.t[row];
-    const tail = timeAt(n - 1) - timeAt(n - 2);
+    const tail = timeAt(last) - timeAt(last - 1);
     let start = performance.now(), base = i;
     $("play").textContent = "Ⅱ";
     function step(now) {
@@ -1296,16 +1315,16 @@ function play() {
             const elapsed = ((now - start) * Number($("speed").value)) / 1000;
             const due = (row) => timeAt(row) - timeAt(base);
             let k = i;
-            if (i === n - 1) {
+            if (i === last) {
                 if (!$("loop").checked)
                     return stop();
-                if (elapsed >= due(n - 1) + tail) {
-                    k = base = 0;
+                if (elapsed >= due(last) + tail) {
+                    k = base = first;
                     start = now;
                 }
             }
             else {
-                while (k < n - 1 && due(k + 1) <= elapsed)
+                while (k < last && due(k + 1) <= elapsed)
                     k++;
             }
             if (k !== i) {
@@ -1314,7 +1333,7 @@ function play() {
                 else
                     presentFrame(k, false);
             }
-            else if (i + 1 < n &&
+            else if (i < last &&
                 due(i + 1) - elapsed <= 0.1 * Number($("speed").value)) {
                 prefetchRow(i + 1);
             }

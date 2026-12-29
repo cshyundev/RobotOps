@@ -441,6 +441,11 @@ var Signals;
         charts.forEach((c, id) => c.range(values[id]));
     }
     Signals.restoreRanges = restoreRanges;
+    function dimensions() {
+        const ep = current();
+        return Object.fromEntries(keys.map((key) => [source(key), ep.signals[key][0].length]));
+    }
+    Signals.dimensions = dimensions;
     function settings() {
         return Object.fromEntries([...charts]
             .filter(([, c]) => c.spec.series.length)
@@ -449,6 +454,8 @@ var Signals;
     Signals.settings = settings;
     const storageKey = () => "robotops.graphs:" + current().id;
     function changed() {
+        if (Live.temporary())
+            return;
         if (location.pathname.endsWith("/workspace"))
             document.dispatchEvent(new Event("signal-settings"));
         else

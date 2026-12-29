@@ -1,0 +1,509 @@
+// Live commands operate on one mounted player. No polling or command traffic per frame.
+namespace Live {
+  type Surface = {
+    tree: () => Dock.Tree;
+    update: (tree: Dock.Tree) => void;
+    available: Dock.Panel[];
+    busy?: () => boolean;
+    layout?: () => [string, number];
+    status?: (preview: boolean) => void;
+  };
+  export let direct: Surface | undefined;
+  let surface: Surface | undefined;
+  const workspace = location.pathname.endsWith("/workspace");
+  type Layer = { color?: string; visible?: boolean };
+  const layers = new Map<string, Layer>();
+  export const visible = (name: string) => layers.get(name)?.visible !== false;
+  export const color = (name: string) => layers.get(name)?.color;
+  let range: [number, number] | undefined;
+  export const bounds = (): [number, number] => range ?? [0, n - 1];
+  let revision = 0,
+    last = "",
+    tab = "",
+    viewer = "",
+    changing = false,
+    moving = "";
+  const stack: Snapshot[] = [];
+  const delay = (ms: number) =>
+    new Promise<void>((ok) => window.setTimeout(ok, ms));
+  export const temporary = () => !!stack.length || changing;
+  export function binding() {
+    if (!viewer || !surface || !e) return;
+    return { viewer, expected_revision: summary().revision };
+  }
+  function controls() {
+    return {
+      mode: $("lensMode").value,
+      depth: +$("lensDepth").value,
+      trail: $("trail").value,
+      overlay: $("overlayOn").checked,
+      skeleton: $("skeletonOn").checked,
+    };
+  }
+  function settings() {
+    return {
+      tree: surface!.tree(),
+      camera: $("camera").value,
+      charts: Signals.settings(),
+      ranges: Signals.ranges(),
+      yaw,
+      pitch,
+      zoom,
+      space: $("lensSpace").value,
+      ...controls(),
+      layers: Object.fromEntries(layers),
+    };
+  }
+  type Display = ReturnType<typeof settings>;
+  function playback() {
+    return {
+      playing: !!anim,
+      loop: $("loop").checked,
+      speed: +$("speed").value,
+      range,
+    };
+  }
+  function snapshot() {
+    return structuredClone({
+      source: current().id,
+      digest: current().revision,
+      hash: location.hash,
+      frame: i,
+      display: settings(),
+      playback: playback(),
+    });
+  }
+  type Snapshot = ReturnType<typeof snapshot>;
+  function summary() {
+    const source = current().id;
+    const value = JSON.stringify([
+      source,
+      current().revision,
+      surface!.layout?.(),
+      Array.from(
+        document.querySelectorAll<HTMLElement>("#board .ws-pane"),
+        (p) => p.dataset.panel,
+      ),
+      settings(),
+      playback(),
+      anim ? null : i,
+    ]);
+    if (last !== value) {
+      revision++;
+      last = value;
+    }
+    return {
+      source,
+      revision,
+      machine: remoteMachine || "local",
+      focused: document.hasFocus(),
+    };
+  }
+  function state(inspect = false) {
+    const ep = current();
+    const info = {
+      ...summary(),
+      frame: i,
+      time: ep.clock === "index" ? null : ep.t[i],
+      ...playback(),
+      undo: stack.length,
+    };
+    if (!inspect) return info;
+    return {
+      ...info,
+      frames: n,
+      clock: ep.clock,
+      valid_clock: clockOK,
+      digest: ep.revision,
+      time_bounds:
+        ep.clock === "index" || !clockOK ? null : [ep.t[0], ep.t[n - 1]],
+      display: settings(),
+      available: surface!.available,
+      layout: surface!.layout?.(),
+      can_apply: workspace,
+      signals: Signals.dimensions(),
+      paths: Object.keys(ep.paths),
+      cameras: ep.cameras,
+      spaces: [...$("lensSpace").options].map((o) => ({
+        value: o.value,
+        label: o.text,
+      })),
+      scene: !!scene,
+      calibrated: ep.calibration.items.map((c) => c.name),
+      spec: ep.view_info
+        ? {
+            ...ep.view_info.spec,
+            tree: surface!.tree(),
+            charts: Signals.settings(),
+            camera: $("camera").value || null,
+          }
+        : undefined,
+      image_frame:
+        $("photos").dataset.frame === undefined
+          ? null
+          : Number($("photos").dataset.frame),
+    };
+  }
+  function check(deadline: number, expected?: number | null) {
+    if (Date.now() > deadline) throw Error("Expired viewer command");
+    if (
+      !surface ||
+      !e ||
+      surface.busy?.() ||
+      drag ||
+      document.querySelector("dialog[open]")
+    )
+      throw Error("Viewer busy. Inspect again");
+    if (
+      (workspace && mountedHash !== location.hash) ||
+      (expected != null && summary().revision !== expected)
+    )
+      throw Error("Viewer revision conflict. Inspect again");
+  }
+  function feedback() {
+    const button = document.getElementById("liveUndo") ?? el("button");
+    button.id = "liveUndo";
+    surface?.status?.(temporary());
+    if (!stack.length) {
+      button.remove();
+      return;
+    }
+    button.textContent =
+      (isKorean ? "↶ 실행 취소" : "↶ Undo") +
+      (range ? " · " + range.join("–") : "");
+    button.title = isKorean
+      ? "임시 뷰 변경 취소"
+      : "Undo the last temporary Viewer change";
+    button.onclick = async () => {
+      if (changing) return;
+      try {
+        await change({
+          action: "undo",
+          deadline: Date.now() + 14000,
+          request: {},
+        });
+      } catch (err) {
+        $("error").textContent = String(err);
+      }
+    };
+    $("time").after(button);
+  }
+  function toggles(d: Partial<Display>) {
+    if (d.mode !== undefined) $("lensMode").value = d.mode;
+    if (d.depth !== undefined) $("lensDepth").value = String(d.depth);
+    if (d.trail !== undefined) $("trail").value = d.trail;
+    if (d.overlay !== undefined) $("overlayOn").checked = d.overlay;
+    if (d.skeleton !== undefined) $("skeletonOn").checked = d.skeleton;
+  }
+  function validate(d: Partial<Display>) {
+    if (d.tree) {
+      const ids = Dock.leaves(d.tree);
+      if (
+        new Set(ids).size !== ids.length ||
+        ids.some((id) => !surface!.available.includes(id))
+      )
+        throw Error("Duplicate or unavailable panel");
+    }
+    if (
+      d.camera !== undefined &&
+      ![...$("camera").options].some((o) => o.value === d.camera)
+    )
+      throw Error("Unknown camera");
+    if (d.charts) {
+      const dimensions = Signals.dimensions();
+      for (const chart of Object.values(d.charts))
+        for (const item of chart.series)
+          if (
+            !Object.hasOwn(dimensions, item.signal) ||
+            item.axis >= dimensions[item.signal]
+          )
+            throw Error("Unknown signal or axis");
+    }
+    for (const r of Object.values(d.ranges ?? {}))
+      if (r.last >= n) throw Error("Chart range outside recording");
+    for (const key of Object.keys(d.layers ?? {}))
+      if (!Object.hasOwn(current().paths, key)) throw Error("Unknown path");
+    if (
+      !scene &&
+      [d.yaw, d.pitch, d.zoom, d.space, d.depth, d.mode].some(
+        (v) => v !== undefined,
+      )
+    )
+      throw Error("No 3D scene");
+    if (
+      d.space !== undefined &&
+      ![...$("lensSpace").options].some((o) => o.value === d.space)
+    )
+      throw Error("Unknown frustum space");
+  }
+  function display(d: Partial<Display>, restore = false) {
+    if (restore) layers.clear();
+    for (const [name, value] of Object.entries(d.layers ?? {})) {
+      const next = { ...layers.get(name), ...value };
+      if (next.color === "auto") delete next.color;
+      layers.set(name, next);
+    }
+    if (d.camera !== undefined && d.camera !== $("camera").value) {
+      $("camera").value = d.camera;
+      cameras();
+      if (scene && lenses.length) lensOptions();
+      requestPhotos(i);
+    }
+    if (d.space && d.space !== $("lensSpace").value) {
+      $("lensSpace").value = d.space;
+      if (!$("lensSpace").value) throw Error("Space unavailable for camera");
+      setSpace();
+    }
+    if (!restore && d.mode === "off" && localLens)
+      throw Error("Choose world space to hide frustums");
+    toggles(d);
+    if (d.charts)
+      Signals.restore(
+        restore ? d.charts : { ...Signals.settings(), ...d.charts },
+      );
+    if (d.ranges) Signals.restoreRanges(d.ranges);
+    yaw = d.yaw ?? yaw;
+    pitch = d.pitch ?? pitch;
+    zoom = d.zoom ?? zoom;
+    if (
+      d.tree &&
+      (!restore || JSON.stringify(d.tree) !== JSON.stringify(surface!.tree()))
+    )
+      surface!.update(d.tree);
+    graph();
+    restyleScene();
+  }
+  function seek(frame?: number, time?: number) {
+    const ep = current();
+    if (frame !== undefined) {
+      if (frame >= n) throw Error("Frame outside recording");
+      return frame;
+    }
+    if (
+      time === undefined ||
+      !clockOK ||
+      ep.clock === "index" ||
+      time < ep.t[0]! ||
+      time > ep.t[n - 1]!
+    )
+      throw Error("Timestamp unavailable or outside recording");
+    const row = labelFrame(time * 1000);
+    return row > 0 && time - ep.t[row - 1]! <= ep.t[row]! - time
+      ? row - 1
+      : row;
+  }
+  type PlayOptions = {
+    start?: number;
+    end?: number;
+    clear_range?: boolean;
+    speed?: number;
+    loop?: boolean;
+  };
+  function configure(speed: number, loop: boolean) {
+    $("speed").value = String(speed).replace(/^0\./, ".");
+    $("loop").checked = loop;
+  }
+  function transport(q: PlayOptions, run: boolean) {
+    if (q.end !== undefined && q.end >= n)
+      throw Error("Playback range outside recording");
+    if (run && (!clockOK || n < 2)) throw Error("Playback unavailable");
+    stop();
+    if (q.clear_range) range = undefined;
+    if (q.start !== undefined && q.end !== undefined) range = [q.start, q.end];
+    configure(q.speed ?? +$("speed").value, q.loop ?? $("loop").checked);
+    if (range && (i < range[0] || i > range[1])) setFrame(range[0]);
+    if (run) play();
+  }
+  let failed = false;
+  export function loadError() {
+    if (moving === location.hash) failed = true;
+  }
+  async function move(hash: string, deadline: number) {
+    failed = false;
+    moving = hash;
+    try {
+      location.hash = hash;
+      do {
+        await delay(25);
+        if (failed) throw Error("Could not load view");
+        if (location.hash !== hash) throw Error("Navigation interrupted");
+        if (Date.now() > deadline)
+          throw Error("View load timed out. Inspect again");
+      } while (!surface || mountedHash !== hash);
+    } finally {
+      moving = "";
+    }
+  }
+  async function restore(prev: Snapshot, deadline: number) {
+    if (workspace && location.hash !== prev.hash)
+      await move(prev.hash, deadline);
+    if (current().id !== prev.source || current().revision !== prev.digest)
+      throw Error("Source changed. Inspect again");
+    stop(false);
+    display(prev.display, true);
+    range = prev.playback.range;
+    configure(prev.playback.speed, prev.playback.loop);
+    setFrame(prev.frame);
+    if (prev.playback.playing) play();
+  }
+  type Operation = { expected_revision?: number | null; deadline: number } & (
+    | { action: "seek"; request: { frame?: number; time?: number } }
+    | { action: "play" | "playback"; request: PlayOptions }
+    | { action: "pause" | "undo" | "inspect"; request: object }
+    | { action: "apply"; request: Views.Spec }
+    | { action: "patch"; request: Partial<Display> }
+    | { action: "capture"; request: Capture.Options }
+  );
+  async function change(cmd: Operation) {
+    check(cmd.deadline, cmd.expected_revision);
+    if (changing) throw Error("Viewer busy");
+    if (cmd.action === "inspect") return state(true);
+    if (cmd.action === "capture") {
+      const image = await Capture.take(cmd.request, () =>
+        check(cmd.deadline, cmd.expected_revision),
+      );
+      return { ...state(), ...image };
+    }
+    const prev = snapshot();
+    changing = true;
+    try {
+      switch (cmd.action) {
+        case "seek": {
+          const row = seek(cmd.request.frame, cmd.request.time);
+          stop(false);
+          setFrame(row);
+          break;
+        }
+        case "pause":
+          stop();
+          break;
+        case "play":
+        case "playback":
+          transport(cmd.request, cmd.action === "play" || !!anim);
+          break;
+        case "patch":
+          validate(cmd.request);
+          try {
+            display(cmd.request);
+          } catch (error) {
+            await restore(prev, cmd.deadline);
+            throw error;
+          }
+          break;
+        case "apply": {
+          if (!workspace) throw Error("Apply needs a workspace Viewer");
+          const hash = await Views.prepare(cmd.request);
+          check(cmd.deadline, cmd.expected_revision);
+          try {
+            await move(hash, cmd.deadline);
+          } catch (err) {
+            if (failed && location.hash === hash && Date.now() < cmd.deadline)
+              await restore(prev, cmd.deadline);
+            throw err;
+          }
+          break;
+        }
+        case "undo": {
+          const entry = stack.at(-1);
+          if (!entry) throw Error("Nothing to undo");
+          await restore(entry, cmd.deadline);
+          stack.pop();
+          break;
+        }
+      }
+      if (cmd.action !== "undo") {
+        if (stack.length >= 20) stack.splice(1, 1);
+        stack.push(prev);
+      }
+      last = "";
+    } finally {
+      changing = false;
+      feedback();
+    }
+    return state();
+  }
+
+  function send(action: string, body: object) {
+    return fetch("live/" + action, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-RobotOps-Workspace": "1",
+      },
+      body: JSON.stringify(body),
+      keepalive: action === "leave",
+    });
+  }
+  async function receive(id: string) {
+    while (tab === id && surface && e) {
+      try {
+        const reply = await send("poll", { tab: id, state: summary() });
+        if (!reply.ok) throw Error("Live polling unavailable");
+        const cmd: Operation & { id?: string; viewer?: string } =
+          await reply.json();
+        if (tab !== id) return;
+        if (cmd.viewer) viewer = cmd.viewer;
+        if (!cmd.id) continue;
+        let result, error;
+        try {
+          result = await change(cmd);
+        } catch (err) {
+          error = String(err).slice(0, 500);
+        }
+        if (tab !== id) return;
+        await send("ack", {
+          tab: id,
+          id: cmd.id,
+          state: surface && e ? summary() : undefined,
+          result,
+          error,
+        });
+        if (!surface && tab === id) leave();
+      } catch {
+        await delay(1500);
+      }
+    }
+  }
+  let mountedHash = "";
+  export function attach(next: Surface) {
+    surface = next;
+    mountedHash = location.hash;
+    if (!tab) {
+      tab = crypto.randomUUID().replaceAll("-", "");
+      void receive(tab);
+    }
+  }
+  export function reset() {
+    if (moving && moving === location.hash) return;
+    const first = stack[0];
+    if (first) {
+      toggles(first.display);
+      configure(first.playback.speed, first.playback.loop);
+      if (direct) direct.update(first.display.tree);
+    }
+    stack.length = 0;
+    layers.clear();
+    range = undefined;
+    last = "";
+    document.getElementById("liveUndo")?.remove();
+    if (first && scene && e) restyleScene();
+  }
+  function leave() {
+    if (tab) void send("leave", { tab }).catch(() => {});
+    viewer = tab = "";
+  }
+  export function detach() {
+    if (!moving || moving !== location.hash) {
+      reset();
+      leave();
+    }
+    layers.clear();
+    range = undefined;
+    last = "";
+    surface = undefined;
+  }
+  window.addEventListener("pagehide", leave);
+  window.addEventListener("pageshow", () => {
+    if (surface && !tab) attach(surface);
+  });
+}

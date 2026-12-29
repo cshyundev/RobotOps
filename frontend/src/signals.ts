@@ -506,6 +506,12 @@ namespace Signals {
   export function restoreRanges(values: Ranges = {}) {
     charts.forEach((c, id) => c.range(values[id]));
   }
+  export function dimensions() {
+    const ep = current();
+    return Object.fromEntries(
+      keys.map((key) => [source(key), ep.signals[key][0].length]),
+    );
+  }
   export function settings(): Settings {
     return Object.fromEntries(
       [...charts]
@@ -515,6 +521,7 @@ namespace Signals {
   }
   const storageKey = () => "robotops.graphs:" + current().id;
   function changed() {
+    if (Live.temporary()) return;
     if (location.pathname.endsWith("/workspace"))
       document.dispatchEvent(new Event("signal-settings"));
     else

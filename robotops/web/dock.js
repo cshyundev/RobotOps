@@ -272,6 +272,8 @@ var Dock;
             layout.value =
                 [...presets].find(([, v]) => JSON.stringify(v) === JSON.stringify(next))?.[0] ?? "custom";
             Dock.mount(board, tree, panels, stash, update);
+            if (Live.temporary())
+                return;
             try {
                 sessionStorage.setItem(key, JSON.stringify(tree));
             }
@@ -283,6 +285,7 @@ var Dock;
         layout.onchange = () => update(presets.get(layout.value));
         panelButton(tools, () => tree, direct, update);
         update(tree);
+        Live.direct = { tree: () => tree, update, available: direct };
         main.querySelectorAll(".stage").forEach((stage) => stage.remove());
     }
     Dock.standalone = standalone;

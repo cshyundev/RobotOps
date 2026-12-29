@@ -333,6 +333,7 @@ namespace Dock {
           ([, v]) => JSON.stringify(v) === JSON.stringify(next),
         )?.[0] ?? "custom";
       mount(board, tree, panels, stash, update);
+      if (Live.temporary()) return;
       try {
         sessionStorage.setItem(key, JSON.stringify(tree));
       } catch {
@@ -343,6 +344,7 @@ namespace Dock {
     layout.onchange = () => update(presets.get(layout.value)!);
     panelButton(tools, () => tree, direct, update);
     update(tree);
+    Live.direct = { tree: () => tree, update, available: direct };
     main.querySelectorAll(".stage").forEach((stage) => stage.remove());
   }
   export function panelButton(

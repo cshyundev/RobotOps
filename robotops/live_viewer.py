@@ -155,7 +155,8 @@ class Broker:
             if not tab:
                 if len(self.tabs) >= 64:
                     raise ValueError("Viewer limit reached")
-                tab = self.tabs[msg.tab] = Tab(msg.state, time.monotonic())
+                self.tabs[msg.tab] = Tab(msg.state, time.monotonic())
+                return dict(viewer=f"{self.key}.{msg.tab}")
             tab.seen, tab.state = time.monotonic(), msg.state
             self.changed.wait_for(
                 lambda: (

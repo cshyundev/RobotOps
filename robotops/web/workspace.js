@@ -915,7 +915,25 @@ var Workspace;
     // Coalesce picker changes during a slow SSH save, retaining the new
     // revision as the optimistic lock for the final selection.
     let pendingSettings = null;
+    function currentLayout() {
+        const charts = Signals.settings();
+        const primary = charts.signal?.series[0];
+        return {
+            ...active,
+            ...track?.settings(),
+            camera: $("camera").value || null,
+            signal: primary?.signal ?? null,
+            axis: primary?.axis ?? 0,
+            charts,
+        };
+    }
     async function commit(tree, name = active.name, settings = active, picker = false) {
+        if (Live.temporary() && name === active.name && (picker || !dialog.open)) {
+            active = { ...settings, tree };
+            if (!picker)
+                paint();
+            return;
+        }
         if (writing) {
             if (picker) {
                 pendingSettings = settings;
@@ -978,6 +996,7 @@ var Workspace;
         }
     }
     function use(l, rebuild = true, apply = true) {
+        Live.reset();
         active = l;
         const recent = index.recent[release.release], name = l.revision ? l.name : null;
         if (recent?.episode !== eid || recent.name !== name) {
@@ -1013,7 +1032,7 @@ var Workspace;
         node("#episodePick").onchange = () => go("data/" + release.release + "/" + value("episodePick"));
         node("#layoutPick").onchange = () => use(info.layouts[value("layoutPick")].at(-1));
         click("viewSourcesOpen", () => Views.edit([Views.recording(release.release, eid)]));
-        click("clone", () => modal(ui("New layout"), input("viewName", ui("Name")), () => commit(active.tree, value("viewName"))));
+        click("clone", () => modal(ui("New layout"), input("viewName", ui("Name")), () => commit(active.tree, value("viewName"), currentLayout())));
         if (active.revision)
             click("past", () => {
                 const versions = info.layouts[active.name];
@@ -1091,18 +1110,29 @@ var Workspace;
         restoreView(info.viewport);
         renderNotes();
         follow();
-        const saveSettings = () => {
-            const charts = Signals.settings();
-            const primary = charts.signal?.series[0];
-            void commit(active.tree, active.name, {
-                ...active,
-                ...track?.settings(),
-                camera: $("camera").value || null,
-                signal: primary?.signal ?? null,
-                axis: primary?.axis ?? 0,
-                charts,
-            }, true);
-        };
+        const saveSettings = () => void commit(active.tree, active.name, currentLayout(), true);
+        Live.attach({
+            tree: () => active.tree,
+            available: paneKeys.filter((p) => p !== "streams" || !!track),
+            update: (tree) => {
+                active = { ...currentLayout(), tree };
+                paint();
+            },
+            busy: () => writing || !!pendingSettings,
+            layout: () => [active.name, active.revision],
+            status: (temporary) => {
+                if (temporary)
+                    active = currentLayout();
+                else
+                    active =
+                        info.layouts[active.name].find((l) => l.revision === active.revision) ?? active;
+                node("#saved").textContent = temporary
+                    ? tr("Preview", "미리보기")
+                    : active.revision
+                        ? ui("✓ Saved")
+                        : ui("Auto layout");
+            },
+        });
         mounted = true;
         lastPayload = "";
         rememberRow();
@@ -1602,6 +1632,7 @@ robotctl mcp --probe</pre></details>`);
             catch (error) {
                 if (cancelled(error))
                     return;
+                Live.loadError();
                 detach();
                 shell(ui("Viewer"), `<div class="ws-box"><h2>${tr("Could not open view", "뷰를 열 수 없습니다")}</h2><p>${html(error)}</p>${btn("viewLibrary", Views.label)}</div>`);
                 click("viewLibrary", Views.library);
@@ -1645,7 +1676,7 @@ robotctl mcp --probe</pre></details>`);
         fail(err);
     }
     function rememberRow() {
-        if (!mounted || !e || !canRemember)
+        if (Live.temporary() || !mounted || !e || !canRemember)
             return;
         const viewer = {
             ...selection(),
@@ -1754,6 +1785,7 @@ robotctl mcp --probe</pre></details>`);
         catch (err) {
             if (signal.aborted || cancelled(err))
                 return;
+            Live.loadError();
             app.inert = false;
             app.innerHTML = `<div class="ws-content"><a href="workspace#projects">${ui("Projects")}</a>　<a href="workspace#datasets">${ui("Datasets")}</a>　<a href="workspace#machines">${ui("Settings")} › ${ui("Machines")}</a><p>${html(remoteMachine)} ${html(err)}</p></div>`;
         }
