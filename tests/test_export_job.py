@@ -239,3 +239,16 @@ def test_portable_page_formats_explicit_time_zone(completed, tmp_path):
     assert "2026-12-26 19:03:02 UTC" in body
     assert state["started"] in body
     assert f"<h1>{completed}</h1>" in body
+
+
+@pytest.mark.parametrize("name", ["LICENSE", "THIRD_PARTY_NOTICES.md"])
+def test_export_preserves_snapshot_notices(completed, tmp_path, name):
+    target = tmp_path / "delivery"
+    jobs.export_job(completed, target)
+    notice = target / "source" / name
+    assert (
+        notice.read_bytes() == (Path(__file__).resolve().parents[1] / name).read_bytes()
+    )
+    notice.unlink()
+    with pytest.raises(ValueError):
+        jobs.verify_folder(target)

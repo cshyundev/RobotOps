@@ -70,22 +70,31 @@ def fetch(url, digest, out):
 def _sources(root):
     if not (root / "uv.lock").is_file() or not (root / "pyproject.toml").is_file():
         raise ValueError("Remote dispatch requires a source checkout with uv.lock")
+    from .evidence import NOTICES
+
     package = root / "robotops"
     paths = [
         root / "pyproject.toml",
         root / "uv.lock",
+        *(root / name for name in NOTICES),
         *package.glob("*.py"),
         *(package / "web").glob("*"),
     ]
-    return sorted(
+    files = sorted(
         p.relative_to(root)
         for p in paths
         if not p.is_symlink()
         and p.is_file()
         and not p.name.startswith(".")
-        and p.suffix in {".py", ".toml", ".lock", ".css", ".js", ".html", ".txt"}
+        and (
+            p.name in NOTICES
+            or p.suffix in {".py", ".toml", ".lock", ".css", ".js", ".html", ".txt"}
+        )
         and p.resolve().is_relative_to(root)
     )
+    if any(Path(name) not in files for name in NOTICES):
+        raise ValueError("Missing RobotOps notices for remote dispatch")
+    return files
 
 
 def remote(host, file, *, dry_run=False):

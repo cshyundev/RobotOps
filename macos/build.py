@@ -76,6 +76,9 @@ def bundle_python(tmp, resources, rust):
     with zipfile.ZipFile(wheel) as archive:
         archive.extractall(packages)
     # The remote CLI stages a whitelisted source tree from the package parent.
+    for name in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
+        shutil.copy2(ROOT / name, resources / name)
+        shutil.copy2(ROOT / name, packages / name)
     for name in ("uv.lock", "pyproject.toml"):
         shutil.copy2(ROOT / name, packages / name)
     if rust:

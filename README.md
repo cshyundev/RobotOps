@@ -42,3 +42,9 @@ Start with MP4, NPZ, HDF5, Zarr, Parquet or supported LeRobot layouts. [External
 Codex, Claude Code, GitHub Copilot and Cursor can use the [same CLI or MCP tools](docs/agent-workflows.md). **AI usage** shows which calls repeat and how much text they return. No AI account is required to use the viewer.
 
 [Connect an agent](docs/agent-connect.md) · [Viewer controls](docs/viewer.md) · [Development](docs/development.md) · [Security](docs/security.md) · [Benchmarks](benchmarks/README.md)
+
+## License
+
+RobotOps is source-available under [MITNC-1.0](LICENSE). Section 2 restricts Anthropic and related parties. Independent users can choose their own tools for their own non-Anthropic purposes under `2(c). Preserve the notice and exclusion when sharing copies or derivatives.
+
+[Third-party software and models](THIRD_PARTY_NOTICES.md) retain their own terms. Using RobotOps grants no rights to someone else's recordings, weights or results.

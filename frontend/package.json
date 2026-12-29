@@ -1,5 +1,6 @@
 {
   "name": "robotops-web",
+  "license": "SEE LICENSE IN ../LICENSE",
   "private": true,
   "scripts": {
     "build": "node build.mjs",

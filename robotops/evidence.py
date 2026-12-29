@@ -25,6 +25,9 @@ def _files(root):
             yield entry
 
 
+NOTICES = ("LICENSE", "THIRD_PARTY_NOTICES.md")
+
+
 def source_files(root, *, current=False):
     if root.is_symlink() or not root.is_dir() or (root / "web").is_symlink():
         raise ValueError(f"Invalid source directory: {root}")
@@ -32,6 +35,15 @@ def source_files(root, *, current=False):
     if not modules:
         raise ValueError("Missing source snapshot")
     yield from modules
+    for name in NOTICES:
+        path = root / name
+        # The editable checkout holds the canonical files one directory up.
+        if root == Path(__file__).parent and not path.exists():
+            path = root.parent / name
+        if current or path.exists() or path.is_symlink():
+            if path.is_symlink() or not path.is_file():
+                raise ValueError(f"Missing or linked notice: {name}")
+            yield path
     # Earlier jobs may include no templates or just the audit report.
     for name in ("audit.html", "research.html"):
         template = root / "web" / name
@@ -41,8 +53,12 @@ def source_files(root, *, current=False):
             yield template
 
 
+def source_name(root, path):
+    return path.name if path.name in NOTICES else str(path.relative_to(root))
+
+
 def sources(root):
-    result = {str(p.relative_to(root)): _file(p) for p in source_files(root)}
+    result = {source_name(root, p): _file(p) for p in source_files(root)}
     return hashlib.sha256(json.dumps(result, sort_keys=True).encode()).hexdigest()
 
 
