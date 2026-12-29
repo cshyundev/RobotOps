@@ -125,3 +125,107 @@ def test_invalid(sources):
                     ]
                 ),
             )
+
+
+def test_result_viewer(sources, tmp_path, monkeypatch):
+    import os
+    import subprocess
+    import sys
+
+    playwright = pytest.importorskip("playwright.sync_api")
+    monkeypatch.setenv("ROBOTOPS_HOME", str(util.STATE))
+    monkeypatch.setenv("ROBOTOPS_WORKSPACE", str(tmp_path / "empty"))
+    doc = tmp_path / "report.html"
+    doc.write_text("<b>Registered evidence</b>")
+    ws("link", dict(project="test", release="trial@r1"))
+    ws(
+        "run",
+        dict(
+            project="test",
+            run="sample",
+            experiment="Sample",
+            summary="Review",
+            inputs=["trial@r1"],
+        ),
+    )
+    ws(
+        "report",
+        dict(
+            project="test",
+            report="one",
+            path=str(doc),
+            title="Review",
+            runs=["sample"],
+            method="Test",
+        ),
+    )
+    sources.append(
+        dict(alias="summary", source=dict(kind="report", project="test", report="one"))
+    )
+    ws(
+        "view-save",
+        dict(view="motion", title="Compare", previous=0, spec=dict(sources=sources)),
+    )
+    proc = subprocess.Popen(
+        [
+            sys.executable,
+            "-m",
+            "robotops.cli",
+            "view",
+            "--workspace",
+            "--no-open",
+            "--port",
+            "0",
+        ],
+        stdout=subprocess.PIPE,
+        text=True,
+        env=os.environ.copy(),
+    )
+    try:
+        url = proc.stdout.readline().strip()
+        with playwright.sync_playwright() as pw:
+            browser = pw.chromium.launch(args=["--enable-unsafe-swiftshader"])
+            page = browser.new_page(viewport={"width": 1440, "height": 920})
+            page.set_default_timeout(6000)
+            errors = []
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.goto(url + "#datasets")
+            page.click("#viewLibrary")
+            page.click('#savedViews a[href="#viewer/motion/1"]')
+            page.wait_for_selector('#board [data-panel="scene"] canvas')
+            page.wait_for_selector('#board [data-panel="signal"]')
+            page.frame_locator("#board iframe").get_by_text(
+                "Registered evidence"
+            ).wait_for()
+            assert (
+                page.locator('#board [data-panel="file4"] pre').inner_text() == "Hello"
+            )
+            page.click("#saveView")
+            page.click("#confirm")
+            page.wait_for_url("**#viewer/motion/2")
+            page.wait_for_selector("#viewBindings")
+            page.click("#viewBindings")
+            page.click("#dismiss")
+            aid = sources[1]["source"]["artifact"]
+            page.goto(url + "#artifact/" + aid)
+            page.select_option("#filePick", "score.csv")
+            page.click("#artifactViewer")
+            page.wait_for_selector('#board [data-panel="signal"]')
+            page.click("#viewBindings")
+            page.select_option("#viewKind", "episode")
+            page.click("#addSource")
+            page.locator(".view-binding select").first.select_option("timestamp")
+            page.click("#confirm")
+            page.wait_for_selector('#workspaceTools small:has-text("source2")')
+            page.click("#saveView")
+            page.fill("#viewTitle", "Joined")
+            page.fill("#viewId", "joined")
+            page.click("#confirm")
+            page.wait_for_url("**#viewer/joined/1")
+            page.wait_for_selector('#board [data-panel="signal"]')
+            assert len(ws("view-get", dict(view="joined"))["spec"]["sources"]) == 2
+            assert not errors
+            browser.close()
+    finally:
+        proc.terminate()
+        proc.wait(timeout=8)

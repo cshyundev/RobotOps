@@ -82,6 +82,7 @@ interface Check {
 interface Episode extends EpisodeInfo {
   streams?: Streams.Stream[];
   workspace?: Workspace.Info;
+  view_info?: Views.Info;
   cloud?: Vec3[] | null;
   point_count?: number | null;
   t: Sample[];

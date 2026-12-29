@@ -33,7 +33,7 @@ var Dock;
         resize.disconnect();
     }
     Dock.unmount = unmount;
-    function mount(root, tree, panels, stash, commit, follow = () => { }) {
+    function mount(root, tree, panels, stash, commit, follow = () => { }, labels = Dock.names) {
         let expanded = null;
         function dock(src, target, zone) {
             if (src === target)
@@ -66,7 +66,7 @@ var Dock;
                         if (!(ev.target instanceof HTMLButtonElement))
                             zoom.click();
                     };
-                    bar.append(el("strong", "⠿　" + Dock.names[t]), el("span", undefined, "space"));
+                    bar.append(el("strong", "⠿　" + (labels[t] ?? t)), el("span", undefined, "space"));
                     const zoom = el("button", expanded ? ui("Restore") : "⛶");
                     zoom.title = expanded ? ui("Restore layout") : ui("Expand panel");
                     zoom.onclick = () => {
@@ -286,7 +286,7 @@ var Dock;
         main.querySelectorAll(".stage").forEach((stage) => stage.remove());
     }
     Dock.standalone = standalone;
-    function panelButton(tools, current, available, update) {
+    function panelButton(tools, current, available, update, labels = Dock.names) {
         const add = el("button", ui("＋ Add panel"));
         add.id = "addPanel";
         tools.append(add);
@@ -311,8 +311,8 @@ var Dock;
                     dialog.append(field);
                     return input;
                 }
-                const item = select("newPanel", ui("Panel"), unused.map((k) => [k, Dock.names[k]]));
-                const target = select("anchor", ui("Relative to"), visible.map((k) => [k, Dock.names[k]]));
+                const item = select("newPanel", ui("Panel"), unused.map((k) => [k, labels[k] ?? k]));
+                const target = select("anchor", ui("Relative to"), visible.map((k) => [k, labels[k] ?? k]));
                 const dir = select("dir", ui("Position"), [
                     ["x", ui("Right")],
                     ["y", ui("Below")],

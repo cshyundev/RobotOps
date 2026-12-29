@@ -1,6 +1,8 @@
 // One movable panel tree for the standalone viewer and versioned workspaces.
 namespace Dock {
-  export type Panel =
+  export type FilePanel = `file${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8}`;
+  export type Panel = FilePanel | NativePanel;
+  type NativePanel =
     | "image"
     | "scene"
     | "signal"
@@ -13,7 +15,7 @@ namespace Dock {
   export type Tree =
     | Panel
     | { direction: "x" | "y"; ratio: number; first: Tree; second: Tree };
-  export const names: Record<Panel, string> = {
+  export const names: Record<NativePanel, string> = {
     image: ui("Camera"),
     scene: ui("3D scene"),
     signal: ui("Signals"),
@@ -60,6 +62,7 @@ namespace Dock {
     stash: HTMLElement,
     commit: (tree: Tree) => void,
     follow: () => void = () => {},
+    labels: Partial<Record<Panel, string>> = names,
   ) {
     let expanded: Panel | null = null;
     function dock(src: Panel, target: Panel, zone: string) {
@@ -99,7 +102,7 @@ namespace Dock {
             if (!(ev.target instanceof HTMLButtonElement)) zoom.click();
           };
           bar.append(
-            el("strong", "⠿　" + names[t]),
+            el("strong", "⠿　" + (labels[t] ?? t)),
             el("span", undefined, "space"),
           );
           const zoom = el("button", expanded ? ui("Restore") : "⛶");
@@ -347,6 +350,7 @@ namespace Dock {
     current: () => Tree,
     available: Panel[],
     update: (next: Tree) => void,
+    labels: Partial<Record<Panel, string>> = names,
   ) {
     const add = el("button", ui("＋ Add panel"));
     add.id = "addPanel";
@@ -386,12 +390,12 @@ namespace Dock {
         const item = select(
           "newPanel",
           ui("Panel"),
-          unused.map((k) => [k, names[k]]),
+          unused.map((k) => [k, labels[k] ?? k]),
         );
         const target = select(
           "anchor",
           ui("Relative to"),
-          visible.map((k) => [k, names[k]]),
+          visible.map((k) => [k, labels[k] ?? k]),
         );
         const dir = select("dir", ui("Position"), [
           ["x", ui("Right")],

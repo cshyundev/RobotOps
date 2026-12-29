@@ -190,7 +190,7 @@ var Workspace;
                     tab("storage", ui("Storage")) +
                     tab("usage", AIUsage.title);
         }
-        const context = wide ? chip(release.release) : "";
+        const context = wide && route !== "viewer" ? chip(release.release) : "";
         const section = settings
             ? "settings"
             : route === "tasks"
@@ -238,8 +238,12 @@ var Workspace;
     }
     async function datasets() {
         const directory = await Directory.open("dataset", api, routeController.signal, fail);
-        shell(ui("Datasets"), `<div class="ws-row directory-actions" id="ownerActions"><span>${remoteMachine ? "" : `<a href="./">${tr("Browse recordings", "녹화 목록 보기")}　›</a>`}</span>${btn("catalogAdd", ui("Register from catalog") + directory.suffix)}${btn("compose", ui("＋ Create release") + directory.suffix, "go")}</div>
+        shell(ui("Datasets"), `<div class="ws-row directory-actions" id="ownerActions"><span>${remoteMachine ? "" : `<a href="./">${tr("Browse recordings", "녹화 목록 보기")}　›</a>`}</span>${btn("viewLibrary", Views.label + directory.suffix)}${btn("catalogAdd", ui("Register from catalog") + directory.suffix)}${btn("compose", ui("＋ Create release") + directory.suffix, "go")}</div>
       ${Releases.controls(true)}<section id="directory"></section>`);
+        click("viewLibrary", async () => {
+            index = await api("list");
+            await Views.library();
+        });
         directory.mount(node("#directory"), `<div class="ws-box"><h2>${ui("Register your first dataset")}</h2><p>${tr("Choose recordings from the catalog. Originals stay unchanged.", "목록에서 녹화를 선택하세요. 원본은 변경되지 않습니다.")}</p></div>`, node("#ownerActions"));
         click("catalogAdd", async () => {
             const { episodes } = await get(ownerPath("catalog?details=1"), routeController.signal);
@@ -427,7 +431,7 @@ var Workspace;
         ]);
         const project = index.project.find((p) => p.project === context)?.project || a.project;
         const files = Object.entries(a.manifest);
-        shell(index.project.find((p) => p.project === project)?.title || project, `<div class="ws-row"><h1>${html(a.name)} ${chip("v" + a.version)}</h1>${btn("shareAsset", ui("Share with project"))}${btn("checkAsset", ui("Verify integrity"))}</div>
+        shell(index.project.find((p) => p.project === project)?.title || project, `<div class="ws-row"><h1>${html(a.name)} ${chip("v" + a.version)}</h1>${btn("shareAsset", ui("Share with project"))}${btn("artifactViewer", ui("Viewer"), "go")}${btn("checkAsset", ui("Verify integrity"))}</div>
     <p>${html(a.type)}　·　${bytes(a.bytes)}　·　${html(a.retention)}　·　${html(a.created)}　<span id="assetStatus"></span></p>
     <div class="ws-box"><div class="ws-row"><h2>${ui("Files")} ${a.files}${isKorean ? "개" : ""}</h2><select id="filePick">${files.map(([name, info]) => opt(name, name + " · " + bytes(info.size))).join("")}</select></div><div id="assetPreview"></div><code id="fileSha"></code></div>
     <div class="ws-box">${Lineage.slot("artifact", a.artifact)}
@@ -484,12 +488,17 @@ var Workspace;
                     box.textContent = String(err);
             }
         }
+        click("artifactViewer", () => Views.artifact(id, select.value));
         select.onchange = () => void preview();
         await preview();
     }
     async function projects() {
         const directory = await Directory.open("project", api, routeController.signal, fail);
-        shell(ui("Projects"), `<div class="ws-row directory-actions" id="ownerActions"><span>${link("artifacts", tr("All artifacts", "전체 아티팩트") + directory.suffix)}</span>${btn("create", ui("＋ Project") + directory.suffix, "go")}</div><section id="directory"></section>`);
+        shell(ui("Projects"), `<div class="ws-row directory-actions" id="ownerActions"><span>${link("artifacts", tr("All artifacts", "전체 아티팩트") + directory.suffix)}</span>${btn("viewLibrary", Views.label + directory.suffix)}${btn("create", ui("＋ Project") + directory.suffix, "go")}</div><section id="directory"></section>`);
+        click("viewLibrary", async () => {
+            index = await api("list");
+            await Views.library();
+        });
         directory.mount(node("#directory"), `<p>${ui("Start with a name and a research goal.")}</p>`, node("#ownerActions"));
         click("create", () => modal(ui("Create project"), input("pid", "ID") +
             input("name", ui("Name")) +
@@ -540,7 +549,7 @@ var Workspace;
             const outputs = counts.get(x.run) ?? 0;
             return `<details class="ws-box run-evidence" id="run-${x.run}" data-run="${x.run}" ${x.run === focus ? "open" : ""}><summary>${html(x.experiment)} ${chip(x.run)} <span class="run-count">${html(x.registered.slice(0, 10))} · ${ui("Outputs")} ${outputs}</span><span class="run-summary">${html(x.summary)}</span></summary>
       ${Lineage.slot("run", x.run, project)}
-      <div class="run-viewers">${x.inputs.map((ref) => inputViewer(ref)).join("")}</div>
+      <div class="run-viewers">${outputs ? btn("runView-" + x.run, tr("Combine results", "결과 함께 보기")) : ""}${x.inputs.map((ref) => inputViewer(ref)).join("")}</div>
       <details><summary>${ui("Code and settings")}</summary><p>${ui("Verified at registration ·")} ${html(x.registered)}</p>${x.job ? btn("receipt-" + x.run, ui("Verify job history · ") + x.job) : ""}${pre({ code: x.code, revisions: x.revisions, settings: x.settings, job: x.job, manifests: x.manifests, artifacts: x.artifact_pins })}</details></details>`;
         };
         let content = "";
@@ -551,7 +560,7 @@ var Workspace;
                 const refs = new Set(runs
                     .filter((r) => report.runs.includes(r.run))
                     .flatMap((r) => r.inputs));
-                content = `<div class="ws-row"><h1>${html(report.title)}</h1>${btn("showLineage", ui("Lineage") + " ↓")}</div>
+                content = `<div class="ws-row"><h1>${html(report.title)}</h1>${btn("reportViewer", ui("Viewer"), "go")}${btn("showLineage", ui("Lineage") + " ↓")}</div>
         <div class="ws-box report-view"><iframe sandbox="allow-scripts" title="Report" src="${html(ownerPath("workspace-report?project=" + project + "&report=" + report.report))}"></iframe>
         <p>${html(report.method)} · ${html(report.registered)}</p>
         ${Lineage.slot("report", report.report, project)}
@@ -579,6 +588,8 @@ var Workspace;
         }
         shell(p.title, content, tabs);
         if (report)
+            click("reportViewer", () => Views.report(id, report.report));
+        if (report)
             click("showLineage", () => node(".report-view .flow").scrollIntoView({ block: "center" }));
         for (const item of app.querySelectorAll(".run-evidence")) {
             item.addEventListener("toggle", () => {
@@ -594,6 +605,14 @@ var Workspace;
         }
         if (tab === "home" || tab === "runs")
             for (const run of rows) {
+                if (counts.has(run.run))
+                    click("runView-" + run.run, () => {
+                        const source = index.release.find((r) => r.release === run.inputs[0]);
+                        const episodes = Object.keys(source?.episodes ?? {});
+                        return Views.edit(source && episodes.length === 1
+                            ? [Views.recording(source.release, episodes[0])]
+                            : [], run);
+                    });
                 if (!run.job)
                     continue;
                 click("receipt-" + run.run, async () => {
@@ -989,10 +1008,11 @@ var Workspace;
             .join("")}</select>
  <select id="layoutPick" aria-label="${ui("View layout")}">${Object.keys(info.layouts)
             .map((k) => opt(k, info.layouts[k].at(-1)?.revision === 0 ? ui("Default view") : k, k === active.name))
-            .join("")}</select>${btn("clone", ui("＋ New layout"))}${active.revision ? btn("past", ui("History v") + active.revision) : ""}
+            .join("")}</select>${btn("viewSourcesOpen", tr("Sources", "소스"))}${btn("clone", ui("＋ New layout"))}${active.revision ? btn("past", ui("History v") + active.revision) : ""}
  <span id="saved">${active.revision ? ui("✓ Saved") : ui("Auto layout")}</span><span class="space"></span>${btn("publish", ui("Create release"))}`;
         node("#episodePick").onchange = () => go("data/" + release.release + "/" + value("episodePick"));
         node("#layoutPick").onchange = () => use(info.layouts[value("layoutPick")].at(-1));
+        click("viewSourcesOpen", () => Views.edit([Views.recording(release.release, eid)]));
         click("clone", () => modal(ui("New layout"), input("viewName", ui("Name")), () => commit(active.tree, value("viewName"))));
         if (active.revision)
             click("past", () => {
@@ -1340,7 +1360,7 @@ var Workspace;
         Releases.defaults = defaults;
         async function review(r) {
             const plan = await api("delete-plan", body(r));
-            const text = `<p>${html(host())}　·　${html(r.release)}　·　${bytes(plan.bytes)}</p>`;
+            const text = `<p>${html(host())}　·　${html(r.release)}　·　${bytes(plan.bytes)}</p>${plan.views ? `<p>${tr("Affected views", "영향받는 뷰")} · ${html(plan.views.join(", "))}</p>` : ""}`;
             if (plan.blocked.length)
                 return modal(tr("Protected", "보호됨"), text + pre(plan.blocked));
             modal(tr("Review deletion", "삭제 검토"), text +
@@ -1563,6 +1583,22 @@ robotctl mcp --probe</pre></details>`);
         // release and returns live drafts and layouts even when the index is reused.
         if (route !== "data" || !index?.release.some((r) => r.release === id))
             index = await api("list");
+        if (route === "viewer") {
+            shell(ui("Viewer"), "", "", true);
+            toolbar.id = "workspaceTools";
+            toolbar.classList.add("ws-tools");
+            toolbar.replaceChildren();
+            board.replaceChildren(el("p", tr("Checking sources…", "소스 확인 중…")));
+            node(".ws-wide").append(toolbar, board, $("error"), deck);
+            await Views.mount(id, ep, routeController.signal, {
+                panels,
+                board,
+                stash,
+                deck,
+                tools: toolbar,
+            });
+            return;
+        }
         if (route === "artifact")
             return detail(id, ep);
         if (route === "project")
@@ -1713,6 +1749,7 @@ robotctl mcp --probe</pre></details>`);
             app.innerHTML = `<div class="ws-content"><a href="workspace#projects">${ui("Projects")}</a>　<a href="workspace#datasets">${ui("Datasets")}</a>　<a href="workspace#machines">${ui("Settings")} › ${ui("Machines")}</a><p>${html(remoteMachine)} ${html(err)}</p></div>`;
         }
     }
+    Views.connect({ api, go, fail, modal, assets, index: () => index, dialog });
     initialize();
     window.addEventListener("hashchange", navigate);
     window.addEventListener("pagehide", rememberRow);
