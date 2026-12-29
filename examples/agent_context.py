@@ -49,7 +49,8 @@ Follow `{root / "docs/artifacts.md"}`. Match the local environment below.
 {json.dumps(env, indent=2)}
 ```
 
-Use `workspace list`, `artifact schema` and `artifact search` before generating results.
+Search project outputs first with `artifact search`. Use `workspace list` only for
+missing IDs and `artifact schema` only for unknown fields.
 Verify exact inputs. Preserve the producer, repository snapshots and release IDs.
 For requested new outputs, use `artifact begin`, write into its returned directory,
 then `artifact commit` with the actual run ID. Never commit output bytes to Git.
