@@ -1704,7 +1704,7 @@ namespace Workspace {
             "Run",
             r.run,
             r.project + " / " + r.experiment,
-            "project/" + r.project + "/runs",
+            "project/" + r.project + "/runs/" + r.run,
           ),
         );
         s.artifact.forEach((a) =>

@@ -357,6 +357,26 @@ def test_loopback_ssh(isolated):
         )["release"]
         trace = owner("lineage", kind="release", id=ref)
         assert trace["upstream"]["items"][0]["id"] == sel["release"]
+        remote(
+            "workspace",
+            "link",
+            "--json",
+            json.dumps(dict(project="p", release=sel["release"])),
+        )
+        remote(
+            "workspace",
+            "run",
+            "--json",
+            json.dumps(
+                dict(
+                    project="p",
+                    run="scope-check",
+                    experiment="Integrity",
+                    inputs=[sel["release"]],
+                    summary="checked",
+                )
+            ),
+        )
         managed = owner("materialize", release=ref)
         assert (
             managed["bytes"] > 0
@@ -499,6 +519,14 @@ def check_browser(launcher):
             page.click('a[href="workspace#machines"]')
             page.fill("#machineSearch", "remote")
             expect(page.locator("#machineRows .ws-item")).to_have_count(2)
+            page.fill("#machineSearch", "scope-check")
+            page.click(
+                '#machineRows a[href="workspace?machine=desk#project/p/runs/scope-check"]'
+            )
+            page.wait_for_selector(
+                '#run-scope-check[open] .flow a[href="#lineage/demo@r1"]'
+            )
+            page.click('a[href="workspace#machines"]')
             page.click("#jobs1")
             page.click("#remoteSubmit")
             page.click("#confirm")

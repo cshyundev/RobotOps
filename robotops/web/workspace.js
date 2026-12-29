@@ -1191,7 +1191,7 @@ var Workspace;
                 };
                 s.project.forEach((p) => add("Project", p.title, p.project, "project/" + p.project));
                 s.release.forEach((r) => add("Release", r.title, r.release, "data/" + r.release));
-                s.run.forEach((r) => add("Run", r.run, r.project + " / " + r.experiment, "project/" + r.project + "/runs"));
+                s.run.forEach((r) => add("Run", r.run, r.project + " / " + r.experiment, "project/" + r.project + "/runs/" + r.run));
                 s.artifact.forEach((a) => add("Artifact", a.name + " · v" + a.version, [a.project, a.run, bytes(a.bytes), a.artifact, ...a.tags]
                     .filter(Boolean)
                     .join(" / "), "project/" + a.project + "/artifacts/" + a.artifact));
