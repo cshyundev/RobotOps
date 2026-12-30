@@ -58,6 +58,7 @@ var Live;
             hash: location.hash,
             frame: i,
             display: settings(),
+            derived: Derived.layer(),
             playback: playback(),
         });
     }
@@ -65,6 +66,8 @@ var Live;
         const source = current().id;
         const value = JSON.stringify([
             source,
+            Derived.layer()?.result,
+            Derived.layer()?.display,
             current().revision,
             surface.layout?.(),
             Array.from(document.querySelectorAll("#board .ws-pane"), (p) => p.dataset.panel),
@@ -100,6 +103,9 @@ var Live;
             clock: ep.clock,
             valid_clock: clockOK,
             digest: ep.revision,
+            derived: Derived.layer()
+                ? { result: Derived.layer().result, display: Derived.layer().display }
+                : null,
             time_bounds: ep.clock === "index" || !clockOK ? null : [ep.t[0], ep.t[n - 1]],
             display: settings(),
             available: surface.available,
@@ -320,7 +326,11 @@ var Live;
         if (current().id !== prev.source || current().revision !== prev.digest)
             throw Error("Source changed. Inspect again");
         stop(false);
+        const remount = !!Derived.layer() || !!prev.derived;
+        Derived.set(prev.derived);
         display(prev.display, true);
+        if (remount)
+            cameras();
         range = prev.playback.range;
         configure(prev.playback.speed, prev.playback.loop);
         setFrame(prev.frame);
@@ -342,6 +352,17 @@ var Live;
         };
     }
     Live.context = context;
+    async function showResult(request, target) {
+        if (viewer !== target.viewer)
+            throw Error("Viewer changed");
+        await change({
+            action: "derived",
+            request,
+            expected_revision: target.expected_revision,
+            deadline: Date.now() + 12000,
+        });
+    }
+    Live.showResult = showResult;
     async function adjust(request, target) {
         if (viewer !== target.viewer)
             throw Error("Viewer changed. Request a new plan.");
@@ -380,6 +401,32 @@ var Live;
                 case "playback":
                     transport(cmd.request, cmd.action === "play" || !!anim);
                     break;
+                case "derived": {
+                    const next = await Derived.resolve(cmd.request);
+                    check(cmd.deadline, cmd.expected_revision);
+                    const tree = surface.tree();
+                    const patch = { camera: next.info.camera };
+                    if (!Dock.leaves(tree).includes("image"))
+                        patch.tree = {
+                            direction: "x",
+                            ratio: 0.5,
+                            first: "image",
+                            second: tree,
+                        };
+                    validate(patch);
+                    stop(false);
+                    try {
+                        Derived.set(next);
+                        display(patch);
+                        cameras();
+                        setFrame(next.info.available.includes(i) ? i : next.info.available[0]);
+                    }
+                    catch (err) {
+                        await restore(prev, cmd.deadline);
+                        throw err;
+                    }
+                    break;
+                }
                 case "adjust": {
                     const q = cmd.request;
                     if (q.patch)
@@ -531,6 +578,7 @@ var Live;
         viewer = tab = "";
     }
     function detach() {
+        Derived.set();
         if (!moving || moving !== location.hash) {
             reset();
             leave();

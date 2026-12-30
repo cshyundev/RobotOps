@@ -345,3 +345,119 @@ dialog.agent-dialog {
 .proposal .agent-status:empty {
   min-height: 0;
 }
+
+.agent-model {
+  color: var(--muted);
+  font:
+    12px ui-monospace,
+    monospace;
+}
+.proposal .conversation:not(:empty) {
+  display: flex;
+  flex-flow: column;
+  gap: 12px;
+  max-height: 28vh;
+  overflow: auto;
+  padding: 10px 4px 12px 0;
+  margin-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+}
+.turn {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.turn.user {
+  align-self: flex-end;
+  background: #27363c;
+  max-width: 90%;
+  padding: 8px 14px;
+  border-radius: 14px 14px 2px 14px;
+}
+.turn.assistant {
+  border-left: 2px solid var(--mint);
+  padding: 3px 12px;
+}
+.agent-graph {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  padding-left: 16px;
+}
+.agent-graph div {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #10161a;
+  padding: 5px 9px;
+  overflow-wrap: anywhere;
+}
+.agent-graph strong {
+  color: var(--mint);
+}
+.agent-choices,
+.proposal-inputs details[open] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.agent-choices button,
+.proposal-inputs details button {
+  height: auto;
+  white-space: normal;
+  font-size: 12px;
+  padding: 7px 10px;
+  border-radius: 14px;
+  border-color: #38685b;
+}
+.proposal .agent-preview {
+  max-height: 25vh;
+  display: block;
+  max-width: 100%;
+  margin: 10px auto;
+  border-radius: 8px;
+}
+.proposal progress {
+  display: block;
+  width: 100%;
+  margin-top: 12px;
+  accent-color: var(--mint);
+}
+.proposal .agent-actions {
+  flex-wrap: wrap;
+}
+.proposal .agent-choices:not(:empty) {
+  margin-bottom: 14px;
+}
+.proposal .plan-summary dd {
+  overflow-wrap: anywhere;
+}
+.proposal .agent-title button:first-of-type {
+  font-size: 12px;
+  color: var(--mint);
+}
+.agent-graph .diagram-row {
+  display: grid;
+  grid-template-columns: 68px 1fr 32px;
+  align-items: center;
+  gap: 4px;
+}
+.diagram-row i {
+  display: block;
+  height: 7px;
+  background: var(--mint);
+  border-radius: 2px;
+}
+.diagram-row:nth-child(3) i {
+  background: #72b5f3;
+}
+.diagram-row:nth-child(4) i {
+  background: var(--amber);
+}
+.diagram-row strong {
+  text-align: right;
+}
+.diagram-row small {
+  grid-column: 1/-1;
+  color: var(--muted);
+  font-size: 11px;
+}

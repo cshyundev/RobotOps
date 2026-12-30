@@ -1,48 +1,27 @@
-// A proposal never grants authority. Bind the selected provider, owner and
-// input IDs before the call, then review the validated result before applying.
+// Context is scoped to the provider, owner and recording. Only reviewed plans may run.
 namespace Proposal {
   type Selection = { provider: string; model: string; effort: string | null };
   type Reply = {
     clarify?: string;
+    choices?: string[];
+    answer?: string;
+    diagram?: string;
+    format?: "zip" | "reference";
+    display?: "side" | "overlay";
     operation: string;
-    request: Live.Adjustment;
+    request: Live.Adjustment & { display?: "overlay" | "side" };
   };
-  type Review = {
-    plan: string;
-    confirm: string;
-    request: {
-      title?: string;
-      catalog_ids?: string[];
-      parents?: string[];
-      release?: string;
-      ttl?: string;
-      episodes?: string[];
-      window?: { start_s: number; end_s: number };
-    };
-    estimate: {
-      target: string;
-      episodes: number;
-      files: number;
-      source_bytes: number;
-      max_output_bytes: number | null;
-      free_bytes: number | null;
-    };
-  };
+  type Review = AgentReview.Plan;
   const tr = (en: string, ko: string) => (isKorean ? ko : en);
-  function size(bytes: number) {
-    if (bytes < 1024) return bytes + " B";
-    const units = ["B", "KiB", "MiB", "GiB", "TiB", "PiB"];
-    let k = 0;
-    while (bytes >= 1024 && k < units.length - 1) {
-      k++;
-      bytes /= 1024;
-    }
-    return bytes.toFixed(1) + " " + units[k];
-  }
-  async function post<T>(action: string, body: unknown): Promise<T> {
+  export async function post<T>(
+    action: string,
+    body: unknown,
+    signal?: AbortSignal,
+  ): Promise<T> {
     const local = action === "propose";
     const reply = await fetch((local ? "assistant/" : "workspace/") + action, {
       method: "POST",
+      signal,
       headers: {
         "X-RobotOps-Workspace": "1",
         "Content-Type": "application/json",
@@ -56,6 +35,27 @@ namespace Proposal {
     if (!reply.ok) throw Error(data.error || "Request failed");
     return data;
   }
+  type Turn = { role: "user" | "assistant"; text: string };
+  const sessions = new Map<string, Turn[]>();
+  type Task = {
+    id: string;
+    status: string;
+    phase: string;
+    release?: string;
+    error?: string;
+    result?: string;
+    reused?: number;
+    computed?: number;
+    frame?: number;
+    frames?: number;
+    cancellable: boolean;
+  };
+  type Saved = {
+    result: string;
+    camera: string;
+    operator: string;
+    samples: number;
+  };
   export function open(selection: Selection) {
     const modal = el("dialog", undefined, "agent-dialog proposal");
     modal.id = "agentRequest";
@@ -64,7 +64,7 @@ namespace Proposal {
     close.ariaLabel = ui("Close");
     close.onclick = () => modal.close();
     top.append(
-      el("strong", tr("Plan a task", "작업 계획")),
+      el("strong", tr("Agent", "에이전트")),
       el("span", undefined, "space"),
       close,
     );
@@ -83,7 +83,7 @@ namespace Proposal {
       status = el("p", undefined, "agent-status"),
       actions = el("div", undefined, "agent-actions");
     status.setAttribute("role", "status");
-    const send = el("button", tr("Generate plan", "계획 생성"), "agent-save");
+    const send = el("button", tr("Send", "보내기"), "agent-save");
     send.id = "agentGenerate";
     const edit = el("button", tr("Edit request", "요청 수정")),
       approve = el("button", undefined, "agent-save");
@@ -107,6 +107,141 @@ namespace Proposal {
       budget,
     );
     const binding = Live.binding();
+    const source = binding && Derived.source();
+    const conversation = el("div", undefined, "conversation"),
+      quick = el("div", undefined, "agent-choices");
+    const reset = el("button", tr("New chat", "새 대화"));
+    top.insertBefore(reset, close);
+    const contextKey = JSON.stringify([
+      selection,
+      remoteMachine,
+      location.hash,
+      e?.revision,
+      e?.id,
+    ]);
+    let turns: Turn[] = [];
+    function session() {
+      return JSON.stringify([contextKey, scope.value, [...selected]]);
+    }
+    function enter() {
+      turns = sessions.get(session()) ?? [];
+      conversation.replaceChildren();
+      quick.replaceChildren();
+      for (const turn of turns) bubble(turn);
+    }
+    function bubble(turn: Turn) {
+      const row = el("div", turn.text, "turn " + turn.role);
+      conversation.append(row);
+      row.scrollIntoView({ block: "nearest" });
+    }
+    function say(role: Turn["role"], text: string) {
+      const item = { role, text: text.slice(0, 3000) };
+      turns.push(item);
+      if (turns.length > 16) {
+        turns.shift();
+        conversation.querySelector(".turn")?.remove();
+      }
+      sessions.set(session(), turns);
+      if (sessions.size > 12) sessions.delete(sessions.keys().next().value!);
+      bubble(item);
+    }
+    reset.onclick = () => {
+      sessions.delete(session());
+      enter();
+      question.value = "";
+      question.focus();
+    };
+    async function diagram(kind: string) {
+      const line = el("div", undefined, "agent-graph");
+      const context = Live.context();
+      if (
+        kind === "lineage" &&
+        ((source && scope.value === "viewer") ||
+          scope.value === "derive" ||
+          scope.value === "materialize")
+      ) {
+        const ids =
+          scope.value === "viewer" && source
+            ? [source.release]
+            : [...selected].slice(0, 6);
+        const key = session();
+        const refs = await Promise.all(
+          ids.map((release) =>
+            post<{ parents: string[]; release: string; episodes: number }>(
+              "release-info",
+              { release },
+            ),
+          ),
+        );
+        if (!modal.open || key !== session()) return;
+        line.append(el("strong", tr("Release lineage", "릴리즈 계보")));
+        for (const ref of refs)
+          line.append(
+            el(
+              "div",
+              (ref.parents.join(" + ") || tr("Original", "원본")) +
+                " → " +
+                ref.release +
+                " · " +
+                ref.episodes +
+                tr(" recordings", "개 녹화"),
+            ),
+          );
+      } else if (scope.value === "viewer" && context) {
+        line.append(el("strong", context.frames + tr(" frames", " 프레임")));
+        const groups = [
+          ["RGB", context.cameras],
+          [tr("Signals", "신호"), Object.keys(context.signals)],
+          ["3D", context.paths],
+        ] as const;
+        const high = Math.max(1, ...groups.map(([, items]) => items.length));
+        for (const [label, items] of groups) {
+          if (!items.length) continue;
+          const bar = el("div", undefined, "diagram-row");
+          const fill = el("i");
+          fill.style.width = (100 * items.length) / high + "%";
+          bar.append(
+            el("b", label),
+            fill,
+            el("strong", items.length),
+            el(
+              "small",
+              items.slice(0, 6).join(" · ") + (items.length > 6 ? " …" : ""),
+            ),
+          );
+          line.append(bar);
+        }
+      } else {
+        line.append(el("strong", tr("Selected inputs", "선택된 입력")));
+        for (const ref of [...selected].slice(0, 10))
+          line.append(el("div", ref));
+      }
+      conversation.append(line);
+      line.scrollIntoView({ block: "nearest" });
+    }
+    function option(
+      label: string,
+      run: () => void,
+      parent: HTMLElement = quick,
+    ) {
+      const b = el("button", label);
+      b.onclick = run;
+      parent.append(b);
+      return b;
+    }
+    question.onkeydown = (event) => {
+      if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+        event.preventDefault();
+        send.click();
+      }
+    };
+    async function show(result: string, display: "side" | "overlay" = "side") {
+      const target = Live.binding();
+      if (!target || target.viewer !== binding?.viewer)
+        throw Error("Viewer changed");
+      modal.close();
+      await Live.showResult({ result, display }, target);
+    }
     if (binding) scope.add(new Option(ui("Viewer"), "viewer"));
     if (location.pathname.endsWith("/workspace")) {
       scope.add(
@@ -127,27 +262,48 @@ namespace Proposal {
       note,
     );
     actions.append(edit, el("span", undefined, "space"), send, approve);
-    modal.append(top, model, form, review, status, actions);
+    modal.append(
+      top,
+      model,
+      conversation,
+      quick,
+      form,
+      review,
+      status,
+      actions,
+    );
+    model.className = "agent-model";
+    conversation.setAttribute("role", "log");
+    question.rows = 2;
     document.body.append(modal);
     modal.onclose = () => modal.remove();
     modal.showModal();
     let seq = 0;
     const selected = new Set<string>();
     function fail(error: unknown) {
+      if (!modal.open) {
+        $("error").textContent = String(error);
+        return;
+      }
       status.textContent = String(error);
       status.classList.add("attention");
     }
     function stage(ready: boolean) {
-      form.hidden = send.hidden = ready;
+      reset.hidden = quick.hidden = form.hidden = send.hidden = ready;
       review.hidden = edit.hidden = approve.hidden = !ready;
       status.textContent = "";
       status.classList.remove("attention");
       send.disabled = approve.disabled = false;
     }
-    edit.onclick = () => stage(false);
+    edit.onclick = () => {
+      stage(false);
+      question.focus();
+    };
+    let operators: string[] = [];
     async function choose() {
       const id = ++seq;
       selected.clear();
+      enter();
       box.replaceChildren();
       stage(false);
       const action = scope.value;
@@ -155,8 +311,8 @@ namespace Proposal {
       question.placeholder =
         action === "viewer"
           ? tr(
-              "Loop rows 40–80 at half speed.",
-              "40~80 프레임을 0.5배속으로 반복해줘.",
+              "Describe the data or show depth beside RGB.",
+              "데이터 구조를 설명하거나 RGB 옆에 깊이를 보여줘.",
             )
           : action === "derive"
             ? tr(
@@ -175,12 +331,12 @@ namespace Proposal {
       note.textContent =
         action === "viewer"
           ? tr(
-              "Sends your request and current display settings, camera and signal names to the selected provider. No images.",
-              "요청과 현재 화면 설정, 카메라·신호 이름을 선택한 제공자에 보냅니다. 이미지는 제외합니다.",
+              "Shares recent turns, Viewer settings and available names with this provider. No images.",
+              "최근 대화와 화면 설정, 카메라·신호·연산 이름을 보냅니다. 이미지는 제외합니다.",
             )
           : tr(
-              "Only your request and checked IDs are sent to the selected provider. Review the plan before starting work.",
-              "선택한 제공자에 요청과 체크한 ID만 보냅니다. 실행 전 계획을 검토하세요.",
+              "Shares your request, recent turns and selected IDs with this provider.",
+              "선택한 제공자에게 요청, 최근 대화와 선택한 ID를 보냅니다.",
             );
       if (!action) {
         send.disabled = true;
@@ -188,6 +344,39 @@ namespace Proposal {
         return;
       }
       if (action === "viewer") {
+        if (source) {
+          send.disabled = true;
+          try {
+            const [available, saved] = await Promise.all([
+              post<{ name: string; ready: boolean }[]>("operators", {
+                limit: 50,
+              }),
+              post<Saved[]>("derived-list", source),
+            ]);
+            if (!modal.open || seq !== id) return;
+            operators = available.filter((o) => o.ready).map((o) => o.name);
+            if (saved.length) {
+              const details = el("details");
+              details.append(
+                el(
+                  "summary",
+                  tr("Reuse results", "기존 결과 사용") + " · " + saved.length,
+                ),
+              );
+              for (const r of saved)
+                option(
+                  r.operator + " · " + r.camera + " · " + r.samples,
+                  () => void show(r.result).catch(fail),
+                  details,
+                );
+              box.append(details);
+            }
+          } catch (err) {
+            if (seq === id) fail(err);
+          } finally {
+            if (seq === id) send.disabled = false;
+          }
+        }
         question.focus();
         return;
       }
@@ -263,6 +452,7 @@ namespace Proposal {
                 selected.add(item.id);
               } else selected.delete(item.id);
               update();
+              enter();
             };
             line.append(check, el("span", item.id + " · " + item.title));
             list.append(line);
@@ -278,176 +468,338 @@ namespace Proposal {
     }
     scope.onchange = () => void choose();
     void choose();
+    async function watch(
+      id: string,
+      plan: Review,
+      display: "side" | "overlay",
+      archive: boolean,
+    ) {
+      review.replaceChildren(el("strong", plan.estimate.target));
+      const progress = el("progress");
+      progress.max = 1;
+      review.append(progress);
+      const link = el("a", tr("View progress", "진행 상황 보기"));
+      link.href = "#tasks";
+      link.onclick = () => modal.close();
+      const cancel = el("button", tr("Cancel task", "작업 취소"));
+      actions.replaceChildren(link, el("span", undefined, "space"), cancel);
+      cancel.onclick = async () => {
+        cancel.disabled = true;
+        try {
+          await post("cancel-task", { id });
+        } catch (error) {
+          fail(error);
+        }
+      };
+      let task: Task;
+      while (modal.open) {
+        task = (await post<{ items: Task[] }>("tasks", { id })).items[0];
+        if (!modal.open) return;
+        if (!["running", "finalizing", "cancelling"].includes(task.status))
+          break;
+        if (!task.cancellable) cancel.disabled = true;
+        status.textContent =
+          task.phase +
+          (task.frames ? " · " + task.frame + " / " + task.frames : "");
+        if (task.frames) progress.value = (task.frame ?? 0) / task.frames;
+        await new Promise<void>((ok) => setTimeout(ok, 400));
+      }
+      if (!modal.open) return;
+      progress.value = 1;
+      cancel.remove();
+      WorkspaceTasks.refresh();
+      if (task!.status !== "completed") {
+        progress.remove();
+        const msg = task!.status + " · " + (task!.error || task!.phase);
+        say("assistant", msg);
+        fail(msg);
+        option(tr("Revise request", "다시 요청"), resume, actions);
+        return;
+      }
+      status.textContent = "";
+      const t = task!;
+      const result = t.result;
+      say(
+        "assistant",
+        tr("Completed", "완료") +
+          " · " +
+          plan.estimate.target +
+          (result
+            ? " · " +
+              plan.estimate.compute +
+              " · " +
+              t.computed +
+              tr(" computed · ", " 계산 · ") +
+              t.reused +
+              tr(" reused", " 재사용")
+            : ""),
+      );
+      option(tr("Continue", "이어서 대화"), resume, actions);
+      if (result) {
+        const img = el("img");
+        img.className = "agent-preview";
+        img.alt = plan.estimate.compute;
+        review.append(img);
+        option(
+          tr("Show in Viewer", "뷰어에서 보기"),
+          () => void show(result, display).catch(fail),
+          actions,
+        ).className = "agent-save";
+        const data = await post<{ image: string }>("derived-frame", {
+          result,
+          frame: plan.estimate.first,
+        });
+        if (modal.open) img.src = "data:image/png;base64," + data.image;
+      } else if (t.release) {
+        const ref = t.release;
+        if (archive) {
+          const sizeInput = el("input");
+          sizeInput.type = "number";
+          sizeInput.min = "1";
+          sizeInput.max = budget.max;
+          sizeInput.value = budget.value;
+          review.append(
+            field(
+              tr("Maximum ZIP size (MiB)", "ZIP 용량 상한 (MiB)"),
+              sizeInput,
+            ),
+          );
+          option(
+            tr("Review ZIP", "ZIP 검토"),
+            async () => {
+              try {
+                if (!sizeInput.reportValidity() || !sizeInput.value) return;
+                const next = await post<Review>("op-plan", {
+                  operation: "materialize",
+                  request: { release: ref },
+                  max_output_bytes: sizeInput.valueAsNumber * 1024 ** 2,
+                });
+                review.replaceChildren();
+                AgentReview.summarize(review, next);
+                present(next, undefined, false);
+              } catch (err) {
+                fail(err);
+              }
+            },
+            actions,
+          ).className = "agent-save";
+        } else {
+          const a = el("a", tr("Open release", "릴리즈 열기"));
+          a.href = "#data/" + ref;
+          a.onclick = () => modal.close();
+          actions.append(a);
+        }
+      }
+    }
+    function buttons() {
+      actions.replaceChildren(
+        edit,
+        el("span", undefined, "space"),
+        send,
+        approve,
+      );
+    }
+    function resume() {
+      buttons();
+      stage(false);
+      quick.replaceChildren();
+      question.focus();
+    }
+    function present(plan?: Review, result?: Reply, archive = false) {
+      buttons();
+      stage(true);
+      const previous = location.hash;
+      const target = Live.binding();
+      edit.disabled = false;
+      if (archive)
+        review.append(
+          el(
+            "p",
+            tr(
+              "Create references now. Review ZIP storage after this finishes.",
+              "우선 참조 릴리즈를 만들고 완료 후 ZIP 저장을 검토합니다.",
+            ),
+          ),
+        );
+      approve.textContent = plan
+        ? tr("Start in background", "백그라운드 실행")
+        : tr("Apply to Viewer", "뷰어에 적용");
+      approve.onclick = async () => {
+        edit.disabled = approve.disabled = true;
+        try {
+          if (location.hash !== previous)
+            throw Error("View changed. Reopen Agent.");
+          if (!plan) {
+            if (!target || !result) throw Error("No active viewer");
+            if (result.operation === "layer") {
+              const layer = Derived.layer();
+              if (!layer) throw Error("No result attached");
+              await show(layer.result, result.request.display!);
+            } else {
+              modal.close();
+              await Live.adjust(result.request, target);
+              say("assistant", tr("Applied to Viewer", "뷰어에 적용됨"));
+              modal.close();
+            }
+            return;
+          }
+          const task = await post<{ id: string }>("op-submit", {
+            plan: plan.plan,
+            confirm: plan.confirm,
+          });
+          WorkspaceTasks.refresh();
+          if (!modal.open) return;
+          try {
+            await watch(task.id, plan, result?.display ?? "side", archive);
+          } catch (err) {
+            fail(err);
+            if (!actions.contains(approve))
+              option(
+                tr("Check again", "다시 확인"),
+                () =>
+                  void watch(
+                    task.id,
+                    plan,
+                    result?.display ?? "side",
+                    archive,
+                  ).catch(fail),
+                actions,
+              );
+          }
+        } catch (err) {
+          fail(err);
+          edit.disabled = approve.disabled = false;
+        }
+      };
+    }
+    function askFormat(plan: Review, result: Reply) {
+      say(
+        "assistant",
+        tr(
+          "How should I store this release? A ZIP requires a second approval.",
+          "릴리즈를 어떻게 저장할까요? ZIP은 별도 승인이 필요해요.",
+        ),
+      );
+      function pick(zip: boolean) {
+        say("user", zip ? "Reference + ZIP" : "Reference");
+        quick.replaceChildren();
+        review.replaceChildren();
+        AgentReview.summarize(review, plan);
+        present(plan, result, zip);
+      }
+      option(tr("References only", "참조만 저장"), () => pick(false));
+      option(tr("References + ZIP", "참조 및 ZIP"), () => pick(true));
+    }
     send.onclick = async () => {
-      if (!question.value.trim()) {
+      const prompt = question.value.trim();
+      if (!prompt) {
         question.focus();
         return;
       }
       if (!cap.hidden && !budget.reportValidity()) return;
       const action = scope.value;
-      const previous = location.hash;
-      send.disabled = true;
+      const history = turns.slice(-6);
+      say("user", prompt);
+      quick.replaceChildren();
+      question.value = "";
+      reset.disabled = send.disabled = true;
       form.inert = true;
       status.classList.remove("attention");
-      status.textContent = tr("Preparing proposal…", "계획 생성 중…");
+      status.textContent = tr("Thinking…", "생각 중…");
       try {
+        const layer = Derived.layer();
         const result = await post<Reply>("propose", {
           scope: action,
           selection,
-          prompt: question.value.trim(),
+          prompt,
+          history,
           ...(action === "viewer"
-            ? { viewer: Live.context() }
+            ? {
+                viewer: {
+                  ...Live.context(),
+                  operators,
+                  can_derive: !!source,
+                  derived: layer
+                    ? {
+                        operator: layer.info.operator.title,
+                        display: layer.display,
+                      }
+                    : null,
+                },
+              }
             : { inputs: [...selected] }),
         });
         if (!modal.open) return;
-        if (result.clarify) {
-          status.textContent = result.clarify;
+        status.textContent = "";
+        if (result.answer || result.clarify) {
+          say("assistant", result.answer || result.clarify!);
+          if (result.diagram) await diagram(result.diagram);
+          for (const choice of result.choices ?? [])
+            option(choice, () => {
+              question.value = choice;
+              send.click();
+            });
           return;
         }
         review.replaceChildren();
-        let plan: Review | undefined;
-        if (action !== "viewer") {
-          status.textContent = tr(
-            "Checking inputs on the owner…",
-            "원본 머신에서 입력 확인 중…",
-          );
-          plan = await post<Review>("op-plan", {
-            ...result,
-            ...(cap.hidden
-              ? {}
-              : { max_output_bytes: budget.valueAsNumber * 1024 ** 2 }),
-          });
-          if (!modal.open) return;
-          const { estimate: est, request: req } = plan;
-          const grid = el("dl", undefined, "plan-summary");
-          const row = (name: string, value: string) =>
-            grid.append(el("dt", name), el("dd", value));
-          const names = req.catalog_ids ?? req.parents ?? [];
+        if (result.operation === "viewer" || result.operation === "layer") {
           review.append(
-            el(
-              "strong",
-              req.title || tr("Store release ZIP", "릴리즈 ZIP 저장"),
-            ),
-            grid,
+            el("strong", tr("Temporary Viewer changes", "뷰어 임시 변경")),
           );
-          row(
-            tr("Target", "대상"),
-            est.target + " · " + (remoteMachine || ui("Local")),
-          );
-          if (names.length) row(tr("Inputs", "입력"), names.join(", "));
-          if (req.episodes?.length)
-            row(tr("Episodes", "에피소드"), req.episodes.join(", "));
-          if (req.window)
-            row(
-              tr("Window", "구간"),
-              req.window.start_s + " – " + req.window.end_s + " s",
-            );
-          if (req.ttl)
-            row(
-              tr("Retention", "보관 기간"),
-              req.ttl.slice(0, -1) + tr(" idle days", "일 미사용 시 만료"),
-            );
-          const count = (n: number, en: string, ko: string) =>
-            n + (isKorean ? ko : " " + en + (n === 1 ? "" : "s"));
-          row(
-            tr("Verification", "해시 검사"),
-            size(est.source_bytes) +
-              " · " +
-              count(est.files, "file", "개 파일"),
-          );
-          row(
-            tr("Storage", "저장"),
-            est.max_output_bytes
-              ? tr("ZIP limit ", "ZIP 상한 ") +
-                  size(est.max_output_bytes) +
-                  " · " +
-                  size(est.free_bytes!) +
-                  tr(" free", " 여유")
-              : tr("References only", "참조만 저장"),
+          const request = result.request;
+          const changes = Object.entries(request).flatMap(([key, val]) =>
+            key === "patch" ? Object.keys(val) : [key],
           );
           review.append(
             el(
               "p",
-              count(est.episodes, "recording", "개 녹화") +
-                " · " +
-                (est.max_output_bytes
-                  ? tr(
-                      "Decodes images and compresses on the owner.",
-                      "소유 머신에서 영상을 디코딩하고 압축합니다.",
-                    )
-                  : tr(
-                      "Original media stays in place.",
-                      "원본 미디어는 그대로 유지됩니다.",
-                    )),
+              result.operation === "layer"
+                ? tr("Display", "표시") + " · " + request.display
+                : changes.join("  ·  "),
             ),
           );
-          const detail = el("details");
-          detail.append(
-            el("summary", tr("Request details", "요청 상세")),
-            el("pre", JSON.stringify(req, null, 2)),
-          );
-          review.append(detail);
-        } else {
-          review.append(
-            el("strong", tr("Temporary Viewer changes", "뷰어 임시 변경")),
-            el("pre", JSON.stringify(result.request, null, 2)),
-          );
+          AgentReview.details(review, request);
+          present(undefined, result);
+          return;
         }
-        stage(true);
-        approve.textContent = plan
-          ? tr("Start in background", "백그라운드 실행")
-          : tr("Apply to Viewer", "뷰어에 적용");
-        approve.onclick = async () => {
-          approve.disabled = edit.disabled = true;
-          try {
-            if (location.hash !== previous)
-              throw Error(
-                tr(
-                  "View changed. Reopen Agent.",
-                  "화면이 바뀌었습니다. 에이전트를 다시 여세요.",
-                ),
-              );
-            if (!plan && binding) {
-              modal.close();
-              try {
-                await Live.adjust(result.request, binding);
-              } catch (error) {
-                $("error").textContent = String(error);
-              }
-              return;
-            }
-            if (!plan) throw Error("No active viewer");
-            const task = await post<{ id: string }>("op-submit", {
-              plan: plan.plan,
-              confirm: plan.confirm,
-            });
-            WorkspaceTasks.refresh();
-            review.replaceChildren(
-              el(
-                "strong",
-                tr("Background task started", "백그라운드 작업 시작"),
-              ),
-              el("p", plan.estimate.target),
-            );
-            const link = el(
-              "a",
-              tr("View progress", "진행 상황 보기"),
-              "agent-save",
-            );
-            link.href = "#tasks";
-            link.onclick = () => modal.close();
-            actions.replaceChildren(link);
-            status.textContent = task.id;
-          } catch (error) {
-            fail(error);
-            approve.disabled = edit.disabled = false;
-          }
-        };
+        status.textContent = tr(
+          "Checking inputs on the owner…",
+          "원본 머신에서 입력 확인 중…",
+        );
+        const { operation, request } = result;
+        if (operation === "compute" && !source)
+          throw Error("Open a registered recording");
+        const plan = await post<Review>("op-plan", {
+          operation,
+          request:
+            operation === "compute"
+              ? { ...request, ...source }
+              : operation === "derive" && action === "viewer" && source
+                ? {
+                    ...request,
+                    parents: [source.release],
+                    episodes: [source.episode],
+                  }
+                : request,
+          ...(cap.hidden
+            ? {}
+            : { max_output_bytes: budget.valueAsNumber * 1024 ** 2 }),
+        });
+        if (!modal.open) return;
+        status.textContent = "";
+        if (operation === "derive" && !result.format) {
+          askFormat(plan, result);
+          return;
+        }
+        AgentReview.summarize(review, plan);
+        present(plan, result, result.format === "zip");
       } catch (error) {
         fail(error);
+        question.value = prompt;
       } finally {
         form.inert = false;
-        send.disabled = false;
+        send.disabled = reset.disabled = false;
+        if (!form.hidden) question.focus();
       }
     };
   }

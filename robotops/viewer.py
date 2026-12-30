@@ -387,6 +387,8 @@ def serve(
                     "preferences.js",
                     "assistant.js",
                     "proposal.js",
+                    "agent_review.js",
+                    "derived.js",
                     "live.js",
                     "capture.js",
                     "locale.js",

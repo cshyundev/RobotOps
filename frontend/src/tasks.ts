@@ -38,6 +38,8 @@ namespace WorkspaceTasks {
     interrupted: tr("Interrupted", "중단됨"),
     finalizing: tr("Finalizing", "마무리 중"),
     archive: tr("Writing ZIP", "ZIP 작성 중"),
+    compute: tr("Run operator", "추론 실행"),
+    inference: tr("Computing", "추론 중"),
     hashing: tr("Hashing", "해시 계산 중"),
     checksum: tr("Checking ZIP", "ZIP 검증 중"),
     verify: tr("Verify", "검증"),

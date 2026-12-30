@@ -82,7 +82,11 @@ namespace Assistant {
       "Copy selected agent, IDs, row and view settings. No media or private URLs.",
       "모델, ID, 행, 뷰 설정을 복사합니다. 미디어와 비공개 URL은 제외합니다.",
     );
-    const plan = el("button", tr("Plan a task", "작업 계획"), "agent-save");
+    const plan = el(
+      "button",
+      tr("Start conversation", "대화 시작"),
+      "agent-save",
+    );
     plan.id = "agentPlan";
     plan.hidden = !location.pathname.endsWith("/workspace") && !Live.direct;
     save.classList.remove("agent-save");

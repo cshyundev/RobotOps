@@ -70,6 +70,7 @@ namespace Live {
       hash: location.hash,
       frame: i,
       display: settings(),
+      derived: Derived.layer(),
       playback: playback(),
     });
   }
@@ -78,6 +79,8 @@ namespace Live {
     const source = current().id;
     const value = JSON.stringify([
       source,
+      Derived.layer()?.result,
+      Derived.layer()?.display,
       current().revision,
       surface!.layout?.(),
       Array.from(
@@ -115,6 +118,9 @@ namespace Live {
       clock: ep.clock,
       valid_clock: clockOK,
       digest: ep.revision,
+      derived: Derived.layer()
+        ? { result: Derived.layer()!.result, display: Derived.layer()!.display }
+        : null,
       time_bounds:
         ep.clock === "index" || !clockOK ? null : [ep.t[0], ep.t[n - 1]],
       display: settings(),
@@ -340,7 +346,10 @@ namespace Live {
     if (current().id !== prev.source || current().revision !== prev.digest)
       throw Error("Source changed. Inspect again");
     stop(false);
+    const remount = !!Derived.layer() || !!prev.derived;
+    Derived.set(prev.derived);
     display(prev.display, true);
+    if (remount) cameras();
     range = prev.playback.range;
     configure(prev.playback.speed, prev.playback.loop);
     setFrame(prev.frame);
@@ -365,6 +374,18 @@ namespace Live {
       display: settings(),
     };
   }
+  export async function showResult(
+    request: Derived.Target,
+    target: NonNullable<ReturnType<typeof binding>>,
+  ) {
+    if (viewer !== target.viewer) throw Error("Viewer changed");
+    await change({
+      action: "derived",
+      request,
+      expected_revision: target.expected_revision,
+      deadline: Date.now() + 12000,
+    });
+  }
   export async function adjust(
     request: Adjustment,
     target: NonNullable<ReturnType<typeof binding>>,
@@ -379,6 +400,7 @@ namespace Live {
     });
   }
   type Operation = { expected_revision?: number | null; deadline: number } & (
+    | { action: "derived"; request: Derived.Target }
     | { action: "adjust"; request: Adjustment }
     | { action: "seek"; request: { frame?: number; time?: number } }
     | { action: "play" | "playback"; request: PlayOptions }
@@ -414,6 +436,33 @@ namespace Live {
         case "playback":
           transport(cmd.request, cmd.action === "play" || !!anim);
           break;
+        case "derived": {
+          const next = await Derived.resolve(cmd.request);
+          check(cmd.deadline, cmd.expected_revision);
+          const tree = surface!.tree();
+          const patch: Partial<Display> = { camera: next.info.camera };
+          if (!Dock.leaves(tree).includes("image"))
+            patch.tree = {
+              direction: "x",
+              ratio: 0.5,
+              first: "image",
+              second: tree,
+            };
+          validate(patch);
+          stop(false);
+          try {
+            Derived.set(next);
+            display(patch);
+            cameras();
+            setFrame(
+              next.info.available.includes(i) ? i : next.info.available[0],
+            );
+          } catch (err) {
+            await restore(prev, cmd.deadline);
+            throw err;
+          }
+          break;
+        }
         case "adjust": {
           const q = cmd.request;
           if (q.patch) validate(q.patch);
@@ -547,6 +596,7 @@ namespace Live {
     viewer = tab = "";
   }
   export function detach() {
+    Derived.set();
     if (!moving || moving !== location.hash) {
       reset();
       leave();

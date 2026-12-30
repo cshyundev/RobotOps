@@ -307,7 +307,13 @@ def test_agent_review_and_run(prefs, tmp_path, monkeypatch):
 
     pw = pytest.importorskip("playwright.sync_api")
     src = tmp_path / "clip.npz"
-    np.savez(src, t=np.arange(12) / 4, grip=np.arange(12.0), reward=np.arange(12.0))
+    np.savez(
+        src,
+        t=np.arange(12) / 4,
+        grip=np.arange(12.0),
+        reward=np.arange(12.0),
+        rgb=np.random.default_rng(1).integers(0, 256, (12, 48, 64, 3), dtype=np.uint8),
+    )
     util.write(util.STATE / "sources.json", dict(clip=str(src)))
     executable = tmp_path / "codex"
     executable.write_text(
@@ -320,6 +326,11 @@ if "trim video" in prompt:
     result={"dataset":"short","title":"Short","parents":["raw@r1"],"window":{"start_s":0,"end_s":2}}
 if "overlay" in prompt:
     result={"seek":{"frame":5},"patch":{"tree":"signal","charts":{"signal":{"series":[{"signal":"grip"},{"signal":"reward"}]}}}}
+last=prompt.split("User request: ")[-1]
+if "describe it" in last:result={"answer":"Look at the RGB stream.","diagram":"recording"}
+if "motion here" in last:result={"clarify":"Which output?","choices":["Optical flow","Tracking"]}
+if "Optical flow" in last and "motion here" in prompt:result={"compute":{"operator":"flow","camera":"rgb","start":1}}
+if "current subset" in last:result={"derive":{"dataset":"shorter","title":"Subset"}}
 print(json.dumps(result))
 """
     )
@@ -358,6 +369,8 @@ print(json.dumps(result))
                     page.locator(".proposal-options input").first.check()
                 page.fill("#agentPrompt", prompt)
                 page.click("#agentGenerate")
+                if scope == "derive":
+                    page.click(".agent-choices button:first-child")
                 page.wait_for_selector("#agentApprove")
 
             for count, action, prompt in [
@@ -384,8 +397,67 @@ print(json.dumps(result))
             assert page.evaluate("Signals.settings().signal.series.length") == 2
             page.click("#liveUndo")
             assert page.evaluate("i") == 0
+            page.click(".ws-top .agent-button")
+            page.select_option("#agentModel", "model-a")
+            page.click("#agentPlan")
+            page.fill("#agentPrompt", "describe it")
+            page.click("#agentGenerate")
+            page.wait_for_selector(".agent-graph")
+            page.fill("#agentPrompt", "motion here")
+            page.click("#agentGenerate")
+            page.click(".agent-choices button:first-child")
+            page.wait_for_selector("#agentGenerate:enabled", state="attached")
+            page.wait_for_selector("#agentApprove")
+            assert not [t for t in ws("tasks", {})["items"] if t["action"] == "compute"]
+            page.click("#agentApprove")
+            page.wait_for_selector(".agent-preview[src]", timeout=20000)
+            page.click("#agentRequest .agent-actions button.agent-save")
+            page.wait_for_selector('#derivedImage[data-frame="1"]')
+            page.click("#liveUndo")
+            page.wait_for_selector("#derivedImage", state="detached")
+            page.click(".ws-top .agent-button")
+            page.select_option("#agentModel", "model-a")
+            page.click("#agentPlan")
+            page.fill("#agentPrompt", "current subset")
+            page.click("#agentGenerate")
+            page.click(".agent-choices button:first-child")
+            page.wait_for_selector("#agentApprove")
+            assert (
+                "short@r1" in page.locator("#agentRequest .plan-summary").inner_text()
+            )
+            page.keyboard.press("Escape")
             assert not errors
             browser.close()
     finally:
         proc.terminate()
         proc.wait(timeout=6)
+
+
+def test_typed_followups_and_scope(prefs):
+    from robotops import agent_planner as planner
+
+    turn = planner.Proposal(
+        selection=dict(provider="codex", model="model-a"),
+        scope="viewer",
+        prompt="Left",
+        history=[dict(role="assistant", text="Which camera?")],
+        viewer=dict(operators=["depth"], cameras=["left"], frame=5, can_derive=True),
+    )
+    assert "Which camera?" in planner._prompt(turn)
+    parse = planner._validate
+    proposal = parse(turn, b'{"compute":{"operator":"depth","camera":"left"}}')
+    assert proposal["request"]["start"] == 5
+    assert (
+        parse(turn, b'{"derive":{"dataset":"d","title":"D","format":"zip"}}')["format"]
+        == "zip"
+    )
+    for invalid in (
+        b'{"compute":{"operator":"flow","camera":"left"}}',
+        b'{"compute":{"operator":"depth","camera":"right"}}',
+        b'{"derive":{"dataset":"d","title":"D","parents":["other@r1"]}}',
+        b'{"answer":"done","compute":{}}',
+        b'{"clarify":"yes?","confirm":"key"}',
+        b'{"layer":"overlay"}',
+    ):
+        with pytest.raises(ValueError):
+            parse(turn, invalid)

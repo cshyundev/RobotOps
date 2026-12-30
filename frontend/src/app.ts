@@ -304,16 +304,16 @@ function cameras() {
   delete $("photos").dataset.frame;
   $("photos").className = "screen" + (names.length > 1 ? " multi" : "");
   $("photos").replaceChildren();
-  const cols = Math.min(4, Math.ceil(Math.sqrt(names.length)) || 1);
+  const count =
+    names.length +
+    Number(Derived.side() && names.includes(Derived.layer()!.info.camera));
+  const cols = Math.min(4, Math.ceil(Math.sqrt(count)) || 1);
   const style = $("photos").style;
   style.setProperty("--cameraCols", String(cols));
-  style.setProperty("--cameraRows", String(Math.ceil(names.length / cols)));
-  const compactCols = names.length === 2 ? 1 : 2;
+  style.setProperty("--cameraRows", String(Math.ceil(count / cols)));
+  const compactCols = count === 2 ? 1 : 2;
   style.setProperty("--compactCols", String(compactCols));
-  style.setProperty(
-    "--compactRows",
-    String(Math.ceil(names.length / compactCols)),
-  );
+  style.setProperty("--compactRows", String(Math.ceil(count / compactCols)));
   photos = names.map((name) => {
     let box = el("div"),
       im = el("img"),
@@ -336,6 +336,7 @@ function cameras() {
   });
   redrawProjections();
   if (!photos.length) $("photos").textContent = ui("No cameras");
+  Derived.mount();
 }
 function abortRow(job?: PhotoJob | null) {
   if (!job) return;
@@ -490,7 +491,10 @@ function requestPhotos(index: number, replace = false, playback = false) {
     }
   }, 1500);
   // Only complete camera groups can replace the currently visible row.
-  (job.images ?? loadRow(group, job, retry)).then((images) => {
+  Promise.all([
+    job.images ?? loadRow(group, job, retry),
+    Derived.prepare(job),
+  ]).then(([images, derived]) => {
     if (photos !== group || group.job !== job) return;
     clearTimeout(job.replace);
     clearTimeout(job.slow);
@@ -519,6 +523,7 @@ function requestPhotos(index: number, replace = false, playback = false) {
       redrawProjections();
       group.preview = job.playback;
       $("photos").dataset.frame = String(index);
+      Derived.paint(index, derived, !!missing);
       $("cameraStatus").textContent = missing ? missing + ui(" failed") : "";
       $("cameraStatus").title = missing
         ? ui("Refresh if the source has changed.")
