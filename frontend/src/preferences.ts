@@ -33,7 +33,6 @@ namespace Preferences {
     if (panel.parentElement === document.body && !panel.hidden) show(false);
   }
   function show(open: boolean) {
-    if (open) Assistant.collapse();
     panel.hidden = !open;
     document.body.classList.toggle("preferences-open", open);
     document
@@ -46,6 +45,7 @@ namespace Preferences {
   document.addEventListener("click", (ev) => {
     const b = (ev.target as Element).closest<HTMLElement>(".display-toggle");
     if (b) {
+      if (panel.hidden) Assistant.collapse();
       opener = b;
       show(panel.hidden);
     }

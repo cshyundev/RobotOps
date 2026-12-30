@@ -63,6 +63,19 @@ var Assistant;
             opener?.focus({ preventScroll: true });
     }
     Assistant.dismiss = dismiss;
+    // Video can render before the live viewer has received its tab identity.
+    function syncStart() {
+        const plan = rail.querySelector("#agentPlan");
+        const save = rail.querySelector("#agentSave");
+        if (!plan || !save)
+            return;
+        const waiting = (Live.direct || e) && !Live.binding();
+        plan.disabled = save.disabled || !!waiting;
+        plan.textContent = waiting
+            ? tr("Connecting to Viewer…", "뷰어 연결 중…")
+            : tr("Start conversation", "대화 시작");
+    }
+    document.addEventListener("viewer-ready", syncStart);
     function picker() {
         const content = el("div", undefined, "agent-content agent-picker");
         content.setAttribute("aria-labelledby", "agentTitle");
@@ -90,7 +103,7 @@ var Assistant;
         const handoff = el("button", tr("Copy context", "맥락 복사"));
         handoff.id = "agentCopy";
         handoff.title = tr("Copy selected agent, IDs, row and view settings. No media or private URLs.", "모델, ID, 행, 뷰 설정을 복사합니다. 미디어와 비공개 URL은 제외합니다.");
-        const plan = el("button", tr("Start conversation", "대화 시작"), "agent-save");
+        const plan = el("button", undefined, "agent-save");
         plan.id = "agentPlan";
         plan.hidden = !location.pathname.endsWith("/workspace") && !Live.direct;
         save.classList.remove("agent-save");
@@ -107,7 +120,8 @@ var Assistant;
             tabs.append(b);
         }
         function disabled(state) {
-            plan.disabled = save.disabled = handoff.disabled = state || !model.value;
+            save.disabled = handoff.disabled = state || !model.value;
+            syncStart();
             refresh.disabled = state;
             reset.hidden = !saved;
             reset.disabled = state;

@@ -387,9 +387,20 @@ print(json.dumps(result))
                     page.wait_for_timeout(40)
                 assert len(ws("list", {})["release"]) == count
                 page.keyboard.press("Escape")
-            page.goto(url + "#data/short@r1")
+            pending = []
+            page.route("**/live/poll", pending.append, times=1)
+            with page.expect_request("**/live/poll"):
+                page.goto(url + "#data/short@r1")
             page.wait_for_selector("#board .ws-pane")
-            propose("viewer", "overlay both signals, show frame 5")
+            page.click(".ws-top .agent-button")
+            page.select_option("#agentModel", "model-a")
+            assert page.is_disabled("#agentPlan")
+            pending.pop().continue_()
+            page.click("#agentPlan")
+            assert page.input_value("#agentScope") == "viewer"
+            page.fill("#agentPrompt", "overlay both signals, show frame 5")
+            page.click("#agentGenerate")
+            page.wait_for_selector("#agentApprove")
             assert page.evaluate("i") == 0
             page.click("#agentApprove")
             page.wait_for_selector("#liveUndo")

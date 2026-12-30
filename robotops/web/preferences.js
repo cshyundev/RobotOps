@@ -35,8 +35,6 @@ var Preferences;
     }
     Preferences.collapse = collapse;
     function show(open) {
-        if (open)
-            Assistant.collapse();
         panel.hidden = !open;
         document.body.classList.toggle("preferences-open", open);
         document
@@ -51,6 +49,8 @@ var Preferences;
     document.addEventListener("click", (ev) => {
         const b = ev.target.closest(".display-toggle");
         if (b) {
+            if (panel.hidden)
+                Assistant.collapse();
             opener = b;
             show(panel.hidden);
         }

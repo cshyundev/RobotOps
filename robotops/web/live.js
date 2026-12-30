@@ -515,8 +515,10 @@ var Live;
                 const cmd = await reply.json();
                 if (tab !== id)
                     return;
-                if (cmd.viewer)
+                if (cmd.viewer && viewer !== cmd.viewer) {
                     viewer = cmd.viewer;
+                    document.dispatchEvent(new Event("viewer-ready"));
+                }
                 if (!cmd.id)
                     continue;
                 let result, error;
