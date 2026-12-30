@@ -19,6 +19,7 @@ def prefs(tmp_path, monkeypatch):
     monkeypatch.setenv("CODEX_HOME", str(tmp_path))
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
     monkeypatch.setenv("ROBOTOPS_WORKSPACE", str(tmp_path / "empty"))
+    monkeypatch.setenv("ROBOTOPS_BENCH", str(tmp_path / "empty"))
 
     def models(slug="model-a", level="high"):
         util.write(
@@ -318,7 +319,9 @@ def test_agent_review_and_run(prefs, tmp_path, monkeypatch):
     from robotops.workspace import execute as ws
 
     pw = pytest.importorskip("playwright.sync_api")
-    src = tmp_path / "clip.npz"
+    folder = tmp_path / "Trial"
+    folder.mkdir()
+    src = folder / "clip.npz"
     np.savez(
         src,
         t=np.arange(12) / 4,
@@ -348,6 +351,11 @@ def search(kind):
     send(method="item/tool/call",id="t"+kind,params=dict(threadId="test",turnId="one",tool="search",arguments=dict(kind=kind)))
     return json.loads(read()["result"]["contentItems"][0]["text"])
 result={"dataset":"raw","title":"Raw","catalog_ids":["clip"]}
+if "register folder" in prompt.split("User request: ")[-1]:
+    name=json.loads(prompt.split("User request: ")[-1]).removeprefix("register folder ")
+    send(method="item/tool/call",id="folder",params=dict(threadId="test",turnId="one",tool="register_folder",arguments=dict(name=name)))
+    assert json.loads(read()["result"]["contentItems"][0]["text"])=={"handled_locally":True}
+    result={"answer":"Ready"}
 if "use clip" in prompt.split("User request: ")[-1]:
     assert "camera notes" in prompt
     assert search("recording")["items"][0]["id"]=="clip"
@@ -411,6 +419,14 @@ send(method="turn/completed",params=dict(turn=dict(id="one",status="completed"))
                 if scope == "derive":
                     page.click(".agent-choices button:first-child")
                 page.wait_for_selector("#agentApprove")
+
+            propose("folder", f"register folder {folder}")
+            assert page.locator("#agentApprove").inner_text() == "Register dataset"
+            assert str(folder) in page.locator(".plan-summary").inner_text()
+            assert not ws("list", {})["dataset"]
+            page.get_by_role("button", name="Edit request").click()
+            page.wait_for_selector("#agentPrompt")
+            page.keyboard.press("Escape")
 
             for count, action, prompt in [
                 (1, "register", "use clip"),
