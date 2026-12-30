@@ -65,6 +65,12 @@ def handle_post(handler, dynamic):
             not machine.strip() or action.startswith("machine/")
         ):
             return handler.send({}, code=403)
+        if action.startswith("local/"):
+            if machine is not None:
+                return handler.send({}, code=403)
+            from .local_settings import execute
+
+            return handler.send(execute(action[6:], body))
         if action.startswith("machine/"):
             from .machines import execute
 

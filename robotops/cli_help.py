@@ -122,7 +122,7 @@ def guide():
 
 
 def schema(commands):
-    """Keep desktop controls and machine clients in sync with the CLI parser."""
+    """Keep the command reference and machine clients in sync with the CLI parser."""
     import argparse
 
     from .util import STATE

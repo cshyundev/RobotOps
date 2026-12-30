@@ -398,8 +398,6 @@ const korean = {
   "Recent artifacts": "최근 결과물",
   "Project artifacts": "프로젝트 결과물",
   "View all ›": "전체 보기 ›",
-  "No artifacts yet. Register an output using the artifact tool in Operations.":
-    "등록된 결과물이 없습니다. Operations의 artifact 도구에서 새 결과를 등록하세요.",
   "Project reports": "프로젝트 리포트",
   "Register HTML with robotctl workspace report.":
     "robotctl workspace report로 HTML을 등록하세요.",
@@ -525,8 +523,8 @@ const korean = {
   "Add SSH machine": "SSH 머신 등록",
   "Machine ID": "머신 ID",
   "Existing SSH alias": "기존 SSH 별칭",
-  "Requires a trusted host key and noninteractive SSH login. Install the same robotctl version on the remote PATH. Set custom paths in Operations using machine add.":
-    "신뢰할 수 있는 호스트 키와 비대화형 SSH 로그인이 필요합니다. 원격 PATH에 같은 버전의 robotctl을 설치하세요. 사용자 지정 경로는 Operations의 machine add에서 설정하세요.",
+  "Requires a trusted host key and noninteractive SSH login. Install the same robotctl version on the remote PATH. Set custom paths with robotctl machine add.":
+    "신뢰할 수 있는 호스트 키와 비대화형 SSH 로그인이 필요합니다. 원격 PATH에 같은 버전의 robotctl을 설치하세요. 사용자 지정 경로는 robotctl machine add로 설정하세요.",
   Register: "등록",
   " · Requesting…": " · 요청 중…",
   "Open　›": "열기　›",
@@ -537,7 +535,6 @@ const korean = {
   Storage: "저장 위치",
   "RobotOps reads external sources and stores projects, releases, drafts and layouts in SQLite on their host.":
     "원본은 외부 경로에서 읽습니다. 프로젝트, 릴리스, 초안과 화면 구성은 해당 머신의 SQLite에 저장합니다.",
-  "CLI and AI tools": "CLI 및 AI 연결",
   "Use the same ROBOTOPS_HOME. Restart after changing paths in the environment.":
     "동일한 ROBOTOPS_HOME을 사용하세요. 경로를 바꾸려면 실행 환경을 설정한 뒤 다시 시작하세요.",
   "Open Viewer ↗": "Viewer 열기 ↗",

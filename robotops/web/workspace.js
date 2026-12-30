@@ -183,6 +183,8 @@ var Workspace;
         const settings = [
             "settings",
             "appearance",
+            "models",
+            "docs",
             "machines",
             "storage",
             "usage",
@@ -203,9 +205,11 @@ var Workspace;
             tabs =
                 tab("settings", tr("General", "일반")) +
                     tab("appearance", tr("Appearance", "화면 설정")) +
+                    tab("models", LocalSettings.modelTitle) +
                     `<a href="workspace#machines" class="${route === "machines" ? "selected" : ""}">${ui("Machines")}</a>` +
                     tab("storage", ui("Storage")) +
-                    tab("usage", AIUsage.title);
+                    tab("usage", AIUsage.title) +
+                    tab("docs", LocalSettings.docsTitle);
         }
         const recording = route === "data" || route === "lineage";
         if (recording) {
@@ -274,7 +278,7 @@ var Workspace;
     }
     async function datasets() {
         const directory = await Directory.open("dataset", api, routeController.signal, fail);
-        shell(ui("Datasets"), `<div class="ws-row directory-actions" id="ownerActions"><span>${remoteMachine ? "" : `<a href="./">${tr("Browse recordings", "녹화 목록 보기")}　›</a>`}</span>${btn("viewLibrary", Views.label + directory.suffix)}${btn("catalogAdd", ui("Register from catalog") + directory.suffix)}${btn("compose", ui("＋ Create release") + directory.suffix, "go")}</div>
+        shell(ui("Datasets"), `<div class="ws-row directory-actions" id="ownerActions">${btn("viewLibrary", Views.label + directory.suffix)}${btn("catalogAdd", ui("Register from catalog") + directory.suffix)}${btn("compose", ui("＋ Create release") + directory.suffix, "go")}</div>
       ${Releases.controls(true)}<section id="directory"></section>`);
         click("viewLibrary", async () => {
             index = await api("list");
@@ -1264,7 +1268,7 @@ var Workspace;
         Directory.status(profiles);
         click("machineAdd", () => modal(ui("Add SSH machine"), input("machineName", ui("Machine ID")) +
             input("machineHost", ui("Existing SSH alias")) +
-            `<p>${ui("Requires a trusted host key and noninteractive SSH login. Install the same robotctl version on the remote PATH. Set custom paths in Operations using machine add.")}</p>`, async () => {
+            `<p>${ui("Requires a trusted host key and noninteractive SSH login. Install the same robotctl version on the remote PATH. Set custom paths with robotctl machine add.")}</p>`, async () => {
             await api("machine/add", {
                 machine: value("machineName"),
                 host: value("machineHost"),
@@ -1580,6 +1584,20 @@ var Workspace;
             routeKey = location.hash;
         }
         const [route, id, ep] = location.hash.slice(1).split("?")[0].split("/");
+        if (remoteMachine && ["machines", "models", "docs"].includes(route)) {
+            location.replace("workspace#" + route);
+            return;
+        }
+        if (route === "models") {
+            shell(LocalSettings.modelTitle, '<section id="modelSettings"></section>');
+            LocalSettings.models(node("#modelSettings"), api, bytes);
+            return;
+        }
+        if (route === "docs") {
+            shell(LocalSettings.docsTitle, '<section id="commandDocs"></section>');
+            await LocalSettings.docs(node("#commandDocs"), api);
+            return;
+        }
         if (route === "usage") {
             shell(AIUsage.title, '<div id="usageView"></div>');
             AIUsage.attach(node("#usageView"), routeController.signal, api);
@@ -1588,10 +1606,6 @@ var Workspace;
         if (route === "tasks") {
             notice.textContent = "";
             shell(WorkspaceTasks.title, `<h1>${WorkspaceTasks.heading}</h1><p>${WorkspaceTasks.description}</p><section id="taskList" aria-live="polite"></section>`);
-            return;
-        }
-        if (route === "machines" && remoteMachine) {
-            location.replace("workspace#machines");
             return;
         }
         if (route === "machines")
@@ -1615,10 +1629,7 @@ var Workspace;
         ${loaders
                 ? `<details class="ws-box"><summary>${ui("Dataset loaders")} · ${loaders.loaders.length}</summary>${pre(loaders)}<pre>robotctl loader schema
 robotctl loader list</pre></details>`
-                : ""}
-        <details class="ws-box"><summary>${ui("CLI and AI tools")}</summary><p>${ui("Use the same ROBOTOPS_HOME. Restart after changing paths in the environment.")}</p><pre>robotctl workspace settings
-robotctl workspace schema
-robotctl mcp --probe</pre></details>`);
+                : ""}`);
             return;
         }
         if (route === "projects" || (route === "project" && !id))

@@ -1,4 +1,4 @@
-"""Build CLI and desktop input definitions without dispatching commands."""
+"""Build CLI and reference input definitions without dispatching commands."""
 
 import argparse
 

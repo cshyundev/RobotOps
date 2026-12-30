@@ -367,7 +367,7 @@ def serve(
                             '<link rel="stylesheet" href="workspace.css"></head>',
                         ).replace(
                             "</body>",
-                            '<script src="usage.js"></script><script src="tasks.js"></script><script src="lineage.js"></script><script src="directory.js"></script><script src="views.js"></script><script src="workspace.js"></script></body>',
+                            '<script src="settings.js"></script><script src="usage.js"></script><script src="tasks.js"></script><script src="lineage.js"></script><script src="directory.js"></script><script src="views.js"></script><script src="workspace.js"></script></body>',
                         )
                     elif dynamic:
                         html = html.replace(
@@ -382,6 +382,7 @@ def serve(
                     "directory.js",
                     "views.js",
                     "usage.js",
+                    "settings.js",
                     "workspace.css",
                     "preferences.css",
                     "preferences.js",
