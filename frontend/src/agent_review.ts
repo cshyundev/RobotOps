@@ -18,6 +18,7 @@ namespace AgentReview {
     };
     estimate: {
       target: string;
+      consumes_drafts?: number;
       compute: string;
       operator?: { title: string; model: string; unit: string; output: string };
       engine?: { device: string; revision: string };
@@ -114,6 +115,14 @@ namespace AgentReview {
     if (names.length) row(tr("Inputs", "입력"), names.join(", "));
     if (req.episodes?.length)
       row(tr("Episodes", "에피소드"), req.episodes.join(", "));
+    if (est.consumes_drafts)
+      row(
+        tr("Annotations", "어노테이션"),
+        tr(
+          "Publish and clear the current draft",
+          "현재 초안을 발행하고 비웁니다",
+        ),
+      );
     if (req.window)
       row(
         tr("Window", "구간"),

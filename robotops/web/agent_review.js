@@ -56,6 +56,8 @@ var AgentReview;
             row(tr("Inputs", "입력"), names.join(", "));
         if (req.episodes?.length)
             row(tr("Episodes", "에피소드"), req.episodes.join(", "));
+        if (est.consumes_drafts)
+            row(tr("Annotations", "어노테이션"), tr("Publish and clear the current draft", "현재 초안을 발행하고 비웁니다"));
         if (req.window)
             row(tr("Window", "구간"), req.window.start_s + " – " + req.window.end_s + " s");
         if (req.ttl)

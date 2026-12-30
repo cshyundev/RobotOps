@@ -189,26 +189,36 @@ def test_agent_picker(prefs):
                 == 403
             )
             page.click(".ws-top .agent-button")
-            page.select_option("#agentModel", "model-a")
-            page.select_option("#agentEffort", "high")
-            page.click("#agentSave")
-            page.wait_for_selector("#agentPanel", state="hidden")
+            page.wait_for_selector("#agentPrompt")
+            assert not page.locator("#agentScope,#agentPlan,.proposal-options").count()
+            assert not page.is_visible("#agentModel")
+            assert page.locator(
+                ".ws-top .agent-button, #lifeAlerts"
+            ).all_inner_texts() == ["", ""]
+            page.click(".chat-options summary")
+            with page.expect_response("**/assistant/select"):
+                page.select_option("#agentEffort", "high")
+            page.keyboard.press("Escape")
+            page.keyboard.press("Escape")
             assert execute("list", {})["status"] == "ready"
+            page.click(".ws-top .agent-button")
+            page.wait_for_selector(".chat-options summary:has-text('high')")
+            assert not page.is_visible("#agentModel")
+            page.keyboard.press("Escape")
             prefs(level="low")
             page.click(".ws-top .agent-button")
             page.wait_for_selector(".agent-status.attention")
-            assert page.is_disabled("#agentSave")
-            page.select_option("#agentEffort", "low")
+            with page.expect_response("**/assistant/select"):
+                page.select_option("#agentEffort", "low")
             prefs("new-model")
             page.click("#agentRefresh")
             page.wait_for_selector(".agent-status.attention")
-            assert page.is_disabled("#agentSave")
-            page.select_option("#agentModel", "new-model")
-            page.click('[data-provider="claude"]')
-            page.select_option("#agentModel", "new")
-            page.select_option("#agentEffort", "high")
-            page.click("#agentSave")
-            page.wait_for_selector("#agentPanel", state="hidden")
+            with page.expect_response("**/assistant/select"):
+                page.select_option("#agentModel", "new-model")
+            with page.expect_response("**/assistant/select"):
+                page.select_option("#agentProvider", "claude")
+            with page.expect_response("**/assistant/select"):
+                page.select_option("#agentEffort", "high")
             assert execute("list", {})["selection"]["provider"] == "claude"
             assert not errors
             browser.close()
@@ -279,6 +289,7 @@ def test_ollama_proposal(prefs, monkeypatch):
                 return
             assert self.path == "/api/chat" and not doc["think"] and not doc["stream"]
             assert "secrets" not in doc["messages"][0]["content"]
+            assert doc["messages"][0]["images"][0].startswith("/9j/")
             self.send(dict(message=dict(content='{"seek":{"frame":3}}')))
 
     with HTTPServer(("127.0.0.1", 0), Handler) as server:
@@ -291,6 +302,7 @@ def test_ollama_proposal(prefs, monkeypatch):
                 scope="viewer",
                 viewer=dict(frames=5),
                 prompt="Show row 3",
+                attachments=[_picture()],
             )
             assert execute("propose", body)["request"] == dict(seek=dict(frame=3))
             with pytest.raises(ValueError, match="context"):
@@ -322,6 +334,8 @@ def test_agent_review_and_run(prefs, tmp_path, monkeypatch):
 import sys,json
 prompt=sys.stdin.read()
 result={"dataset":"raw","title":"Raw","catalog_ids":["clip"]}
+if "use clip" in prompt.split("User request: ")[-1]:
+    assert "camera notes" in prompt
 if "trim video" in prompt:
     result={"dataset":"short","title":"Short","parents":["raw@r1"],"window":{"start_s":0,"end_s":2}}
 if "overlay" in prompt:
@@ -362,11 +376,18 @@ print(json.dumps(result))
 
             def propose(scope, prompt):
                 page.click(".ws-top .agent-button")
-                page.select_option("#agentModel", "model-a")
-                page.click("#agentPlan")
-                page.select_option("#agentScope", scope)
-                if scope != "viewer":
-                    page.locator(".proposal-options input").first.check()
+                page.wait_for_selector(".chat-options summary:has-text('model-a')")
+                assert not page.locator("#agentScope,.proposal-options").count()
+                if scope == "register":
+                    page.set_input_files(
+                        "#chatFiles",
+                        dict(
+                            name="test.txt",
+                            mimeType="text/plain",
+                            buffer=b"camera notes",
+                        ),
+                    )
+                    page.wait_for_selector(".chat-files button")
                 page.fill("#agentPrompt", prompt)
                 page.click("#agentGenerate")
                 if scope == "derive":
@@ -393,11 +414,9 @@ print(json.dumps(result))
                 page.goto(url + "#data/short@r1")
             page.wait_for_selector("#board .ws-pane")
             page.click(".ws-top .agent-button")
-            page.select_option("#agentModel", "model-a")
-            assert page.is_disabled("#agentPlan")
+            assert page.is_disabled("#agentGenerate")
             pending.pop().continue_()
-            page.click("#agentPlan")
-            assert page.input_value("#agentScope") == "viewer"
+            page.wait_for_selector(".chat-options summary:has-text('model-a')")
             page.fill("#agentPrompt", "overlay both signals, show frame 5")
             page.click("#agentGenerate")
             page.wait_for_selector("#agentApprove")
@@ -512,3 +531,109 @@ def test_typed_followups_and_scope(prefs):
     ):
         with pytest.raises(ValueError):
             parse(turn, invalid)
+
+
+def _picture():
+    import base64
+    import io
+
+    from PIL import Image
+
+    output = io.BytesIO()
+    Image.new("RGB", (12, 17)).save(output, "PNG")
+    return dict(
+        name="../../x.png",
+        kind="image",
+        data=base64.b64encode(output.getvalue()).decode(),
+    )
+
+
+def test_chat_boundaries(prefs, monkeypatch):
+    from robotops import agent_planner
+
+    body = dict(
+        scope="auto",
+        selection=dict(provider="codex", model="model-a"),
+        prompt="explain",
+        candidates=dict(recordings=[], releases=[]),
+    )
+
+    def propose(doc, **changes):
+        monkeypatch.setattr(
+            agent_planner, "_local", lambda *_: json.dumps(doc).encode()
+        )
+        return execute("propose", body | changes)
+
+    answer = dict(answer="hello")
+    assert propose(answer) == answer
+    candidates = dict(
+        recordings=[dict(id="clip", title="Recording")],
+        releases=[dict(id="raw@r1", title="Raw", can_zip=False)],
+    )
+    for invalid in [
+        dict(dataset="foo", title="Test", catalog_ids=["raw@r1"]),
+        dict(release="raw@r1"),
+        dict(release="missing@r1"),
+        dict(dataset="foo", title="Test", parents=["missing@r1"]),
+        dict(path="~/private"),
+        {},
+        [],
+    ]:
+        with pytest.raises(ValueError):
+            propose(invalid, candidates=candidates)
+    for attachment in [
+        _picture() | dict(data="nonsense"),
+        dict(kind="text", name="notes", data="x" * 24001),
+        dict(path="/etc/hosts"),
+    ]:
+        with pytest.raises(ValueError):
+            propose(answer, attachments=[attachment])
+    draft = dict(derive=dict(dataset="child", title="Training", use_draft=True))
+    context = dict(scope="viewer", viewer=dict(can_derive=True), candidates=None)
+    with pytest.raises(ValueError):
+        propose(draft, **context)
+    context["viewer"]["has_draft"] = True
+    assert propose(draft, **context)["request"]["use_draft"]
+
+
+@pytest.mark.parametrize("vendor,model", [("codex", "model-a"), ("claude", "new")])
+def test_chat_images(prefs, monkeypatch, tmp_path, vendor, model):
+    from robotops import agent_planner
+
+    program = tmp_path / vendor
+    program.write_text(
+        f"#!{sys.executable}\n"
+        + """
+import json,sys,pathlib
+args=sys.argv
+msg=sys.stdin.read()
+assert "camera notes" in msg
+if "--image" in args:
+    file=pathlib.Path(args[args.index("--image")+1])
+    assert file.parent.resolve()==pathlib.Path.cwd().resolve()
+    assert file.name=="attachment-0.jpg" and file.read_bytes().hex().startswith("ffd8")
+    print('{"answer":"codex"}')
+else:
+    assert args[args.index("--input-format")+1]=="stream-json"
+    content=json.loads(msg)["message"]["content"]
+    assert content[0]["source"]["data"].startswith("/9j/") and content[1]["type"]=="text"
+    print(json.dumps({"type":"system","content":"ignore"}))
+    print(json.dumps({"type":"result","result":json.dumps({"answer":"claude"})}))
+"""
+    )
+    program.chmod(0o700)
+    monkeypatch.setattr(agent_planner, "_program", lambda name: str(program))
+    result = execute(
+        "propose",
+        dict(
+            selection=dict(provider=vendor, model=model),
+            scope="auto",
+            candidates=dict(recordings=[], releases=[]),
+            prompt="explain",
+            attachments=[
+                _picture(),
+                dict(kind="text", name="test.md", data="camera notes"),
+            ],
+        ),
+    )
+    assert result == dict(answer=vendor)

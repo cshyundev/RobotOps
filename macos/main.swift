@@ -3,7 +3,7 @@ import WebKit
 
 @MainActor
 private final class RobotOps: NSObject, NSApplicationDelegate, WKNavigationDelegate,
-  WKDownloadDelegate, NSToolbarDelegate, NSToolbarItemValidation, NSMenuItemValidation
+  WKDownloadDelegate, WKUIDelegate, NSToolbarDelegate, NSToolbarItemValidation, NSMenuItemValidation
 {
   private var window: NSWindow!
   private let releaseAlerts = ReleaseAlerts()
@@ -43,6 +43,7 @@ private final class RobotOps: NSObject, NSApplicationDelegate, WKNavigationDeleg
     web = WKWebView(frame: parent.bounds, configuration: config)
     web.autoresizingMask = [.width, .height]
     web.navigationDelegate = self
+    web.uiDelegate = self
     web.underPageBackgroundColor = NSColor(calibratedWhite: 0.08, alpha: 1)
     parent.addSubview(web)
     locationObservation = web.observe(\.url) { [weak self] _, _ in
@@ -139,6 +140,21 @@ private final class RobotOps: NSObject, NSApplicationDelegate, WKNavigationDeleg
     return url.scheme == "http" && url.host == "127.0.0.1" && url.port == endpoint.port
       && url.user == nil && url.password == nil
       && url.path == endpoint.appendingPathComponent("workspace").path
+  }
+  func webView(
+    _ view: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
+    initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void
+  ) {
+    guard view === web, frame.isMainFrame, let url = view.url, inSession(url) else {
+      completionHandler(nil)
+      return
+    }
+    let picker = NSOpenPanel()
+    picker.canChooseDirectories = false
+    picker.allowsMultipleSelection = parameters.allowsMultipleSelection
+    picker.beginSheetModal(for: window) { response in
+      completionHandler(response == .OK && view.url == url ? picker.urls : nil)
+    }
   }
   private var browserURL: URL? {
     guard let current = web.url, inSession(current) else { return nil }

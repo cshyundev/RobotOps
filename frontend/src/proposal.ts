@@ -9,7 +9,10 @@ namespace Proposal {
     format?: "zip" | "reference";
     display?: "side" | "overlay";
     operation: string;
-    request: Live.Adjustment & { display?: "overlay" | "side" };
+    request: Live.Adjustment & {
+      use_draft?: boolean;
+      display?: "overlay" | "side";
+    };
   };
   type Review = AgentReview.Plan;
   const tr = (en: string, ko: string) => (isKorean ? ko : en);
@@ -56,7 +59,192 @@ namespace Proposal {
     operator: string;
     samples: number;
   };
-  export function open(selection: Selection) {
+  type Candidate = { id: string; title: string };
+  async function findInputs(prompt: string) {
+    const [catalog, releases] = await Promise.all([
+      get<{ episodes: Candidate[] }>(ownerPath("catalog?details=1")).catch(
+        () => ({ episodes: [] }),
+      ),
+      post<
+        { release: string; title: string; source: boolean; bytes: number }[]
+      >("release-list", {}).catch(() => []),
+    ]);
+    const terms = prompt
+      .toLowerCase()
+      .split(/[^\p{L}\p{N}_@-]+/u)
+      .filter((t) => t.length > 1);
+    function rank<T extends Candidate>(items: T[]) {
+      return items
+        .map((item) => {
+          const name = (item.id + " " + item.title).toLowerCase();
+          const score = terms.reduce(
+            (n, t) =>
+              n + (t === item.id.toLowerCase() ? 20 : name.includes(t) ? 1 : 0),
+            0,
+          );
+          return { item, score };
+        })
+        .sort((a, b) => b.score - a.score)
+        .filter(
+          ({ score }, index, all) =>
+            score > 0 || (all[0].score === 0 && index < 6),
+        )
+        .slice(0, 10)
+        .map(({ item }) => ({ ...item, title: item.title.slice(0, 100) }));
+    }
+    return {
+      recordings: rank(
+        catalog.episodes
+          .filter((x) => x.id.length <= 256)
+          .map(({ id, title }) => ({ id, title: title || id })),
+      ),
+      releases: rank(
+        releases.map(({ release, title, source, bytes }) => ({
+          id: release,
+          title,
+          can_zip: !source && !bytes,
+        })),
+      ),
+    };
+  }
+  type Attachment = { name: string; kind: "text" | "image"; data: string };
+  async function readFile(file: File): Promise<Attachment> {
+    const name = file.name.slice(0, 128);
+    if (["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
+      if (file.size > 12 * 1024 ** 2)
+        throw Error(
+          tr(
+            "Choose an image below 12 MiB.",
+            "12 MiB 이하 이미지를 선택하세요.",
+          ),
+        );
+      const img = await createImageBitmap(file);
+      try {
+        const scale = Math.min(1, 1600 / Math.max(img.width, img.height));
+        const canvas = el("canvas");
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        const ctx = canvas.getContext("2d")!;
+        ctx.fillStyle = "white";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        return {
+          name,
+          kind: "image",
+          data: canvas.toDataURL("image/jpeg", 0.88).split(",")[1],
+        };
+      } finally {
+        img.close();
+      }
+    }
+    if (file.size > 24000)
+      throw Error(
+        tr(
+          "Choose a UTF-8 file up to 24 KB or a PNG, JPEG or WebP image.",
+          "24 KB 이하 UTF-8 파일이나 PNG, JPEG, WebP 이미지를 선택하세요.",
+        ),
+      );
+    const data = new TextDecoder("utf-8", { fatal: true }).decode(
+      await file.arrayBuffer(),
+    );
+    if (!data.trim() || data.includes("\0"))
+      throw Error(
+        tr(
+          "Choose a nonempty text file.",
+          "내용이 있는 텍스트 파일을 선택하세요.",
+        ),
+      );
+    return { name, kind: "text", data };
+  }
+  function attachments(
+    form: HTMLElement,
+    question: HTMLTextAreaElement,
+    fail: (e: unknown) => void,
+  ) {
+    const input = el("input"),
+      add = el("button", "＋"),
+      chips = el("div", undefined, "chat-files");
+    input.hidden = true;
+    input.type = "file";
+    input.multiple = true;
+    input.id = "chatFiles";
+    input.accept =
+      "image/png,image/jpeg,image/webp,text/*,.md,.csv,.json,.log,.py,.yaml,.yml,.toml";
+    add.title = add.ariaLabel = tr(
+      "Attach images or text files",
+      "이미지 또는 텍스트 파일 첨부",
+    );
+    add.onclick = () => input.click();
+    let items: Attachment[] = [],
+      loading = false;
+    function render() {
+      chips.replaceChildren(input);
+      items.forEach((item, index) => {
+        const chip = el("button", item.name + " ×");
+        chip.title = tr("Remove ", "제거 ") + item.name;
+        if (item.kind === "image") {
+          const thumbnail = el("img");
+          thumbnail.src = "data:image/jpeg;base64," + item.data;
+          thumbnail.alt = "";
+          chip.prepend(thumbnail);
+        }
+        chip.onclick = () => {
+          items.splice(index, 1);
+          render();
+        };
+        chips.append(chip);
+      });
+    }
+    async function attach(files: File[]) {
+      if (loading || form.inert || form.hidden) return;
+      loading = add.disabled = true;
+      try {
+        if (items.length + files.length > 4)
+          throw Error(
+            tr(
+              "Up to four files per message.",
+              "한 번에 파일 4개까지 첨부하세요.",
+            ),
+          );
+        const next = [...items, ...(await Promise.all(files.map(readFile)))];
+        if (next.reduce((size, item) => size + item.data.length, 0) > 2500000)
+          throw Error(tr("Attachments too large.", "첨부 용량을 줄여 주세요."));
+        items = next;
+        render();
+        question.focus();
+      } catch (error) {
+        fail(error);
+      } finally {
+        loading = add.disabled = false;
+      }
+    }
+    input.onchange = () => {
+      void attach(Array.from(input.files || []));
+      input.value = "";
+    };
+    question.onpaste = (ev) => {
+      if (ev.clipboardData?.files.length) {
+        ev.preventDefault();
+        void attach(Array.from(ev.clipboardData.files));
+      }
+    };
+    form.ondragover = (ev) => ev.preventDefault();
+    form.ondrop = (ev) => {
+      ev.preventDefault();
+      void attach(Array.from(ev.dataTransfer?.files || []));
+    };
+    render();
+    return {
+      chips,
+      add,
+      read: () => (loading ? null : items),
+      clear: () => {
+        items = [];
+        render();
+      },
+    };
+  }
+  export function open() {
     const pane = el("div", undefined, "agent-content proposal");
     pane.id = "agentRequest";
     const top = el("div", undefined, "agent-title"),
@@ -64,18 +252,11 @@ namespace Proposal {
     close.ariaLabel = ui("Close");
     close.onclick = () => Assistant.dismiss();
     top.append(
-      el("strong", tr("Agent", "에이전트")),
+      el("strong", tr("Chat", "대화")),
       el("span", undefined, "space"),
       close,
     );
-    const model = el(
-      "button",
-      [selection.provider, selection.model, selection.effort]
-        .filter(Boolean)
-        .join(" · "),
-    );
     const form = el("section"),
-      scope = el("select"),
       question = el("textarea"),
       budget = el("input");
     const box = el("div", undefined, "proposal-inputs");
@@ -94,7 +275,7 @@ namespace Proposal {
       label.append(input);
       return label;
     }
-    scope.id = "agentScope";
+
     question.id = "agentPrompt";
     question.rows = 3;
     question.maxLength = 3000;
@@ -102,18 +283,14 @@ namespace Proposal {
     budget.min = "1";
     budget.max = "8388607";
     budget.value = "1024";
-    const cap = field(
-      tr("Maximum ZIP size (MiB)", "ZIP 용량 상한 (MiB)"),
-      budget,
-    );
-    const binding = Live.binding();
-    const source = binding && Derived.source();
+    let binding = Live.binding(),
+      source = binding && Derived.source(),
+      selection: Selection | undefined;
     const conversation = el("div", undefined, "conversation"),
       quick = el("div", undefined, "agent-choices");
     const reset = el("button", tr("New chat", "새 대화"));
     top.insertBefore(reset, close);
     const contextKey = JSON.stringify([
-      selection,
       remoteMachine,
       location.hash,
       e?.revision,
@@ -121,7 +298,11 @@ namespace Proposal {
     ]);
     let turns: Turn[] = [];
     function session() {
-      return JSON.stringify([contextKey, scope.value, [...selected]]);
+      return JSON.stringify([
+        contextKey,
+        selection?.provider,
+        selection?.model,
+      ]);
     }
     function enter() {
       turns = sessions.get(session()) ?? [];
@@ -147,6 +328,7 @@ namespace Proposal {
     }
     reset.onclick = () => {
       sessions.delete(session());
+      files.clear();
       enter();
       question.value = "";
       question.focus();
@@ -154,16 +336,8 @@ namespace Proposal {
     async function diagram(kind: string) {
       const line = el("div", undefined, "agent-graph");
       const context = Live.context();
-      if (
-        kind === "lineage" &&
-        ((source && scope.value === "viewer") ||
-          scope.value === "derive" ||
-          scope.value === "materialize")
-      ) {
-        const ids =
-          scope.value === "viewer" && source
-            ? [source.release]
-            : [...selected].slice(0, 6);
+      if (kind === "lineage" && (source || selected.size)) {
+        const ids = source ? [source.release] : [...selected].slice(0, 6);
         const key = session();
         const refs = await Promise.all(
           ids.map((release) =>
@@ -187,7 +361,7 @@ namespace Proposal {
                 tr(" recordings", "개 녹화"),
             ),
           );
-      } else if (scope.value === "viewer" && context) {
+      } else if (context) {
         line.append(el("strong", context.frames + tr(" frames", " 프레임")));
         const groups = [
           ["RGB", context.cameras],
@@ -212,7 +386,8 @@ namespace Proposal {
           line.append(bar);
         }
       } else {
-        line.append(el("strong", tr("Selected inputs", "선택된 입력")));
+        if (!selected.size) return;
+        line.append(el("strong", tr("Related releases", "관련 릴리즈")));
         for (const ref of [...selected].slice(0, 10))
           line.append(el("div", ref));
       }
@@ -247,47 +422,44 @@ namespace Proposal {
       say("assistant", tr("Showing result", "결과 표시 중") + " · " + display);
       resume();
     }
-    if (binding) scope.add(new Option(ui("Viewer"), "viewer"));
-    if (location.pathname.endsWith("/workspace")) {
-      scope.add(
-        new Option(tr("Register dataset", "원본 데이터셋 등록"), "register"),
-      );
-      scope.add(new Option(tr("Create release", "릴리즈 생성"), "derive"));
-      scope.add(
-        new Option(tr("Store release ZIP", "릴리즈 ZIP 저장"), "materialize"),
-      );
-      if (!binding && location.hash.startsWith("#data/"))
-        scope.value = "derive";
-    }
-    const inputs = el("section", undefined, "agent-inputs");
-    inputs.append(
-      field(tr("Task", "작업") + " · " + (remoteMachine || ui("Local")), scope),
-      box,
-      cap,
-    );
     form.className = "agent-composer";
-    question.ariaLabel = tr("Request", "요청");
-    form.append(question, note);
-    actions.append(edit, el("span", undefined, "space"), send, approve);
-    const settings = el("div", undefined, "agent-settings");
-    settings.append(model, inputs);
+    question.ariaLabel = tr("Message", "메시지");
+    question.placeholder = tr(
+      "What would you like to explore?",
+      "궁금한 점이나 할 일을 입력하세요",
+    );
+    const files = attachments(form, question, fail);
+    const controls = Assistant.controls(({ model, provider }) => {
+      if (!pane.isConnected) return;
+      if (selection?.model !== model || selection.provider !== provider) {
+        selection = { model, provider, effort: null };
+        enter();
+      }
+    });
+    note.textContent = tr(
+      "Sends recent chat, attachments and relevant dataset or Viewer details to the selected model.",
+      "최근 대화, 첨부와 관련 데이터셋 또는 뷰어 정보를 선택한 모델에 보냅니다.",
+    );
+    const toolbar = el("div", undefined, "chat-tools");
+    send.title = send.ariaLabel = send.textContent!;
+    send.textContent = "↑";
+    toolbar.append(files.add, controls.content, send);
+    form.append(files.chips, question, toolbar);
+    question.onfocus = () => controls.focus();
+    actions.append(edit, el("span", undefined, "space"), approve);
     pane.append(
       top,
-      settings,
+      box,
       conversation,
       quick,
       review,
       status,
       form,
+      note,
       actions,
     );
-    model.className = "agent-model";
-    model.title = tr("Change model", "모델 변경");
-    model.onclick = () => Assistant.picker();
     conversation.setAttribute("role", "log");
-    question.rows = 2;
     Assistant.mount(pane);
-    let seq = 0;
     const selected = new Set<string>();
     function fail(error: unknown) {
       if (!pane.isConnected) return;
@@ -295,13 +467,13 @@ namespace Proposal {
       status.classList.add("attention");
     }
     function stage(ready: boolean) {
-      inputs.hidden =
+      box.hidden =
         reset.hidden =
         quick.hidden =
         form.hidden =
-        send.hidden =
+        note.hidden =
           ready;
-      model.disabled = ready;
+      actions.hidden = !ready;
       review.hidden = edit.hidden = approve.hidden = !ready;
       status.textContent = "";
       status.classList.remove("attention");
@@ -312,175 +484,57 @@ namespace Proposal {
       question.focus();
     };
     let operators: string[] = [];
-    async function choose() {
-      const id = ++seq;
-      selected.clear();
-      enter();
-      box.replaceChildren();
-      stage(false);
-      const action = scope.value;
-      cap.hidden = action !== "materialize";
-      question.placeholder =
-        action === "viewer"
-          ? tr(
-              "Describe the data or show depth beside RGB.",
-              "데이터 구조를 설명하거나 RGB 옆에 깊이를 보여줘.",
-            )
-          : action === "derive"
-            ? tr(
-                "Use the first 20 seconds. Keep for 7 days.",
-                "앞 20초만 잘라서 7일 보관해줘.",
-              )
-            : action === "register"
-              ? tr(
-                  "Group these recordings under a new dataset ID.",
-                  "이 녹화들을 새 데이터셋으로 등록해줘.",
-                )
-              : tr(
-                  "Store the selected release as a ZIP.",
-                  "선택한 릴리즈를 ZIP으로 저장해줘.",
-                );
-      note.textContent =
-        action === "viewer"
-          ? tr(
-              "Shares recent turns, Viewer settings and available names with this provider. No images.",
-              "최근 대화와 화면 설정, 카메라·신호·연산 이름을 보냅니다. 이미지는 제외합니다.",
-            )
-          : tr(
-              "Shares your request, recent turns and selected IDs with this provider.",
-              "선택한 제공자에게 요청, 최근 대화와 선택한 ID를 보냅니다.",
-            );
-      if (!action) {
+    async function connect() {
+      if (!pane.isConnected) return;
+      binding = Live.binding();
+      source = binding && Derived.source();
+      if (!binding && (Live.direct || e)) {
         send.disabled = true;
-        fail(tr("Open a recording first.", "먼저 녹화를 여세요."));
+        status.textContent = tr("Connecting to Viewer…", "뷰어 연결 중…");
+        document.addEventListener("viewer-ready", () => void connect(), {
+          once: true,
+        });
         return;
       }
-      if (action === "viewer") {
-        if (source) {
-          send.disabled = true;
-          try {
-            const [available, saved] = await Promise.all([
-              post<{ name: string; ready: boolean }[]>("operators", {
-                limit: 50,
-              }),
-              post<Saved[]>("derived-list", source),
-            ]);
-            if (!pane.isConnected || seq !== id) return;
-            operators = available.filter((o) => o.ready).map((o) => o.name);
-            if (saved.length) {
-              const details = el("details");
-              details.append(
-                el(
-                  "summary",
-                  tr("Reuse results", "기존 결과 사용") + " · " + saved.length,
-                ),
+      status.textContent = "";
+      send.disabled = false;
+      if (source) {
+        send.disabled = true;
+        try {
+          const [available, saved] = await Promise.all([
+            post<{ name: string; ready: boolean }[]>("operators", {
+              limit: 50,
+            }),
+            post<Saved[]>("derived-list", source),
+          ]);
+          if (!pane.isConnected) return;
+          operators = available.filter((o) => o.ready).map((o) => o.name);
+          if (saved.length) {
+            const details = el("details");
+            details.append(
+              el(
+                "summary",
+                tr("Reuse results", "기존 결과 사용") + " · " + saved.length,
+              ),
+            );
+            for (const r of saved)
+              option(
+                r.operator + " · " + r.camera + " · " + r.samples,
+                () => void show(r.result).catch(fail),
+                details,
               );
-              for (const r of saved)
-                option(
-                  r.operator + " · " + r.camera + " · " + r.samples,
-                  () => void show(r.result).catch(fail),
-                  details,
-                );
-              box.append(details);
-            }
-          } catch (err) {
-            if (seq === id) fail(err);
-          } finally {
-            if (seq === id) send.disabled = false;
+            box.append(details);
           }
+        } catch (err) {
+          fail(err);
+        } finally {
+          send.disabled = false;
         }
-        if (seq === id && pane.contains(document.activeElement))
-          question.focus();
-        return;
-      }
-      send.disabled = true;
-      status.textContent = ui("Loading…");
-      try {
-        const choices =
-          action === "register"
-            ? (
-                await get<{ episodes: { id: string; title: string }[] }>(
-                  ownerPath("catalog?details=1"),
-                )
-              ).episodes
-            : (
-                await post<
-                  {
-                    release: string;
-                    title: string;
-                    source: boolean;
-                    bytes: number;
-                  }[]
-                >("release-list", {})
-              )
-                .filter(
-                  (r) => action !== "materialize" || (!r.source && !r.bytes),
-                )
-                .map((r) => ({ id: r.release, title: r.title }));
-        if (id !== seq || !pane.isConnected) return;
-        if (!choices.length)
-          throw Error(
-            tr(
-              "No eligible inputs on this machine.",
-              "이 머신에 사용할 입력이 없습니다.",
-            ),
-          );
-        const search = el("input"),
-          list = el("div", undefined, "proposal-options"),
-          count = el("small");
-        search.type = "search";
-        search.placeholder = tr("Find inputs", "입력 검색");
-        box.append(search, list, count);
-        function update() {
-          count.textContent = selected.size + tr(" selected", "개 선택");
-          send.disabled = !selected.size;
-        }
-        function draw() {
-          list.replaceChildren();
-          const term = search.value.toLowerCase();
-          let shown = 0;
-          for (const item of choices) {
-            if (!(item.id + " " + item.title).toLowerCase().includes(term))
-              continue;
-            if (++shown > 80) {
-              list.append(
-                el(
-                  "small",
-                  tr("Filter to see more.", "검색으로 범위를 좁혀 주세요."),
-                ),
-              );
-              break;
-            }
-            const line = el("label"),
-              check = el("input");
-            check.type = "checkbox";
-            check.checked = selected.has(item.id);
-            check.onchange = () => {
-              if (check.checked) {
-                if (selected.size >= 64) {
-                  check.checked = false;
-                  fail(tr("Select up to 64 IDs.", "최대 64개를 선택하세요."));
-                  return;
-                }
-                selected.add(item.id);
-              } else selected.delete(item.id);
-              update();
-              enter();
-            };
-            line.append(check, el("span", item.id + " · " + item.title));
-            list.append(line);
-          }
-          update();
-        }
-        search.oninput = draw;
-        status.textContent = "";
-        draw();
-      } catch (error) {
-        if (id === seq) fail(error);
       }
     }
-    scope.onchange = () => void choose();
-    void choose();
+    stage(false);
+    question.focus();
+    void connect();
     async function watch(
       id: string,
       plan: Review,
@@ -605,12 +659,7 @@ namespace Proposal {
       }
     }
     function buttons() {
-      actions.replaceChildren(
-        edit,
-        el("span", undefined, "space"),
-        send,
-        approve,
-      );
+      actions.replaceChildren(edit, el("span", undefined, "space"), approve);
     }
     function resume() {
       buttons();
@@ -713,27 +762,47 @@ namespace Proposal {
       option(tr("References + ZIP", "참조 및 ZIP"), () => pick(true));
     }
     send.onclick = async () => {
-      const prompt = question.value.trim();
+      const attached = files.read();
+      if (!attached) return;
+      const prompt =
+        question.value.trim() ||
+        (attached.length
+          ? tr("Describe the attachments.", "첨부 내용을 설명해 줘.")
+          : "");
       if (!prompt) {
         question.focus();
         return;
       }
-      if (!cap.hidden && !budget.reportValidity()) return;
-      const action = scope.value;
+      const action = binding ? "viewer" : "auto";
       const requestedView = Live.binding();
-      const history = turns.slice(-6);
-      say("user", prompt);
-      quick.replaceChildren();
-      question.value = "";
-      model.disabled = reset.disabled = send.disabled = true;
-      inputs.inert = form.inert = true;
+      reset.disabled = send.disabled = form.inert = box.inert = true;
       status.classList.remove("attention");
       status.textContent = tr("Thinking…", "생각 중…");
       try {
-        const layer = Derived.layer();
+        const chosen = await controls.selection();
+        if (!pane.isConnected) return;
+        const layer = Derived.layer(),
+          history = turns.slice(-6);
+        const candidates = binding
+          ? undefined
+          : await findInputs([...history.map((t) => t.text), prompt].join(" "));
+        if (!pane.isConnected) return;
+        selected.clear();
+        candidates?.releases.forEach((r) => selected.add(r.id));
+        quick.replaceChildren();
+        question.value = "";
+        say(
+          "user",
+          [prompt, ...attached.map((a) => "＋ " + a.name)].join("\n"),
+        );
+        const draft =
+          source && typeof Workspace !== "undefined"
+            ? Workspace.currentDraft(source)
+            : undefined;
         const result = await post<Reply>("propose", {
           scope: action,
-          selection,
+          selection: chosen,
+          attachments: attached,
           prompt,
           history,
           ...(action === "viewer"
@@ -742,6 +811,7 @@ namespace Proposal {
                   ...Live.context(),
                   operators,
                   can_derive: !!source,
+                  has_draft: draft !== undefined,
                   derived: layer
                     ? {
                         operator: layer.info.operator.title,
@@ -750,10 +820,11 @@ namespace Proposal {
                     : null,
                 },
               }
-            : { inputs: [...selected] }),
+            : { candidates }),
         });
         if (!pane.isConnected) return;
         status.textContent = "";
+        files.clear();
         if (result.answer || result.clarify) {
           say("assistant", result.answer || result.clarify!);
           if (result.diagram) await diagram(result.diagram);
@@ -789,7 +860,8 @@ namespace Proposal {
           "Checking inputs on the owner…",
           "원본 머신에서 입력 확인 중…",
         );
-        const { operation, request } = result;
+        const { operation } = result;
+        const { use_draft, ...request } = result.request;
         if (operation === "compute" && !source)
           throw Error("Open a registered recording");
         const plan = await post<Review>("op-plan", {
@@ -802,9 +874,12 @@ namespace Proposal {
                     ...request,
                     parents: [source.release],
                     episodes: [source.episode],
+                    ...(use_draft
+                      ? { drafts: { [source.episode]: draft } }
+                      : {}),
                   }
                 : request,
-          ...(cap.hidden
+          ...(operation !== "materialize"
             ? {}
             : { max_output_bytes: budget.valueAsNumber * 1024 ** 2 }),
         });
@@ -820,8 +895,7 @@ namespace Proposal {
         fail(error);
         question.value = prompt;
       } finally {
-        inputs.inert = form.inert = false;
-        model.disabled = !review.hidden;
+        box.inert = form.inert = false;
         send.disabled = reset.disabled = false;
         if (
           pane.isConnected &&
