@@ -1,4 +1,4 @@
-"""Register a folder chosen directly on the controller's graphical desktop."""
+"""Local folder registration via direct selection or a reviewed chat request."""
 
 import re
 import subprocess
@@ -13,12 +13,8 @@ from . import workspace
 _picker = Lock()
 
 
-def _choose(initial=None, *, review=False):
-    prompt = (
-        "Allow RobotOps to inspect this folder for registration? Counts and size go to Codex. Registration requires approval."
-        if review
-        else "Select a dataset folder to register and index in RobotOps"
-    )
+def _choose():
+    prompt = "Select a dataset folder to register and index in RobotOps"
     if sys.platform == "darwin":
         command = [
             "/usr/bin/osascript",
@@ -33,17 +29,6 @@ def _choose(initial=None, *, review=False):
             "--title",
             prompt,
         ]
-    if initial:
-        if sys.platform == "darwin":
-            command = [
-                command[0],
-                "-e",
-                "on run argv\nreturn POSIX path of (choose folder with prompt (item 1 of argv) default location (POSIX file (item 2 of argv) as alias))\nend run",
-                prompt,
-                str(initial),
-            ]
-        else:
-            command.append("--filename=" + str(initial) + "/")
     try:
         result = subprocess.run(command, capture_output=True, timeout=180, check=False)
     except (OSError, subprocess.TimeoutExpired):
@@ -60,48 +45,70 @@ def _choose(initial=None, *, review=False):
     return Path(value)
 
 
-def _selection(hint=None):
-    if not _picker.acquire(blocking=False):
-        raise ValueError("A folder registration is already in progress")
-    try:
-        if hint is None:
-            folder = _choose()
-        else:
-            root = Path.home() / "Datasets"
-            initial = None
-            if root.is_dir() and root.resolve() == root:
-                initial = root
-                if hint and not hint.startswith(".") and Path(hint).name == hint:
-                    child = root / hint
-                    if not child.is_symlink() and child.is_dir():
-                        initial = child
-            folder = _choose(initial, review=True)
-        if folder is None:
-            return None
-        if not folder.is_absolute() or folder.is_symlink() or not folder.is_dir():
-            raise ValueError("Choose the original dataset folder")
-        folder = folder.resolve(strict=True)
-        if folder in (Path(folder.anchor), Path.home().resolve()):
-            raise ValueError("Choose a specific dataset folder")
-        slug = re.sub("[^A-Za-z0-9_-]+", "-", folder.name).strip("_-")[:51] or "data"
-        suffix = sha256(bytes(folder)).hexdigest()[:10]
-        return dict(
-            dataset=f"{slug}-{suffix}", title=folder.name[:160], path=str(folder)
-        )
-    finally:
-        _picker.release()
+def _mentioned_folder(name: str, prompt: str) -> Path:
+    """Only inspect a complete location in this user turn, never a model guess."""
+    name = name.rstrip("/")
+    if not name or not name.isprintable() or "\\" in name:
+        raise ValueError("Specify the dataset folder")
+    # Accept a basename in natural language, or an explicit location. Never
+    # substitute a same-named dataset when a different path was supplied.
+    home = Path.home()
+    root = home / "Datasets"
+    prefix = r"(?:~/Datasets/|Datasets/)?" if "/" not in name else ""
+    match = re.search(
+        r"""(?:^|[\s'"`(“‘])("""
+        + prefix
+        + re.escape(name)
+        + r""")/?(?:을|를|으로|로|에서|에|이?라고)?(?=$|[\s'"`)”’]|[.,!?](?:\s|$))""",
+        prompt,
+    )
+    if not match:
+        raise ValueError("Specify the full folder name")
+    text = match[1]
+    if text.startswith(("~/", "Datasets/")):
+        path = home / text.removeprefix("~/")
+    elif text.startswith("/"):
+        path = Path(text)
+    elif "/" not in text:
+        path = root / text
+    else:
+        raise ValueError("Use an absolute path")
+    if (
+        len(path.parts) < 3
+        or path in (home, root, *home.parents)
+        or any(part.startswith(".") for part in text.split("/"))
+        or "//" in text
+    ):
+        raise ValueError("Choose a specific dataset folder")
+    if path.resolve(strict=True) != path:
+        raise ValueError("Use the original path")
+    return path
+
+
+def _selection(folder):
+    if not folder.is_absolute() or folder.is_symlink() or not folder.is_dir():
+        raise ValueError("Choose the original dataset folder")
+    folder = folder.resolve(strict=True)
+    if folder in (Path(folder.anchor), Path.home().resolve()):
+        raise ValueError("Choose a specific dataset folder")
+    slug = re.sub("[^A-Za-z0-9_-]+", "-", folder.name).strip("_-")[:51] or "data"
+    suffix = sha256(bytes(folder)).hexdigest()[:10]
+    return dict(dataset=f"{slug}-{suffix}", title=folder.name[:160], path=str(folder))
 
 
 def register():
-    selected = _selection()
-    return workspace.execute("register", selected) if selected else None
+    if not _picker.acquire(blocking=False):
+        raise ValueError("A folder registration is already in progress")
+    try:
+        folder = _choose()
+    finally:
+        _picker.release()
+    return workspace.execute("register", _selection(folder)) if folder else None
 
 
-def review(hint):
-    """The OS chooser is the grant. A suggested basename alone grants nothing."""
-    selected = _selection(hint)
-    if not selected:
-        return None
+def review(name, prompt):
+    """Prepare a local review without opening a chooser or publishing data."""
+    selected = _selection(_mentioned_folder(name, prompt))
 
     def existing(store):
         for source in store.all("source"):

@@ -5,7 +5,7 @@ namespace Proposal {
     folder?: Review;
     existing?: string;
     open?: { release: string; episode: string; title: string };
-    cancelled?: boolean;
+    folderIssue?: "missing" | "permission" | "invalid";
     page?: {
       kind: "project" | "dataset";
       total: number;
@@ -76,10 +76,7 @@ namespace Proposal {
       project: tr("Checking projects…", "프로젝트 목록 확인 중…"),
       recording: tr("Looking up recordings…", "녹화 검색 중…"),
       release: tr("Checking releases…", "릴리즈 확인 중…"),
-      folder: tr(
-        "Allow inspection in the system folder picker.",
-        "폴더 선택 창에서 확인할 폴더를 허용하세요.",
-      ),
+      folder: tr("Inspecting the folder…", "폴더 확인 중…"),
       review: tr("Preparing registration…", "등록 계획 준비 중…"),
     };
     const reader = response.body.getReader(),
@@ -557,6 +554,7 @@ namespace Proposal {
           ready;
       actions.hidden = !ready;
       review.hidden = edit.hidden = approve.hidden = !ready;
+      if (ready) conversation.scrollTop = conversation.scrollHeight;
       status.textContent = "";
       status.classList.remove("attention");
       send.disabled = approve.disabled = false;
@@ -962,14 +960,22 @@ namespace Proposal {
         if (!pane.isConnected) return;
         status.textContent = "";
         files.clear();
-        if (result.cancelled) {
-          say(
-            "assistant",
-            tr(
-              "Folder access cancelled. Nothing registered.",
-              "폴더 선택을 취소했습니다. 등록한 항목은 없습니다.",
+        if (result.folderIssue) {
+          const messages = {
+            missing: tr(
+              "I couldn't find that folder. Check the path or give me the full local path. I look for bare names under ~/Datasets.",
+              "폴더를 찾지 못했어요. 이름만 주시면 ~/Datasets 아래에서 찾아요. 전체 경로를 알려주시겠어요?",
             ),
-          );
+            permission: tr(
+              "RobotOps can't read this folder. Check local read permissions and try again.",
+              "이 폴더를 읽을 수 없어요. RobotOps의 읽기 권한을 확인해 주세요.",
+            ),
+            invalid: tr(
+              "I couldn't verify a dataset there. Give me the original folder path with supported recordings, without symbolic links.",
+              "데이터셋을 확인하지 못했어요. 지원하는 데이터가 들어 있는 원본 폴더 경로를 알려주세요. 심볼릭 링크는 사용할 수 없어요.",
+            ),
+          };
+          say("assistant", messages[result.folderIssue]);
           return;
         }
         if (result.open) {
@@ -1008,6 +1014,13 @@ namespace Proposal {
           return;
         }
         if (result.folder) {
+          say(
+            "assistant",
+            tr(
+              "Register this folder as a dataset?",
+              "이 폴더를 데이터셋으로 등록할까요?",
+            ),
+          );
           review.replaceChildren();
           AgentReview.summarize(review, result.folder);
           present(result.folder);

@@ -5,7 +5,7 @@ RobotOps runs with the OS permissions of the person launching it. Use a dedicate
 ## Upgrade from 0.36
 
 1. Check the active home, running workers and queued jobs on each side. Let old workers finish with their recorded code. Keep that checkout available for pending jobs. Changing the source can invalidate a queued job's source fingerprint.
-2. Close old viewers and disconnect peers. Upgrade both the client and peer to 0.52.0 before reconnecting. Protocol 2 requires matching versions. Check both with `robotctl --version`. Keep the original home, profiles and evidence. Existing v1 receipt files can be verified in place.
+2. Close old viewers and disconnect peers. Upgrade both the client and peer to 0.52.1 before reconnecting. Protocol 2 requires matching versions. Check both with `robotctl --version`. Keep the original home, profiles and evidence. Existing v1 receipt files can be verified in place.
 3. Reopen the viewer with its newly printed URL. Old bookmarks and bare paths no longer work. If an address is disclosed, stop the owning viewer and start a new one. Do not forward the browser port, put it behind a public proxy or paste the session URL into chat, logs or tickets.
 4. For optional metadata publication, follow [job lineage](lineage.md). Supply the matching destination and token only to the publishing command. A token exposed outside that process should be revoked at the registry.
 
@@ -29,7 +29,7 @@ Multi-source drafts are process-local. Reports use the existing sandbox. Other H
 
 Local Codex chat uses an isolated ephemeral App Server thread over stdio. Only declared RobotOps tools are available. RobotOps checks the isolation acknowledgement before sending prompts. The protocol is experimental. CLI discovery has search access only.
 
-A search can share paginated dataset or project metadata including cached machine labels, local recording names and release IDs. A folder name can suggest the initial location of the OS chooser. Only a human selection authorizes inspection. The folder tool returns aggregate counts and size to Codex. The browser receives a review including the chosen path. Registration needs a separate user action. The controller keeps the confirmation digest and accepts only its own unexpired folder plans. A compromised local session or account could impersonate the user.
+A search can share paginated dataset or project metadata including cached machine labels, local recording names and release IDs. For local registration, a path in the current message authorizes inspection under the controller account. A single name refers to a direct child of `~/Datasets`. The host checks the literal user text, excludes hidden components and symbolic links, and never opens a chooser from chat. The tool reports only local handling to Codex. The review shows the resolved path and counts in the browser. A typed path is part of the prompt. Registration needs a separate user action. The controller keeps the confirmation digest and accepts only its own unexpired folder plans. A compromised local session or account could impersonate the user.
 
 **Send** can share text, up to six recent turns, attachments and Viewer metadata. The older proposal path can also send up to ten candidate recording IDs and titles and ten release summaries from the current owner. Only explicitly attached images and text files include file contents. Attachments go with one request. Filenames can appear in chat history. Images require a vision-capable model. Prompts and identifiers may disclose sensitive data. Use only approved accounts, models and endpoints. Model calls may incur usage charges. Picking a model alone makes no generation request.
 
@@ -37,7 +37,7 @@ Trust the installed Codex or Claude Code binary, its search path and its local s
 
 The browser keeps recent turns in tab memory scoped to provider and owner. Local Codex workspace history follows the selected model across pages. Other proposal histories are route-specific. Provider policies still apply. Operator recipes are declarative. The owner CLI alone can register them or export NPY files. Derived previews can disclose recording content.
 
-Grant [data_operation](agent-plans.md) only to trusted writers. A client with submit access can approve its own plans. Digests bind inputs and budgets and do not authenticate a human. Only the owner's local CLI may plan a raw path. Protect activity storage, which can contain paths and plan contents.
+Grant [data_operation](agent-plans.md) only to trusted writers. A client with submit access can approve its own plans. Digests bind inputs and budgets and do not authenticate a human. Raw paths remain disabled on web and remote operation endpoints. The controller builds local folder plans internally. Protect activity storage, which can contain paths and plan contents.
 
 ### Local live control
 

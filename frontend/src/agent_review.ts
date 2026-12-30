@@ -104,16 +104,33 @@ namespace AgentReview {
       details(review, req);
       return;
     }
+    const count = (n: number, en: string, ko: string) =>
+      n + (isKorean ? ko : " " + en + (n === 1 ? "" : "s"));
+    if (req.path) {
+      review.append(el("strong", req.title), grid);
+      row(tr("Folder", "폴더"), req.path);
+      row(tr("Recordings", "녹화 수"), String(est.episodes));
+      row(
+        tr("Source", "원본"),
+        size(est.source_bytes) + " · " + count(est.files, "file", "개 파일"),
+      );
+      review.append(
+        el(
+          "p",
+          tr("Original files stay in place.", "원본 파일은 그대로 유지됩니다."),
+        ),
+      );
+      return;
+    }
     const names = req.catalog_ids ?? req.parents ?? [];
     review.append(
       el("strong", req.title || tr("Store release ZIP", "릴리즈 ZIP 저장")),
       grid,
     );
-    if (!req.path)
-      row(
-        tr("Target", "대상"),
-        est.target + " · " + (remoteMachine || ui("Local")),
-      );
+    row(
+      tr("Target", "대상"),
+      est.target + " · " + (remoteMachine || ui("Local")),
+    );
     if (names.length) row(tr("Inputs", "입력"), names.join(", "));
     if (req.episodes?.length)
       row(tr("Episodes", "에피소드"), req.episodes.join(", "));
@@ -135,8 +152,6 @@ namespace AgentReview {
         tr("Retention", "보관 기간"),
         req.ttl.slice(0, -1) + tr(" idle days", "일 미사용 시 만료"),
       );
-    const count = (n: number, en: string, ko: string) =>
-      n + (isKorean ? ko : " " + en + (n === 1 ? "" : "s"));
     row(
       tr("Verification", "해시 검사"),
       size(est.source_bytes) + " · " + count(est.files, "file", "개 파일"),

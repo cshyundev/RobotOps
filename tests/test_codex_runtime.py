@@ -25,6 +25,9 @@ def chat(tmp_path, monkeypatch):
     monkeypatch.setenv("ROBOTOPS_HOME", str(util.STATE))
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("ROBOTOPS_WORKSPACE", str(tmp_path / "empty"))
+    monkeypatch.setattr(
+        folder_picker, "_choose", lambda *a, **kw: pytest.fail("unexpected OS dialog")
+    )
     tools = chat_tools.Tools(lambda event: None, folder_picker.Reviews())
     tools.q = agent_planner.Proposal.model_validate(
         dict(
@@ -85,22 +88,21 @@ def test_scoped_tools(chat):
     assert all("owner" not in row for row in page["items"])
 
 
-def test_folder_grant_and_registration(chat, monkeypatch):
+def test_direct_folder_review_and_registration(chat):
     folder = Path.home() / "Datasets" / "Trial"
     folder.mkdir(parents=True)
     np.savez(folder / "sample.npz", t=np.arange(8) / 2, grip=np.arange(8))
 
-    def select(initial, review):
-        assert review and initial == folder
-        return initial
-
-    monkeypatch.setattr(folder_picker, "_choose", select)
+    chat.q.prompt = (
+        "그러면 로컬에 Datasets 안에 Trial 라고 있어. 이거 데이터셋으로 추가해"
+    )
     output = json.loads(chat.call("register_folder", dict(name="Trial")))
-    assert output.keys() == {"episodes", "files", "source_bytes"}
-    assert output["episodes"] == 1
+    assert output == {"handled_locally": True}
     assert not workspace.execute("list", {})["dataset"]
     offer = chat.finish(b'{"answer":"done"}')["folder"]
     assert "confirm" not in offer
+    assert offer["request"]["path"] == str(folder)
+    assert offer["estimate"]["episodes"] == 1
     approval = dict(id=offer["plan"])
     with pytest.raises(ValueError):
         folder_picker.Reviews().submit(approval)
@@ -122,24 +124,66 @@ def test_folder_grant_and_registration(chat, monkeypatch):
     assert items[0]["status"] == "completed"
     ref = items[0]["release"]
     assert workspace.execute("verify", dict(release=ref))["status"] == "match"
-    assert folder_picker.review("Trial") == dict(existing=ref)
+    assert folder_picker.review("Trial", chat.q.prompt) == dict(existing=ref)
     assert json.loads(chat.call("search", dict(kind="dataset")))["total"] == 1
     assert json.loads(chat.call("open_recording", dict(release=ref)))["selected"] == 1
     assert chat.target["release"] == ref
 
 
-def test_no_grant_from_hint(chat, monkeypatch):
+@pytest.mark.parametrize(
+    ("hint", "prompt", "relative"),
+    [
+        ("Trial", "Datasets/Trial을 추가해", "Datasets/Trial"),
+        ("Datasets/Trial", "Register Datasets/Trial/", "Datasets/Trial"),
+        ("~/Datasets/실험/원본", "~/Datasets/실험/원본 등록해줘", "Datasets/실험/원본"),
+        ("Trial", "Trial이라고 있어. 추가해", "Datasets/Trial"),
+        ("~/Data/Run 1", "Register `~/Data/Run 1`", "Data/Run 1"),
+        ("{home}/Data/Run 1", "Register {home}/Data/Run 1", "Data/Run 1"),
+    ],
+)
+def test_mentioned_folder(chat, hint, prompt, relative):
+    folder = Path.home() / relative
+    folder.mkdir(parents=True)
+    assert (
+        folder_picker._mentioned_folder(
+            hint.format(home=Path.home()), prompt.format(home=Path.home())
+        )
+        == folder
+    )
+
+
+@pytest.mark.parametrize(
+    ("hint", "prompt"),
+    [
+        ("Trial", "Register OtherTrial"),
+        ("Trial", "Register Trial2"),
+        ("Trial", "Register Datasets/Trial/child"),
+        ("Trial", "Register /other/Trial"),
+        ("Trial", "Register that folder"),
+        ("~/Datasets/Trial", "Register Trial"),
+        ("~/Datasets", "Register ~/Datasets"),
+        ("~/Datasets/../Datasets/Trial", "Register ~/Datasets/../Datasets/Trial"),
+        ("~/Datasets/Link/Trial", "Register ~/Datasets/Link/Trial"),
+        ("Link", "Register Link"),
+        ("", "Register"),
+        ("~/.ssh", "Register ~/.ssh"),
+    ],
+)
+def test_no_ambient_or_substring_access(chat, hint, prompt):
     root = Path.home() / "Datasets"
-    root.mkdir()
-    (root / "Trial").symlink_to(root.parent)
-
-    def cancel(initial, review):
-        assert initial == root and review
-        return None
-
-    monkeypatch.setattr(folder_picker, "_choose", cancel)
-    assert json.loads(chat.call("register_folder", dict(name="Trial")))["cancelled"]
-    assert chat.finish(b"{}") == dict(cancelled=True)
+    (root / "Trial").mkdir(parents=True)
+    (root / "Link").symlink_to(root)
+    chat.q.prompt = prompt
+    assert json.loads(chat.call("register_folder", dict(name=hint))) == {
+        "handled_locally": True
+    }
+    assert chat.finish(b"{}") == dict(folderIssue="invalid")
     assert not chat.reviews.plans
     with pytest.raises(ValueError):
         chat.call("register_folder", dict(name="Trial"))
+
+
+def test_missing_folder_stays_in_chat(chat):
+    chat.call("register_folder", dict(name="Trial"))
+    assert chat.finish(b"{}") == dict(folderIssue="missing")
+    assert not chat.reviews.plans
