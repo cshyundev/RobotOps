@@ -154,7 +154,9 @@ async function choose(id, at = null, camName = null, reference = null, signal) {
         issues = Array.from(new Set(e.checks.flatMap((x) => x.frames)))
             .filter((k) => k < n)
             .sort((a, b) => a - b);
-        $("jump").disabled = !issues.length;
+        $("jump").hidden = $("jump").disabled = !issues.length;
+        $("play").closest(".deck").hidden = n < 2;
+        $("camera").hidden = e.cameras.length < 2;
         opts("camera", [
             ...(e.cameras.length > 1 ? [["*", ui("All cameras")]] : []),
             ...e.cameras.map((x) => [x, x]),
@@ -165,17 +167,18 @@ async function choose(id, at = null, camName = null, reference = null, signal) {
             "speed_limit_ratio",
             "arm_speed_limit_ratio",
             "reward",
-            "clock_delta_ms",
             "leftHand_confidence",
             "hand_action",
             "observation.state",
             "action",
+            "clock_delta_ms",
         ];
         groups.sort((x, y) => (pref.indexOf(x) + 1 || 99) - (pref.indexOf(y) + 1 || 99));
         Signals.load(groups);
         checklist();
         cameras();
         sceneInit();
+        Dock.recordingChanged?.(e);
         setFrame(at !== null && Number.isFinite(at)
             ? at
             : (issues[0] ?? Math.floor(n * 0.35)));

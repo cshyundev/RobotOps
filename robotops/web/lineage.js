@@ -25,9 +25,12 @@ var Lineage;
         if (item instanceof HTMLAnchorElement)
             item.href = "#" + path;
         item.className = "flow-node " + v.kind + (current ? " current" : "");
-        const desc = [v.project, v.id].filter(Boolean).join(" / ");
-        item.append(el("small", labels[v.kind] + (v.deleted ? tr(" · Deleted", " · 삭제됨") : "")), el("b", v.label), el("span", desc));
-        item.title = v.label + " · " + desc;
+        const desc = v.kind === "artifact" || (v.kind !== "release" && v.id.length > 24)
+            ? v.project
+            : [v.project, v.id].filter(Boolean).join(" / ");
+        item.append(el("small", labels[v.kind] + (v.deleted ? tr(" · Deleted", " · 삭제됨") : "")), el("b", v.label));
+        if (desc)
+            item.append(el("span", desc));
         return item;
     }
     function attach(root, api) {

@@ -44,6 +44,62 @@ namespace Dock {
       second = substitute(t.second, p, replace);
     return first && second ? { ...t, first, second } : first || second;
   }
+  // Project stored layouts onto the current recording without editing their revisions.
+  export function visibleTree(
+    tree: Tree | null | undefined,
+    panels: Panel[],
+  ): Tree | null {
+    if (!tree) return null;
+    if (typeof tree === "string") return panels.includes(tree) ? tree : null;
+    const first = visibleTree(tree.first, panels);
+    const second = visibleTree(tree.second, panels);
+    return first && second ? { ...tree, first, second } : (first ?? second);
+  }
+  export function available(ep: Episode, annotations = false): Panel[] {
+    const out: Panel[] = [];
+    if (ep.cameras.length) out.push("image");
+    if (
+      ep.cloud?.length ||
+      ep.robot ||
+      ep.calibration?.items.length ||
+      ep.streams?.some(Streams.spatial) ||
+      Object.values(ep.paths).some((points) => points.some(Projection.finite))
+    )
+      out.push("scene");
+    if (Object.keys(ep.signals).length)
+      out.push("signal", "signal2", "signal3", "values");
+    if (ep.streams?.length) out.push("streams");
+    if (annotations) out.push("notes");
+    if (ep.checks.length) out.push("checks");
+    return out;
+  }
+  export function autoLayout(panels: Panel[]): Tree {
+    const primary = panels.filter(
+      (p) => !["signal2", "signal3", "values", "checks"].includes(p),
+    );
+    if (!primary.length) {
+      if (panels.includes("checks")) return "checks";
+      throw Error(
+        isKorean
+          ? "표시할 데이터가 없습니다."
+          : "No displayable data in this recording.",
+      );
+    }
+    function grid(items: Panel[], axis: "x" | "y"): Tree {
+      if (items.length === 1) return items[0];
+      const mid = Math.ceil(items.length / 2);
+      const other = axis === "x" ? "y" : "x";
+      return split(
+        grid(items.slice(0, mid), other),
+        grid(items.slice(mid), other),
+        axis,
+        mid / items.length,
+      );
+    }
+    if (primary.length === 3 && primary[2] === "signal")
+      return split(split(primary[0], primary[1]), "signal", "y", 0.66);
+    return grid(primary, "x");
+  }
   const resize = new ResizeObserver(() => {
     if (e) {
       graph();
@@ -97,12 +153,15 @@ namespace Dock {
           card.dataset.panel = t;
           card.style.minWidth = "260px";
           card.style.minHeight = "176px";
-          bar.title = ui("Drag to the center to swap or to an edge to split");
+          if (pieces.length === 1) bar.style.cursor = "default";
+          if (pieces.length > 1)
+            bar.title = ui("Drag to the center to swap or to an edge to split");
           bar.ondblclick = (ev) => {
-            if (!(ev.target instanceof HTMLButtonElement)) zoom.click();
+            if (pieces.length > 1 && !(ev.target instanceof HTMLButtonElement))
+              zoom.click();
           };
           bar.append(
-            el("strong", "⠿　" + (labels[t] ?? t)),
+            el("strong", (pieces.length > 1 ? "⠿　" : "") + (labels[t] ?? t)),
             el("span", undefined, "space"),
           );
           const zoom = el("button", expanded ? ui("Restore") : "⛶");
@@ -111,15 +170,20 @@ namespace Dock {
             expanded = expanded ? null : t;
             paint();
           };
-          bar.append(zoom);
           if (pieces.length > 1) {
+            bar.append(zoom);
             const close = el("button", "×");
             close.title = ui("Close panel");
             close.onclick = () => void commit(substitute(tree, t, null)!);
             bar.append(close);
           }
           bar.onpointerdown = (ev) => {
-            if (expanded || ev.button || ev.target instanceof HTMLButtonElement)
+            if (
+              pieces.length === 1 ||
+              expanded ||
+              ev.button ||
+              ev.target instanceof HTMLButtonElement
+            )
               return;
             ev.preventDefault();
             bar.setPointerCapture(ev.pointerId);
@@ -276,6 +340,7 @@ namespace Dock {
       deck: document.querySelector<HTMLElement>(".deck")!,
     };
   }
+  export let recordingChanged: ((ep: Episode) => void) | undefined;
   export function standalone() {
     const { panels, board, stash, tools } = surface();
     document.body.append(stash);
@@ -326,14 +391,19 @@ namespace Dock {
     } catch {
       /* Viewing still works when browser storage is disabled. */
     }
-    function update(next: Tree) {
-      tree = next;
+    let choices = direct;
+    let preferred = tree;
+    function update(next: Tree, loading = false) {
+      if (!loading && !Live.temporary()) preferred = next;
+      tree = visibleTree(next, choices) ?? autoLayout(choices);
       layout.value =
         [...presets].find(
           ([, v]) => JSON.stringify(v) === JSON.stringify(next),
         )?.[0] ?? "custom";
       mount(board, tree, panels, stash, update);
-      if (Live.temporary()) return;
+      tools.querySelector("#addPanel")?.remove();
+      panelButton(tools, () => tree, choices, update);
+      if (loading || Live.temporary()) return;
       try {
         sessionStorage.setItem(key, JSON.stringify(tree));
       } catch {
@@ -342,9 +412,34 @@ namespace Dock {
     }
     reset.onclick = () => update(presets.get(ui("Default layout"))!);
     layout.onchange = () => update(presets.get(layout.value)!);
-    panelButton(tools, () => tree, direct, update);
-    update(tree);
-    Live.direct = { tree: () => tree, update, available: direct };
+    update(tree, true);
+    Live.direct = {
+      tree: () => tree,
+      update,
+      get available() {
+        return choices;
+      },
+    };
+    recordingChanged = (ep) => {
+      const present = available(ep);
+      // The direct viewer also renders interval labels in its scene pane.
+      if (ep.labels.length) present.push("scene");
+      choices = direct.filter((p) => present.includes(p));
+      if (!choices.length) {
+        board.replaceChildren(
+          el(
+            "p",
+            isKorean
+              ? "표시할 데이터가 없습니다."
+              : "No displayable data in this recording.",
+          ),
+        );
+        tools.hidden = true;
+        return;
+      }
+      tools.hidden = false;
+      update(preferred, true);
+    };
     main.querySelectorAll(".stage").forEach((stage) => stage.remove());
   }
   export function panelButton(
@@ -354,6 +449,7 @@ namespace Dock {
     update: (next: Tree) => void,
     labels: Partial<Record<Panel, string>> = names,
   ) {
+    if (available.every((p) => leaves(current()).includes(p))) return;
     const add = el("button", ui("＋ Add panel"));
     add.id = "addPanel";
     tools.append(add);

@@ -159,12 +159,35 @@ def test_result_viewer(sources, tmp_path, monkeypatch):
             method="Test",
         ),
     )
-    sources.append(
-        dict(alias="summary", source=dict(kind="report", project="test", report="one"))
+    report = dict(
+        alias="summary", source=dict(kind="report", project="test", report="one")
     )
+    notes = sources[-1]
+    # Legacy report ahead of the file should not change which content is saved.
+    sources.insert(-1, report)
     ws(
         "view-save",
         dict(view="motion", title="Compare", previous=0, spec=dict(sources=sources)),
+    )
+    ws(
+        "view-save",
+        dict(
+            view="files",
+            title="Files",
+            previous=0,
+            spec=dict(
+                sources=[
+                    notes,
+                    dict(
+                        alias="score", source=dict(**sources[2]["source"], mode="panel")
+                    ),
+                ]
+            ),
+        ),
+    )
+    ws(
+        "view-save",
+        dict(view="old", title="Summary", previous=0, spec=dict(sources=[report])),
     )
     proc = subprocess.Popen(
         [
@@ -194,23 +217,56 @@ def test_result_viewer(sources, tmp_path, monkeypatch):
             page.click('#savedViews a[href="#viewer/motion/1"]')
             page.wait_for_selector('#board [data-panel="scene"] canvas')
             page.wait_for_selector('#board [data-panel="signal"]')
-            page.frame_locator("#board iframe").get_by_text(
-                "Registered evidence"
-            ).wait_for()
+            assert not page.locator("#board iframe, #board [data-panel=file4]").count()
+            assert page.locator(".deck").is_visible()
             assert (
-                page.locator('#board [data-panel="file4"] pre').inner_text() == "Hello"
+                page.locator('#board [data-panel="file5"] pre').inner_text() == "Hello"
             )
             page.click("#saveView")
             page.click("#confirm")
             page.wait_for_url("**#viewer/motion/2")
+            assert all(
+                b["source"]["kind"] != "report"
+                for b in ws("view-get", dict(view="motion"))["spec"]["sources"]
+            )
+            assert (
+                len(ws("view-get", dict(view="motion", revision=1))["spec"]["sources"])
+                == 5
+            )
+            page.wait_for_selector('#board [data-panel="file4"] pre')
             page.wait_for_selector("#viewBindings")
             page.click("#viewBindings")
+            page.wait_for_selector(".view-binding")
+            assert not page.locator('#viewKind option[value="report"]').count()
+            assert page.locator(".view-binding").count() == 4
             page.click("#dismiss")
+            page.goto(url + "#viewer/files/1")
+            page.wait_for_selector('#board [data-panel="file2"] table')
+            assert not page.locator("#addPanel").count()
+            page.locator('[data-panel="file2"] .ws-handle').get_by_text("×").click()
+            page.click("#addPanel")
+            assert page.locator("#newPanel").input_value() == "file2"
+            page.click("#confirm")
+            page.wait_for_selector('#board [data-panel="file2"] table')
+            assert not page.locator("#addPanel").count()
+            page.goto(url + "#viewer/old/1")
+            page.wait_for_url("**#project/test/reports/one")
+            page.frame_locator('iframe[title="Report"]').get_by_text(
+                "Registered evidence"
+            ).wait_for()
             aid = sources[1]["source"]["artifact"]
             page.goto(url + "#artifact/" + aid)
+            page.select_option("#filePick", "info.txt")
+            page.click("#artifactViewer")
+            page.wait_for_selector('#board [data-panel="file1"]')
+            assert page.locator(".deck").is_hidden()
+            assert page.locator('.ws-side a.chosen[href="#projects"]').count()
+            assert not page.locator("#addPanel").count()
+            page.click('.ws-path a[href*="/artifacts/"]')
             page.select_option("#filePick", "score.csv")
             page.click("#artifactViewer")
             page.wait_for_selector('#board [data-panel="signal"]')
+            assert page.locator(".deck").is_visible()
             page.click("#viewBindings")
             page.select_option("#viewKind", "episode")
             page.click("#addSource")

@@ -3,7 +3,7 @@
 namespace Workspace {
   type Panel = Dock.Panel;
   type Tree = Dock.Tree;
-  const { names, split } = Dock;
+
   interface Layout {
     name: string;
     tree: Tree;
@@ -337,10 +337,10 @@ namespace Workspace {
         if (route === "storage") title = ui("Storage");
         if (route === "machines") title = ui("Machines");
       }
+      const activeTab = route === "settings" ? "appearance" : route;
       const tab = (key: string, t: string) =>
-        link(key, t, key === route ? "selected" : "");
+        link(key, t, key === activeTab ? "selected" : "");
       tabs =
-        tab("settings", tr("General", "일반")) +
         tab("appearance", tr("Appearance", "화면 설정")) +
         tab("models", LocalSettings.modelTitle) +
         `<a href="workspace#machines" class="${route === "machines" ? "selected" : ""}">${ui("Machines")}</a>` +
@@ -513,6 +513,16 @@ namespace Workspace {
       if (!batch.items.length || found.length >= batch.total) return found;
     }
   }
+  const reviewTime = new Intl.DateTimeFormat(isKorean ? "ko-KR" : "en-GB", {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+  function timestamp(value: string) {
+    const date = new Date(value);
+    return html(
+      Number.isFinite(date.getTime()) ? reviewTime.format(date) : value,
+    );
+  }
   function bytes(n: number) {
     const idx = Math.min(
       4,
@@ -558,15 +568,7 @@ namespace Workspace {
     );
   }
   async function globalResults() {
-    const [items, usage, gc] = await Promise.all([
-      assets(),
-      assetApi<{
-        logical_bytes: number;
-        unique_bytes: number;
-        deduplicated_bytes: number;
-      }>("usage"),
-      assetApi<{ candidates: string[]; reclaimable_bytes: number }>("gc"),
-    ]);
+    const items = await assets();
     const filter = (id: string, label: string, values: string[]) =>
       `<select id="${id}" aria-label="${label}">${opt("", label)}${[
         ...new Set(values),
@@ -576,14 +578,7 @@ namespace Workspace {
         .join("")}</select>`;
     shell(
       ui("Artifacts"),
-      `<h1>${ui("All artifacts")}</h1><div class="ws-box asset-usage">${[
-        [ui("Artifacts"), items.length],
-        [ui("Logical size"), bytes(usage.logical_bytes)],
-        [ui("Unique bytes"), bytes(usage.unique_bytes)],
-        [ui("Deduplicated"), bytes(usage.deduplicated_bytes)],
-      ]
-        .map(([l, n]) => `<div><small>${l}</small><b>${n}</b></div>`)
-        .join("")}</div>
+      `<h1>${ui("All artifacts")}</h1>
     <div class="ws-tools asset-filters"><input id="artifactQuery" placeholder="${ui("Search names, runs, tags and metadata")}">${filter(
       "assetProject",
       ui("All projects"),
@@ -597,9 +592,12 @@ namespace Workspace {
       ui("All repositories"),
       items.flatMap((a) => Object.keys(a.repositories)),
     )}</div>
-    <p id="assetCount"></p><div id="results"></div>
-    <details class="ws-box"><summary>${ui("Cleanup candidates")}　${gc.candidates.length}${ui(" ·")} ${bytes(gc.reclaimable_bytes)}</summary><p>${ui("Only unreferenced temporary and cache entries are counted. No files are deleted.")}</p>${badgeList(gc.candidates, items)}</details>`,
+    <p id="assetCount"></p><div id="results"></div>`,
     );
+    for (const select of app.querySelectorAll<HTMLSelectElement>(
+      ".asset-filters select",
+    ))
+      select.hidden = select.options.length <= 2;
     const refresh = () => {
       const project = value("assetProject"),
         type = value("assetKind"),
@@ -616,7 +614,7 @@ namespace Workspace {
         ui("Results · ") + selected.length + (isKorean ? "개" : "");
       node("#results").innerHTML =
         assetRows(selected, project) ||
-        `<p>${ui("No matching artifacts. Record a project run and add results with robotctl artifact begin.")}</p>`;
+        `<p>${tr("No matching artifacts.", "일치하는 아티팩트가 없습니다.")}</p>`;
     };
     for (const key of [
       "assetProject",
@@ -706,7 +704,7 @@ namespace Workspace {
   const sections = new Map([
     ["home", ui("Overview")],
     ["runs", ui("Experiments & runs")],
-    ["artifacts", ui("Outputs")],
+    ["artifacts", tr("Artifacts", "아티팩트")],
     ["reports", tr("Reports", "보고서")],
     ["inputs", ui("Releases")],
   ]);
@@ -747,37 +745,18 @@ namespace Workspace {
     );
     shell(
       title,
-      `<div class="ws-row"><h1>${html(a.name)} ${chip("v" + a.version)}</h1>${btn("shareAsset", ui("Share with project"))}${btn("artifactViewer", ui("Viewer"), "go")}${btn("checkAsset", ui("Verify integrity"))}</div>
-    <p>${html(a.type)}　·　${bytes(a.bytes)}　·　${html(a.retention)}　·　${html(a.created)}　<span id="assetStatus"></span></p>
-    <div class="ws-box"><div class="ws-row"><h2>${ui("Files")} ${a.files}${isKorean ? "개" : ""}</h2><select id="filePick">${files.map(([name, info]) => opt(name, name + " · " + bytes(info.size))).join("")}</select></div><div id="assetPreview"></div><code id="fileSha"></code></div>
+      `<div class="ws-row"><h1>${html(a.name)} ${chip("v" + a.version)}</h1>${btn("artifactViewer", ui("Viewer"), "go")}</div>
+    <p>${html(a.type)}　·　${bytes(a.bytes)}　·　${html(a.retention)}　·　${timestamp(a.created)}　<span id="assetStatus"></span></p>
+    <div class="ws-box"><div class="ws-row"><h2>${ui("Files")} ${a.files}${isKorean ? "개" : ""}</h2>${files.length === 1 ? html(files[0][0]) : ""}<select id="filePick" ${files.length === 1 ? "hidden" : ""}>${files.map(([name, info]) => opt(name, name + " · " + bytes(info.size))).join("")}</select></div><div id="assetPreview"></div></div>
     <div class="ws-box">${Lineage.slot("artifact", a.artifact)}
     <p>${ui("Origin")}　${link("project/" + a.project + "/artifacts", a.project)}　${html(trace.producer?.summary || "")}</p>
     ${trace.shared.length ? `<p>${ui("Shared with")}　${trace.shared.map((p) => link("project/" + p + "/artifacts", p)).join(" · ")}</p>` : ""}</div>
-    <details class="ws-box"><summary>${ui("Metadata · Code · SHA-256")}</summary>${pre({ id, digest: a.digest, tags: a.tags, metadata: a.metadata, repositories: a.repositories, inputs: a.inputs, datasets: a.datasets })}</details>
-    <div class="ws-box"><h2>${ui("Version history")}</h2>${badgeList(a.versions, all, project)}</div>`,
+    <details class="ws-box"><summary>${ui("Metadata · Code · SHA-256")}</summary>${btn("checkAsset", ui("Verify integrity"))}<code id="fileSha"></code>${pre({ id, digest: a.digest, tags: a.tags, metadata: a.metadata, repositories: a.repositories, inputs: a.inputs, datasets: a.datasets })}</details>
+    ${a.versions.length > 1 ? `<div class="ws-box"><h2>${ui("Version history")}</h2>${badgeList(a.versions, all, project)}</div>` : ""}`,
       projectTabs(project, "artifacts"),
       false,
       parents,
     );
-    click("shareAsset", () => {
-      const targets = index.project.filter(
-        (p) => p.project !== a.project && !trace.shared.includes(p.project),
-      );
-      if (!targets.length) {
-        toast(ui("No other projects available."));
-        return;
-      }
-      modal(
-        ui("Share artifact"),
-        `<p>${html(a.name)} v${a.version}${ui(" will be linked by reference. Files and the producing run stay unchanged.")}</p><select id="shareTarget">${targets.map((p) => opt(p.project, p.title)).join("")}</select>`,
-        async () => {
-          const target = value("shareTarget");
-          await assetApi("share", { artifact: id, project: target });
-          go("project/" + target + "/artifacts/" + id);
-        },
-        ui("Verify and share"),
-      );
-    });
     click("checkAsset", async () => {
       const v = await assetApi<{ status: string; failed: string[] }>("verify", {
         artifact: id,
@@ -791,6 +770,10 @@ namespace Workspace {
       box = node("#assetPreview");
     async function preview() {
       const file = select.value;
+      node("#artifactViewer").hidden = !Views.supported(
+        file,
+        a.manifest[file].size,
+      );
       node("#fileSha").textContent = "SHA-256  " + a.manifest[file].sha256;
       box.textContent = ui("Checking…");
       try {
@@ -803,9 +786,7 @@ namespace Workspace {
           media.src = v.src || "";
           box.replaceChildren(media);
         } else if (v.kind === "text")
-          box.replaceChildren(
-            el("pre", (v.text || "") + (v.truncated ? "\n…" : "")),
-          );
+          box.replaceChildren(Views.textPreview(file, v.text, v.truncated));
         else box.textContent = v.message || ui("No preview");
       } catch (err) {
         if (select.value === file) box.textContent = String(err);
@@ -878,6 +859,10 @@ namespace Workspace {
     const results =
       tab === "reports" || tab === "inputs" ? [] : await assets(project);
     const counts = new Map<string, number>();
+    const reportCounts = new Map<string, number>();
+    for (const report of reports)
+      for (const run of report.runs)
+        reportCounts.set(run, (reportCounts.get(run) ?? 0) + 1);
     for (const a of results)
       if (a.project === project && a.run)
         counts.set(a.run, 1 + (counts.get(a.run) ?? 0));
@@ -896,16 +881,18 @@ namespace Workspace {
     const reportCard = (x: Index["report"][number]) =>
       `<a class="ws-item report-card" href="#${base}reports/${x.report}"><div><small>${home ? tr("Latest report", "최근 보고서") : tr("Report", "보고서")} · ${html(x.registered.slice(0, 10))}</small><b>${html(x.title)}</b><small>${html(x.method)}</small></div><span>${tr("Open report", "보고서 열기")}　›</span></a>`;
     const report = tab === "reports" && reports.find((x) => x.report === focus);
-    const inputViewer = (ref: string, verify = false) =>
+    const inputLink = (ref: string, evidence = false) =>
       index.release.some((r) => r.release === ref)
-        ? `<span>${link("data/" + ref, ref + " · " + ui("Open viewer　›"))} ${verify ? `<span data-evidence="${ref}">${ui("Unverified")}</span>` : ""}</span>`
+        ? evidence
+          ? `<span>${link("lineage/" + ref, ref)} · <span data-evidence="${html(ref)}">${ui("Unverified")}</span></span>`
+          : link("data/" + ref, ref + " · " + ui("Open viewer　›"))
         : `<span>${html(ref)} · ${tr("Deleted", "삭제됨")}</span>`;
     const runCard = (x: Index["run"][number]) => {
       const outputs = counts.get(x.run) ?? 0;
-      return `<details class="ws-box run-evidence" id="run-${x.run}" data-run="${x.run}" ${x.run === focus ? "open" : ""}><summary>${html(x.experiment)} ${chip(x.run)} <span class="run-count">${html(x.registered.slice(0, 10))} · ${ui("Outputs")} ${outputs}</span><span class="run-summary">${html(x.summary)}</span></summary>
+      return `<details class="ws-box run-evidence" id="run-${x.run}" data-run="${x.run}" ${x.run === focus ? "open" : ""}><summary>${html(x.experiment)} ${chip(x.run)} <span class="run-count">${html(x.registered.slice(0, 10))} · ${tr("Artifacts", "아티팩트")} ${outputs} · ${tr("Reports", "보고서")} ${reportCounts.get(x.run) ?? 0}</span><span class="run-summary">${html(x.summary)}</span></summary>
       ${Lineage.slot("run", x.run, project)}
-      <div class="run-viewers">${outputs ? btn("runView-" + x.run, tr("Combine results", "결과 함께 보기")) : ""}${x.inputs.map((ref) => inputViewer(ref)).join("")}</div>
-      <details><summary>${ui("Code and settings")}</summary><p>${ui("Verified at registration ·")} ${html(x.registered)}</p>${x.job ? btn("receipt-" + x.run, ui("Verify job history · ") + x.job) : ""}${pre({ code: x.code, revisions: x.revisions, settings: x.settings, job: x.job, manifests: x.manifests, artifacts: x.artifact_pins })}</details></details>`;
+      <div class="run-viewers">${x.inputs.map((ref) => inputLink(ref)).join("")}</div>
+      <details><summary>${ui("Code and settings")}</summary><p>${ui("Verified at registration ·")} ${timestamp(x.registered)}</p>${x.job ? btn("receipt-" + x.run, ui("Verify job history · ") + x.job) : ""}${pre({ code: x.code, revisions: x.revisions, settings: x.settings, job: x.job, manifests: x.manifests, artifacts: x.artifact_pins })}</details></details>`;
     };
     let content = "";
     if (home && reports.length) content += reportCard(reports[0]);
@@ -916,22 +903,22 @@ namespace Workspace {
             .filter((r) => report.runs.includes(r.run))
             .flatMap((r) => r.inputs),
         );
-        content = `<div class="ws-row"><h1>${html(report.title)}</h1>${btn("reportViewer", ui("Viewer"), "go")}${btn("showLineage", ui("Lineage") + " ↓")}</div>
+        content = `<div class="ws-row"><h1>${html(report.title)}</h1>${btn("showLineage", ui("Lineage") + " ↓")}</div>
         <div class="ws-box report-view"><iframe sandbox="allow-scripts" title="Report" src="${html(ownerPath("workspace-report?project=" + project + "&report=" + report.report))}"></iframe>
-        <p>${html(report.method)} · ${html(report.registered)}</p>
+        <p>${html(report.method)} · ${timestamp(report.registered)}</p>
         ${Lineage.slot("report", report.report, project)}
-        <div class="run-viewers">${[...refs].map((ref) => inputViewer(ref, true)).join("")}</div>
+        <div class="run-viewers">${[...refs].map((ref) => inputLink(ref, true)).join("")}</div>
         <details><summary>SHA-256</summary><code>${html(report.digest)}</code></details></div>`;
       } else
         content =
           reports.map(reportCard).join("") ||
           `<p>${tr("No reports yet.", "아직 보고서가 없습니다.")}</p>`;
     }
-    if (home || tab === "runs") {
+    if ((home && runs.length) || tab === "runs") {
       content += section(
         home ? tr("Recent runs", "최근 실험") : ui("Experiments & runs"),
         rows.map(runCard).join(""),
-        home && runs.length ? "" : btn("addRun", ui("Register existing run")),
+        home ? "" : btn("addRun", ui("Register existing run")),
       );
       if (!rows.length)
         content += `<p>${ui("Connect an external run to input releases.")}</p>`;
@@ -942,16 +929,28 @@ namespace Workspace {
         assetRows(home ? results.slice(0, 3) : results, project) ||
           `<p>${tr("No outputs yet.", "아직 결과물이 없습니다.")}</p>`,
       );
-    if (home || tab === "inputs") {
+    if ((home && links.length) || tab === "inputs") {
       const inputs = links.map((x) => datasetRow(rel(x.release))).join("");
       content += section(
-        tr("Project defaults", "프로젝트 기본 릴리스"),
+        tr("Default input releases", "기본 입력 릴리스"),
         inputs,
-        home && links.length ? "" : btn("link", ui("Manage links")),
+        home
+          ? ""
+          : index.release.length
+            ? btn("link", ui("Manage links"))
+            : `<p>${tr("No input releases available.", "사용할 입력 릴리스가 없습니다.")}</p>`,
       );
-      if (home)
-        content += `<details class="ws-box"><summary>${tr("Project details", "프로젝트 정보")}</summary><p>${html(p.goal)}</p>${repos.map(chip).join("")}${p.repositories?.map((r) => `<code>${html(r)}</code>`).join(" ") || ""}</details>`;
     }
+    if (home && (p.goal || repos.length || p.repositories?.length))
+      content += `<details class="ws-box"><summary>${tr("Project details", "프로젝트 정보")}</summary><p>${html(p.goal)}</p>${repos.map(chip).join("")}${p.repositories?.map((r) => `<code>${html(r)}</code>`).join(" ") || ""}</details>`;
+    if (
+      home &&
+      !reports.length &&
+      !runs.length &&
+      !results.length &&
+      !links.length
+    )
+      content += `<p>${tr("Results will appear here when a run is recorded.", "실험이 기록되면 여기에 결과가 표시됩니다.")}</p>`;
     const [title, parents] = projectPath(
       project,
       tab,
@@ -962,7 +961,6 @@ namespace Workspace {
           : undefined,
     );
     shell(title, content, tabs, false, parents);
-    if (report) click("reportViewer", () => Views.report(id, report.report));
     if (report)
       click("showLineage", () =>
         node(".report-view .flow").scrollIntoView({ block: "center" }),
@@ -991,19 +989,6 @@ namespace Workspace {
     }
     if (tab === "home" || tab === "runs")
       for (const run of rows) {
-        if (counts.has(run.run))
-          click("runView-" + run.run, () => {
-            const source = index.release.find(
-              (r) => r.release === run.inputs[0],
-            );
-            const episodes = Object.keys(source?.episodes ?? {});
-            return Views.edit(
-              source && episodes.length === 1
-                ? [Views.recording(source.release, episodes[0])]
-                : [],
-              run,
-            );
-          });
         if (!run.job) continue;
         click("receipt-" + run.run, async () => {
           const proof = await api<{
@@ -1036,7 +1021,7 @@ namespace Workspace {
         }
       })();
     }
-    if (tab === "inputs" || (home && !links.length))
+    if (tab === "inputs" && index.release.length)
       click("link", () =>
         modal(
           ui("Link input releases"),
@@ -1053,7 +1038,7 @@ namespace Workspace {
           ui("Confirm links"),
         ),
       );
-    if (tab === "runs" || (home && !runs.length))
+    if (tab === "runs")
       click("addRun", () =>
         modal(
           ui("Register run"),
@@ -1118,7 +1103,7 @@ namespace Workspace {
       r.title,
       `<div class="ws-row"><h1>${ref}</h1>${btn("compose", ui("＋ Combine or annotate"), "go")}${m.spec ? btn("refresh", ui("Publish new source version")) : ""}</div>
  <div class="ws-box">${Lineage.slot("release", ref)}
- ${linked.length ? `<p>${tr("Project defaults", "프로젝트 기본 릴리스")}　${linked.map((l) => link("project/" + l.project + "/inputs", l.project)).join(" · ")}</p>` : ""}
+ ${linked.length ? `<p>${tr("Default input releases", "기본 입력 릴리스")}　${linked.map((l) => link("project/" + l.project + "/inputs", l.project)).join(" · ")}</p>` : ""}
  ${siblings.length > 1 ? `<p>${ui("All versions")}　${refs(siblings)}</p>` : ""}</div>
  <div class="ws-box"><h2 id="sourceCheck" role="status">${ui("Checking file hashes…")}</h2><div id="sourceDiff"></div>
  <details><summary>${ui("Metadata · Code · SHA-256")}</summary><p>${html(m.spec?.path || m.spec?.catalog_ids.join(", ") || ui("Derived release"))}</p><code>SHA-256　${r.digest}</code>
@@ -1238,6 +1223,7 @@ namespace Workspace {
   const kind = (v: string) => (v === "caption" ? ui("Caption") : ui("Subtask"));
   let filter = "all";
   async function saveNotes(list: Note[] | null) {
+    const hadNotes = !!notes().length;
     info.draft = await api<Draft>("draft", {
       ...selection(),
       notes: list,
@@ -1246,6 +1232,31 @@ namespace Workspace {
     dialog.close();
     filter = "all";
     renderNotes();
+    if (hadNotes !== !!notes().length) {
+      const baseline = info.layouts[active.name].find(
+        (l) => l.revision === active.revision,
+      );
+      if (!active.revision) info.layouts[active.name][0] = defaultLayout();
+      active = visibleLayout(active);
+      if (notes().length && !Dock.leaves(active.tree).includes("notes")) {
+        active.tree =
+          baseline && Dock.leaves(baseline.tree).includes("notes")
+            ? visibleLayout(baseline).tree
+            : Dock.split(active.tree, "notes", "x", 0.72);
+        // The first explicit annotation opens a pane, like adding it by hand.
+        // Preserve historical layouts and avoid persisting temporary previews.
+        if (
+          active.revision &&
+          !Live.temporary() &&
+          baseline &&
+          baseline === info.layouts[active.name].at(-1) &&
+          !Dock.leaves(baseline.tree).includes("notes")
+        )
+          await commit(active.tree, active.name, currentLayout());
+      }
+      paint();
+    }
+    controls();
     follow();
   }
   function editNote(id = -1) {
@@ -1274,12 +1285,22 @@ namespace Workspace {
     if (id >= 0)
       click("deleteNote", () => saveNotes(notes().filter((_, j) => j !== id)));
   }
+  function confirmDiscard() {
+    modal(
+      ui("Discard this draft?"),
+      `<p>${ui("This restores the published annotations.")}</p>`,
+      () => saveNotes(null),
+      ui("Discard"),
+    );
+  }
   function renderNotes() {
+    if (filter !== "all" && !notes().some((note) => note.type === filter))
+      filter = "all";
     const visible = notes()
       .map((item, id) => ({ item, id }))
       .sort((a, b) => a.item.start - b.item.start)
       .filter((x) => filter === "all" || x.item.type === filter);
-    panels.notes.innerHTML = `<div class="ws-tools"><select id="noteType">${opt("all", ui("All annotations")) + opt("subtask", ui("Subtask")) + opt("caption", ui("Caption"))}</select>${btn("addNote", ui("＋ Add"))}</div>
+    panels.notes.innerHTML = `<div class="ws-tools"><select id="noteType" ${new Set(notes().map((note) => note.type)).size < 2 ? "hidden" : ""}>${opt("all", ui("All annotations")) + opt("subtask", ui("Subtask")) + opt("caption", ui("Caption"))}</select>${btn("addNote", ui("＋ Add"))}</div>
  <div class="ws-lines">${visible.map(({ item, id }) => `<div class="ws-entry ${item.type}" data-note="${id}"><button id="jump${id}"><small>${kind(item.type)}　#${item.start} – ${item.end}</small>${html(item.text)}</button>${btn("edit" + id, ui("Edit"))}</div>`).join("") || `<p>${ui("Add annotations for this interval.")}</p>`}</div>
  <div class="ws-tools"><small>${info.draft.notes ? ui("Draft v") + info.draft.revision : ui("Published")}</small>${info.draft.notes ? btn("discard", ui("Discard")) : ""}</div>`;
     const selector = node<HTMLSelectElement>("#noteType");
@@ -1297,16 +1318,8 @@ namespace Workspace {
       click("edit" + id, () => editNote(id));
     });
     click("addNote", () => editNote());
-    if (info.draft.notes)
-      click("discard", () =>
-        modal(
-          ui("Discard this draft?"),
-          `<p>${ui("This restores the published annotations.")}</p>`,
-          () => saveNotes(null),
-          ui("Discard"),
-        ),
-      );
-
+    if (info.draft.notes) click("discard", confirmDiscard);
+    node("#noteTrack").hidden = !notes().length;
     node("#noteTrack").innerHTML = notes()
       .map(
         (x, j) =>
@@ -1354,36 +1367,19 @@ namespace Workspace {
         )
         .join("");
   }
-  const paneKeys = Object.keys(names) as Panel[];
-  function defaultLayout(): Layout {
-    const ep = current();
-    const image = ep.cameras.length > 0,
-      scene = !!(
-        ep.cloud ||
-        ep.streams?.some(Streams.spatial) ||
-        Object.keys(ep.paths).length ||
-        ep.calibration.items.length ||
-        ep.robot
-      );
-    let left: Tree = scene ? "scene" : image ? "image" : "values";
-    if (Object.keys(ep.signals).length) left = split(left, "signal", "y", 0.65);
-    const extra: Tree = ep.streams?.length ? "streams" : "notes";
-    const right: Tree =
-      scene && image ? split("image", extra, "y", 0.55) : extra;
-    if (
-      ep.streams?.length &&
-      !scene &&
-      !image &&
-      !Object.keys(ep.signals).length
-    )
-      left = "notes";
+  function availablePanels() {
+    return Dock.available(current(), notes().length > 0);
+  }
+  function visibleLayout(layout: Layout): Layout {
+    const choices = availablePanels();
     return {
-      tree: split(
-        left,
-        right,
-        "x",
-        scene && !image && ep.streams?.length ? 0.72 : 0.59,
-      ),
+      ...layout,
+      tree: Dock.visibleTree(layout.tree, choices) ?? Dock.autoLayout(choices),
+    };
+  }
+  function defaultLayout(): Layout {
+    return {
+      tree: Dock.autoLayout(availablePanels()),
       revision: 0,
       name: "Default view",
       axis: 0,
@@ -1480,7 +1476,7 @@ namespace Workspace {
   }
   function use(l: Layout, rebuild = true, apply = true) {
     Live.reset();
-    active = l;
+    active = visibleLayout(l);
     const recent = index.recent[release.release],
       name = l.revision ? l.name : null;
     if (recent?.episode !== eid || recent.name !== name) {
@@ -1503,12 +1499,14 @@ namespace Workspace {
     render();
   }
   function controls() {
-    toolbar.innerHTML = `<select id="episodePick" aria-label="${ui("Episode")}">${Object.entries(
+    const single = Object.keys(release.episodes).length === 1;
+    const empty = notes().length === 0;
+    toolbar.innerHTML = `${single ? `<strong class="episode-name" title="${html(release.episodes[eid].title)}">${html(release.episodes[eid].title)}</strong>` : ""}<select id="episodePick" ${single ? "hidden" : ""} aria-label="${ui("Episode")}">${Object.entries(
       release.episodes,
     )
       .map(([id, v]) => opt(id, v.title, id === eid))
       .join("")}</select>
- <select id="layoutPick" aria-label="${ui("View layout")}">${Object.keys(
+ <select id="layoutPick" ${Object.keys(info.layouts).length === 1 ? "hidden" : ""} aria-label="${ui("View layout")}">${Object.keys(
    info.layouts,
  )
    .map((k) =>
@@ -1521,7 +1519,9 @@ namespace Workspace {
    .join(
      "",
    )}</select>${btn("viewSourcesOpen", tr("Sources", "소스"))}${btn("clone", ui("＋ New layout"))}${active.revision ? btn("past", ui("History v") + active.revision) : ""}
- <span id="saved">${active.revision ? ui("✓ Saved") : ui("Auto layout")}</span><span class="space"></span>${btn("publish", ui("Create release"))}`;
+ <span id="saved">${active.revision ? ui("✓ Saved") : ui("Auto layout")}</span><span class="space"></span>${empty ? btn("annotate", ui("Add annotation")) : ""}${empty && info.draft.notes ? btn("discardEmpty", ui("Discard")) : ""}${info.draft.notes ? btn("publish", ui("Create release")) : ""}`;
+    if (empty) click("annotate", () => editNote());
+    if (empty && info.draft.notes) click("discardEmpty", confirmDiscard);
     node("#episodePick").onchange = () =>
       go("data/" + release.release + "/" + value("episodePick"));
     node("#layoutPick").onchange = () =>
@@ -1544,7 +1544,7 @@ namespace Workspace {
             .reverse()
             .map(
               (l) =>
-                `<div class="ws-row">${chip("v" + l.revision)} ${html(l.author)} ${html(l.created.slice(0, 16))}${btn("restore" + l.revision, ui("Restore this layout"))}</div>`,
+                `<div class="ws-row">${chip("v" + l.revision)} ${html(l.author)} ${timestamp(l.created)}${btn("restore" + l.revision, ui("Restore this layout"))}</div>`,
             )
             .join("") + pre(active),
         );
@@ -1552,11 +1552,11 @@ namespace Workspace {
           click("restore" + l.revision, () => commit(l.tree, active.name, l)),
         );
       });
-    click("publish", () => compose(release));
+    if (info.draft.notes) click("publish", () => compose(release));
     Dock.panelButton(
       toolbar,
       () => active.tree,
-      paneKeys.filter((p) => p !== "streams" || !!track),
+      availablePanels(),
       (tree) => void commit(tree),
     );
   }
@@ -1614,6 +1614,19 @@ namespace Workspace {
       throw Error(ui("Check the row range."));
     $("region").hidden = true;
     panels.image.append(caption);
+    if (!availablePanels().length) {
+      board.replaceChildren(
+        el(
+          "p",
+          tr(
+            "No displayable data in this recording.",
+            "표시할 데이터가 없습니다.",
+          ),
+        ),
+      );
+      deck.hidden = true;
+      return;
+    }
     const defaults = defaultLayout();
     if (!Object.hasOwn(info.layouts, defaults.name))
       info.layouts[defaults.name] = [defaults];
@@ -1644,7 +1657,9 @@ namespace Workspace {
       void commit(active.tree, active.name, currentLayout(), true);
     Live.attach({
       tree: () => active.tree,
-      available: paneKeys.filter((p) => p !== "streams" || !!track),
+      get available() {
+        return availablePanels();
+      },
       update: (tree) => {
         active = { ...currentLayout(), tree };
         paint();
@@ -1654,10 +1669,11 @@ namespace Workspace {
       status: (temporary) => {
         if (temporary) active = currentLayout();
         else
-          active =
+          active = visibleLayout(
             info.layouts[active.name].find(
               (l) => l.revision === active.revision,
-            ) ?? active;
+            ) ?? active,
+          );
         node("#saved").textContent = temporary
           ? tr("Preview", "미리보기")
           : active.revision
@@ -1772,7 +1788,7 @@ namespace Workspace {
       <small>${html(host)}${d ? "　·　" + html(d.metrics.system) + "　·　v" + html(d.metrics.version) : ""}</small>
       ${d ? resources(d) : `<p>${ui("Connect to fetch metadata.")}</p>`}
       <small>${d ? (i ? ui("Cached · ") : ui("Fetched · ")) + html(new Date(d.synced).toLocaleString()) : ui("Not synced")}</small>
-      <div class="ws-row">${enabled ? `<a href="${base(name)}">${ui("Open workspace ↗")}</a>` : "<span></span>"}${i && enabled ? btn("off" + i, ui("Disconnect")) : ""}${btn("sync" + i, enabled ? ui("Refresh status") : ui("Connect"), enabled ? "" : "go")}</div></div>`;
+      <div class="ws-row">${i && enabled ? `<a href="${base(name)}">${ui("Open workspace ↗")}</a>` : "<span></span>"}${i && enabled ? btn("off" + i, ui("Disconnect")) : ""}${btn("sync" + i, enabled ? ui("Refresh status") : ui("Connect"), enabled ? "" : "go")}</div></div>`;
       })
       .join("")}</div>
     <div class="ws-row"><h2>${ui("Search across machines")}</h2><select id="machineFilter">${opt("", ui("All types"))}${["Project", "Release", "Run", "Artifact"].map((t) => opt(t, t)).join("")}</select><input type="search" id="machineSearch" placeholder="${ui("Machine, ID, name or tag")}" aria-label="${ui("Search across machines")}"></div>
@@ -1823,7 +1839,10 @@ namespace Workspace {
         ) => {
           if (
             (filter && filter !== kind) ||
-            ![s.machine, title, desc].join(" ").toLowerCase().includes(query)
+            ![s.machine, title, desc, path]
+              .join(" ")
+              .toLowerCase()
+              .includes(query)
           )
             return;
           const body = `${chip(s.machine)}<div><b>${html(title)}</b><small>${kind}　·　${html(desc)}</small></div>`;
@@ -1851,7 +1870,7 @@ namespace Workspace {
           add(
             "Artifact",
             a.name + " · v" + a.version,
-            [a.project, a.run, bytes(a.bytes), a.artifact, ...a.tags]
+            [a.project, a.run, bytes(a.bytes), ...a.tags]
               .filter(Boolean)
               .join(" / "),
             "project/" + a.project + "/artifacts/" + a.artifact,
@@ -1920,6 +1939,10 @@ namespace Workspace {
     const policy = () => api<Policy>("release-defaults");
     const body = (r: Entry) => ({ release: r.release });
     const reload = () => void navigate();
+    const stored = (r: Entry) =>
+      r.bytes || r.status === "offline" || r.pending
+        ? bytes(r.bytes)
+        : tr("Source reference · no ZIP", "원본 참조 · ZIP 없음");
     const times = (r: Entry) =>
       `<p>${tr("Created", "생성")} ${date(r.created)}　·　${tr("Last use", "최근 사용")} ${date(r.last_used)}　·　${tr("Expires", "만료")} ${date(r.expires)}</p>`;
     export function controls(aggregate = false) {
@@ -1944,6 +1967,7 @@ namespace Workspace {
           .filter((x) => x.enabled)
           .map((x) => opt(x.machine, x.machine, remoteMachine === x.machine))
           .join("");
+      picker.hidden = picker.options.length < 2;
       picker.onchange = () =>
         location.assign(
           "workspace" +
@@ -2060,7 +2084,7 @@ namespace Workspace {
       }
       modal(
         ref,
-        `<div class="ws-row">${state(r)} ${chip(host())} ${chip(bytes(r.bytes))}</div>${times(r)}<p>${tr("Inputs", "입력")} · ${html(r.parents.join(", "))}</p><div class="ws-row">${btn("lifePolicy", tr("Change retention", "기한 변경"))}${r.pinned ? "" : btn("lifePin", tr("Pin", "보호")) + btn("lifeExtend", tr("Extend 30 days", "30일 연장")) + btn("lifeExpire", tr("Expire now", "지금 만료"))}</div><hr><p>${tr("Keep a private ZIP beside the first source, or export an independent copy on this machine. Decoded frames can use more space than video.", "첫 원본 옆에 전용 ZIP을 보관하거나 이 머신에 독립된 사본을 내보냅니다. 프레임은 동영상보다 용량이 커질 수 있습니다.")}</p><div class="ws-row">${btn("lifePack", r.bytes ? tr("Check ZIP", "ZIP 확인") : tr("Store ZIP", "ZIP 보관"))}${btn("lifeCopy", tr("Export ZIP", "ZIP 내보내기"))}${btn("lifeRecipe", tr("Recipe", "레시피"))}</div>${r.pinned ? "" : btn("lifeDelete", tr("Review deletion…", "삭제 검토…"), "life-danger")}`,
+        `<div class="ws-row">${state(r)} ${chip(host())} ${chip(stored(r))}</div>${times(r)}<p>${tr("Inputs", "입력")} · ${html(r.parents.join(", "))}</p><div class="ws-row">${btn("lifePolicy", tr("Change retention", "기한 변경"))}${r.pinned ? "" : btn("lifePin", tr("Pin", "보호")) + btn("lifeExtend", tr("Extend 30 days", "30일 연장")) + btn("lifeExpire", tr("Expire now", "지금 만료"))}</div><hr><p>${tr("Keep a private ZIP beside the first source, or export an independent copy on this machine. Decoded frames can use more space than video.", "첫 원본 옆에 전용 ZIP을 보관하거나 이 머신에 독립된 사본을 내보냅니다. 프레임은 동영상보다 용량이 커질 수 있습니다.")}</p><div class="ws-row">${btn("lifePack", r.bytes ? tr("Check ZIP", "ZIP 확인") : tr("Store ZIP", "ZIP 보관"))}${btn("lifeCopy", tr("Export ZIP", "ZIP 내보내기"))}${btn("lifeRecipe", tr("Recipe", "레시피"))}</div>${r.pinned ? "" : btn("lifeDelete", tr("Review deletion…", "삭제 검토…"), "life-danger")}`,
       );
       const change = async (operation: string, options: object = {}) => {
         await api("retention", { ...body(r), operation, ...options });
@@ -2136,13 +2160,13 @@ namespace Workspace {
           : cleanup
             ? tr("Cleanup", "정리")
             : ui("Releases"),
-        `<div class="ws-row"><h1>${heading}</h1>${history ? "" : btn("compose", ui("＋ Create release"), "go")}</div>${controls()}<div class="ws-row"><p>${html(host())}　·　${rows.length} ${tr("versions", "개 버전")} ${history ? "" : "　·　" + bytes(total) + " " + (cleanup ? tr("to review", "검토 대상") : tr("managed", "관리 중"))}</p>${btn("lifeSettings", tr("Retention defaults", "보관 기본값"))}</div><p>${history ? tr("Recipes are kept. Recreate from verified inputs when available.", "레시피를 보존합니다. 입력을 검증할 수 있으면 다시 생성할 수 있습니다.") : tr("Expiration prompts a review. Nothing is deleted automatically.", "만료 시 검토를 요청합니다. 자동으로 삭제하지 않습니다.")}</p>${rows.map((r, i) => `<div class="life-entry"><div>${history ? html(r.release) : link("data/" + r.release, r.title)} ${history ? "" : chip(r.release)}${times(r)}${r.blocked?.length ? `<small>${html(r.blocked.join(", "))}</small>` : ""}</div>${state(r)}<span>${bytes(r.removed_bytes ?? r.bytes)}</span>${btn("manage" + i, r.pending ? tr("Review", "검토") : history ? tr("Recreate", "다시 생성") : tr("Manage", "관리"))}</div>`).join("") || `<div class="ws-box">${ui("Nothing to display.")}</div>`}`,
+        `<div class="ws-row"><h1>${heading}</h1>${history || cleanup ? "" : btn("compose", ui("＋ Create release"), "go")}</div>${controls()}<div class="ws-row"><p>${html(host())}　·　${rows.length} ${tr("versions", "개 버전")} ${history ? "" : "　·　" + bytes(total) + " " + (cleanup ? tr("to review", "검토 대상") : tr("in managed ZIPs", "관리 ZIP 용량"))}</p>${btn("lifeSettings", tr("Retention defaults", "보관 기본값"))}</div><p>${history ? tr("Recipes are kept. Recreate from verified inputs when available.", "레시피를 보존합니다. 입력을 검증할 수 있으면 다시 생성할 수 있습니다.") : tr("Expiration prompts a review. Nothing is deleted automatically.", "만료 시 검토를 요청합니다. 자동으로 삭제하지 않습니다.")}</p>${rows.map((r, i) => `<div class="life-entry"><div>${history ? html(r.release) : link("data/" + r.release, r.title)} ${history ? "" : chip(r.release)}${times(r)}${r.blocked?.length ? `<small>${html(r.blocked.join(", "))}</small>` : ""}</div>${state(r)}<span>${history ? bytes(r.removed_bytes ?? r.bytes) : stored(r)}</span>${btn("manage" + i, r.pending ? tr("Review", "검토") : history ? tr("Recreate", "다시 생성") : tr("Manage", "관리"))}</div>`).join("") || `<div class="ws-box">${ui("Nothing to display.")}</div>`}`,
         "",
         false,
         [datasetRoot],
       );
       rows.forEach((r, i) => click("manage" + i, () => manage(r.release)));
-      if (!history) click("compose", () => compose());
+      if (!history && !cleanup) click("compose", () => compose());
       click("lifeSettings", defaults);
       await machines();
     }
@@ -2272,7 +2296,7 @@ namespace Workspace {
     if (route === "machines") return machines();
     if (["releases", "history", "cleanup"].includes(route))
       return Releases.page(route);
-    if (route === "appearance") {
+    if (route === "appearance" || route === "settings") {
       shell(
         ui("Settings"),
         `<h1>${ui("Language and appearance")}</h1><div id="appearance"></div>`,
@@ -2281,26 +2305,36 @@ namespace Workspace {
       return;
     }
     if (route === "storage") {
-      const paths = await api<Record<string, string>>("settings");
+      const [paths, loaders] = await Promise.all([
+        api<Record<string, string>>("settings"),
+        optional(api<{ loaders: unknown[] }>("loaders")),
+      ]);
       shell(
         ui("Settings"),
-        `<div class="ws-box"><div class="ws-row"><h2>${ui("Storage")}</h2>${btn("lifeSettings", tr("Release defaults", "릴리스 보관 설정"))}</div>${pre(paths)}<p>${ui("RobotOps reads external sources and stores projects, releases, drafts and layouts in SQLite on their host.")}</p></div>`,
+        `<div class="ws-row"><h1>${ui("Storage")}</h1>${btn("lifeSettings", tr("Release defaults", "릴리스 보관 설정"))}</div>
+        <section id="storageUsage"></section>
+        <details class="ws-box"><summary>${tr("Storage paths", "저장 경로")}</summary>${pre(paths)}</details>
+        ${loaders?.loaders.length ? `<details class="ws-box"><summary>${ui("Dataset loaders")} · ${loaders.loaders.length}</summary>${pre(loaders)}</details>` : ""}`,
       );
       click("lifeSettings", Releases.defaults);
-      return;
-    }
-    if (route === "settings") {
-      const loaders = await optional(api<{ loaders: unknown[] }>("loaders"));
-      shell(
-        ui("Settings"),
-        `<h1>${remoteMachine ? html(remoteMachine) : ui("Local")} ${ui("workspace")}</h1><p>${tr("Projects and datasets are listed across machines. Changes stay on the machine that owns each item.", "프로젝트와 데이터셋은 여러 머신에서 함께 표시되며, 변경 내용은 각 항목의 소유 머신에 저장됩니다.")}</p>
-        ${
-          loaders
-            ? `<details class="ws-box"><summary>${ui("Dataset loaders")} · ${loaders.loaders.length}</summary>${pre(loaders)}<pre>robotctl loader schema
-robotctl loader list</pre></details>`
-            : ""
-        }`,
-      );
+      const storage = node("#storageUsage");
+      const [usage, gc] = await Promise.all([
+        assetApi<{
+          logical_bytes: number;
+          unique_bytes: number;
+          deduplicated_bytes: number;
+        }>("usage"),
+        assetApi<{ candidates: string[]; reclaimable_bytes: number }>("gc"),
+      ]);
+      const items = gc.candidates.length ? await assets() : [];
+      storage.innerHTML = `<div class="ws-box asset-usage">${[
+        [ui("Logical size"), bytes(usage.logical_bytes)],
+        [ui("Unique bytes"), bytes(usage.unique_bytes)],
+        [ui("Deduplicated"), bytes(usage.deduplicated_bytes)],
+      ]
+        .map(([l, n]) => `<div><small>${l}</small><b>${n}</b></div>`)
+        .join("")}</div>
+${gc.candidates.length ? `    <details class="ws-box"><summary>${ui("Cleanup candidates")}　${gc.candidates.length}${ui(" ·")} ${bytes(gc.reclaimable_bytes)}</summary><p>${ui("Only unreferenced temporary and cache entries are counted. No files are deleted.")}</p>${badgeList(gc.candidates, items)}</details>` : ""}`;
       return;
     }
     if (route === "projects" || (route === "project" && !id)) return projects();
@@ -2317,6 +2351,8 @@ robotctl loader list</pre></details>`
       toolbar.replaceChildren();
       board.replaceChildren(el("p", tr("Checking sources…", "소스 확인 중…")));
       node(".ws-wide").append(toolbar, board, $("error"), deck);
+      const noteTrack = document.getElementById("noteTrack");
+      if (noteTrack) noteTrack.hidden = true;
       try {
         await Views.mount(id, ep, routeController.signal, {
           panels,
@@ -2489,7 +2525,29 @@ robotctl loader list</pre></details>`
       app.innerHTML = `<div class="ws-content"><a href="workspace#projects">${ui("Projects")}</a>　<a href="workspace#datasets">${ui("Datasets")}</a>　<a href="workspace#machines">${ui("Settings")} › ${ui("Machines")}</a><p>${html(remoteMachine)} ${html(err)}</p></div>`;
     }
   }
-  Views.connect({ api, go, fail, modal, assets, index: () => index, dialog });
+  Views.connect({
+    api,
+    go,
+    fail,
+    modal,
+    assets,
+    index: () => index,
+    dialog,
+    artifactTrail(asset, file) {
+      const [label, parents] = projectPath(
+        asset.project,
+        "artifacts",
+        asset.name + " · v" + asset.version,
+      );
+      parents.push([
+        label,
+        "project/" + asset.project + "/artifacts/" + asset.artifact,
+      ]);
+      node(".ws-path").innerHTML = trail(file, parents);
+      node('.ws-side a[href="#datasets"]').classList.remove("chosen");
+      node('.ws-side a[href="#projects"]').classList.add("chosen");
+    },
+  });
   initialize();
   window.addEventListener("hashchange", navigate);
   window.addEventListener("pagehide", rememberRow);

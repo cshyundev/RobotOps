@@ -1315,8 +1315,7 @@ body {
   overflow: auto;
 }
 .view-content video,
-.view-content img,
-.view-content iframe {
+.view-content img {
   width: 100%;
   height: 100%;
   border: 0;
@@ -1466,4 +1465,33 @@ body {
 #commandDocs h2 {
   margin-top: 0;
   font-size: 16px;
+}
+
+.episode-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 42%;
+}
+
+.asset-filters select[hidden] {
+  display: none;
+}
+.result-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+  white-space: pre;
+}
+.result-table :is(th, td) {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--edge);
+  text-align: left;
+}
+.result-table th {
+  background: #1f2b30;
+  color: var(--mint);
+}
+.view-content:has(.result-table) {
+  display: block;
 }

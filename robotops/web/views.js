@@ -35,7 +35,9 @@ var Views;
         ? s.file
         : s.kind === "report"
             ? s.project + " / " + s.report
-            : s.release + " / " + s.episode;
+            : s.release +
+                " / " +
+                (ctx.index().release.find((r) => r.release === s.release)?.episodes[s.episode]?.title ?? s.episode);
     async function library() {
         const { api, dialog } = ctx;
         ctx.modal(Views.label, '<div id="savedViews"></div>');
@@ -50,7 +52,7 @@ var Views;
                 offset,
             });
             if (!list.total)
-                root.append(el("p", tr("Combine recordings, artifacts and reports from this machine.", "이 머신의 녹화, 아티팩트, 리포트를 연결하세요.")));
+                root.append(el("p", tr("Compare recordings and artifacts from this machine.", "이 머신의 녹화와 아티팩트를 비교하세요.")));
             for (const item of list.items) {
                 const a = el("a", item.title, "ws-item view-link");
                 a.href = "#viewer/" + item.view + "/" + item.revision;
@@ -84,6 +86,12 @@ var Views;
         ctx.go("viewer/" + id + "/0");
     }
     Views.preview = preview;
+    function supported(file, size) {
+        return (size > 0 &&
+            size <= 32 * 1024 ** 2 &&
+            /\.(csv|tsv|ply|tum|txt|log|md|jsonl?|ya?ml|png|jpe?g|webp|gif|webm|mp4)$/i.test(file));
+    }
+    Views.supported = supported;
     async function artifact(artifact, file) {
         const source = { kind: "artifact", artifact, file };
         const spec = { sources: [{ alias: "output", source }] };
@@ -99,19 +107,11 @@ var Views;
         return preview(spec);
     }
     Views.artifact = artifact;
-    function report(project, report) {
-        return preview({
-            sources: [
-                { alias: "report", source: { kind: "report", project, report } },
-            ],
-        });
-    }
-    Views.report = report;
     function recording(release, episode) {
         return { alias: "input", source: { kind: "episode", release, episode } };
     }
     Views.recording = recording;
-    async function edit(initial, run, prior) {
+    async function edit(initial, prior) {
         const { api, dialog } = ctx, list = await ctx.assets(), index = ctx.index();
         const bindings = structuredClone(initial);
         ctx.modal(tr("View sources", "뷰 소스"), '<div id="viewSources"></div>', async () => {
@@ -153,15 +153,9 @@ var Views;
                     .join(" · "),
                 value: a,
             });
-        for (const r of index.report)
-            choices.push({
-                name: r.project + " · " + r.title,
-                value: { kind: "report", report: r.report, project: r.project },
-            });
         const group = pick(tr("Add source", "소스 추가"), [
             ["artifact", tr("Artifact", "아티팩트")],
             ["episode", ui("Episode")],
-            ["report", tr("Report", "리포트")],
         ], list.length ? "artifact" : "episode");
         group.control.id = "viewKind";
         const item = pick(tr("Source", "소스"), []), file = pick(tr("File", "파일"), []);
@@ -189,9 +183,7 @@ var Views;
                     return;
                 for (const [key, entry] of Object.entries(data.manifest)) {
                     const option = new Option(key, key);
-                    option.disabled =
-                        entry.size > 32 * 1024 ** 2 ||
-                            !/\.(csv|tsv|ply|tum|txt|log|md|jsonl?|ya?ml|html?|png|jpe?g|webp|gif|webm|mp4)$/i.test(key);
+                    option.disabled = !supported(key, entry.size);
                     file.control.add(option);
                 }
                 file.field.hidden = false;
@@ -205,11 +197,7 @@ var Views;
             item.control.replaceChildren();
             choices.forEach(({ name, value }, i) => {
                 if (("kind" in value ? value.kind : "artifact") === group.control.value) {
-                    const selected = run &&
-                        !("kind" in value) &&
-                        run.run === value.run &&
-                        run.project === value.project;
-                    item.control.add(new Option(name, String(i), false, selected));
+                    item.control.add(new Option(name, String(i)));
                 }
             });
             if (!item.control.options.length)
@@ -319,44 +307,33 @@ var Views;
         update();
     }
     Views.edit = edit;
-    function initial(info, ep) {
-        const pieces = [];
-        if (ep.cameras.length)
-            pieces.push("image");
-        if (ep.cloud ||
-            ep.robot ||
-            ep.calibration.items.length ||
-            Object.keys(ep.paths).length ||
-            ep.streams?.some(Streams.spatial))
-            pieces.push("scene");
-        if (Object.keys(ep.signals).length)
-            pieces.push("signal");
-        pieces.push(...Object.keys(info.panels));
-        if (!pieces.length)
-            return ep.streams?.length ? "streams" : "values";
-        function grid(values, axis) {
-            if (values.length === 1)
-                return values[0];
-            const mid = Math.ceil(values.length / 2), other = axis === "x" ? "y" : "x";
-            return Dock.split(grid(values.slice(0, mid), other), grid(values.slice(mid), other), axis, mid / values.length);
+    // Only format small, complete, unquoted tables. Keep ambiguous or
+    // truncated content verbatim, including every field and its precision.
+    function textPreview(file, text = "", truncated = false) {
+        const raw = () => el("pre", (text || tr("Empty file", "빈 파일")) + (truncated ? "\n…" : ""));
+        if (truncated || !/\.[ct]sv$/i.test(file) || text.includes('"'))
+            return raw();
+        const lines = text.replace(/\r?\n$/, "").split(/\r?\n/);
+        if (lines.length < 2 || lines.length > 500)
+            return raw();
+        const sep = /\.tsv$/i.test(file) ? "\t" : ",";
+        const rows = lines.map((line) => line.split(sep));
+        const width = rows[0].length;
+        if (width < 2 || width > 32 || rows.some((row) => row.length !== width))
+            return raw();
+        const table = el("table", undefined, "result-table");
+        const header = rows[0].some((cell) => !Number.isFinite(Number(cell)));
+        for (const [index, row] of rows.entries()) {
+            const line = table.insertRow();
+            for (const cell of row)
+                line.append(el(header && !index ? "th" : "td", cell));
         }
-        if (pieces.length === 3)
-            return Dock.split(Dock.split(pieces[0], pieces[1]), pieces[2], "y", 0.64);
-        return grid(pieces, "x");
+        return table;
     }
+    Views.textPreview = textPreview;
     async function content(panel, b) {
         const s = b.source;
-        if (s.kind === "report") {
-            const frame = el("iframe");
-            frame.title = b.alias;
-            frame.setAttribute("sandbox", "allow-scripts");
-            frame.src = ownerPath("workspace-report?project=" +
-                encodeURIComponent(s.project) +
-                "&report=" +
-                encodeURIComponent(s.report));
-            panel.append(frame);
-        }
-        else if (s.kind === "artifact") {
+        if (s.kind === "artifact") {
             const result = await ctx.api("artifact/preview", { artifact: s.artifact, file: s.file });
             if (result.kind === "image" || result.kind === "video") {
                 const media = el(result.kind === "image" ? "img" : "video");
@@ -366,7 +343,7 @@ var Views;
                 panel.append(media);
             }
             else
-                panel.append(el("pre", (result.text || "") + (result.truncated ? "\n…" : "")));
+                panel.append(textPreview(s.file, result.text, result.truncated));
         }
     }
     async function mount(key, version, signal, surface) {
@@ -383,20 +360,45 @@ var Views;
             throw Error($("error").textContent || "Missing view");
         $("region").hidden = true;
         const spec = info.spec;
+        // Keep v1 pins and original fileN indices intact. Reports are read only
+        // on the project report page, including when following old bookmarks.
+        const inputs = spec.sources.filter((b) => b.source.kind !== "report");
+        if (!inputs.length) {
+            const first = spec.sources[0].source;
+            if (first.kind === "report") {
+                location.replace("#" +
+                    (spec.sources.length === 1
+                        ? target(first)
+                        : "project/" + first.project + "/reports"));
+                return;
+            }
+        }
         const title = document.querySelector(".ws-path strong");
-        title.textContent = title.title = info.title || tr("Draft", "임시 뷰");
-        const libraryLink = el("button", Views.label);
-        libraryLink.onclick = () => void library().catch(ctx.fail);
-        const separator = el("span", "›");
-        separator.setAttribute("aria-hidden", "true");
-        title.before(libraryLink, separator);
-        let tree = spec.tree || initial(info, episode);
+        const only = inputs.length === 1 ? inputs[0].source : undefined;
+        if (!info.title && only?.kind === "artifact") {
+            const asset = await api("artifact/inspect", {
+                artifact: only.artifact,
+            });
+            signal.throwIfAborted();
+            ctx.artifactTrail(asset, only.file);
+        }
+        else {
+            title.textContent = title.title = info.title || tr("Draft", "임시 뷰");
+            const libraryLink = el("button", Views.label);
+            libraryLink.onclick = () => void library().catch(ctx.fail);
+            const separator = el("span", "›");
+            separator.setAttribute("aria-hidden", "true");
+            title.before(libraryLink, separator);
+        }
+        // A file-only view has a synthetic one-row clock, not recording checks.
+        const available = Dock.available(episode).filter((p) => info.reference !== null && info.available.includes(p));
         const cards = { ...panels };
         const labels = { ...Dock.names };
         for (const [index, b] of spec.sources.entries()) {
             const slot = ("file" + (index + 1));
-            if (!info.panels[slot])
+            if (!info.panels[slot] || b.source.kind !== "artifact")
                 continue;
+            available.push(slot);
             const panel = el("section", undefined, "panel view-content");
             labels[slot] = b.alias + " · " + describe(b.source);
             cards[slot] = panel;
@@ -409,6 +411,7 @@ var Views;
                 panel.remove();
             }, { once: true });
         }
+        let tree = Dock.visibleTree(spec.tree, available) ?? Dock.autoLayout(available);
         const recording = spec.sources.find((b) => b.source.kind === "episode")?.source;
         const track = recording?.kind === "episode"
             ? Streams.inspector(panels.streams, episode.streams || [], n, (s, row, reference) => api("primitive", {
@@ -432,26 +435,35 @@ var Views;
             }
         }
         document.addEventListener("workspace-row", follow, { signal });
-        const sources = el("button", tr("Sources", "소스") + " · " + spec.sources.length);
+        const sources = el("button", tr("Sources", "소스") + " · " + inputs.length);
         sources.id = "viewBindings";
         function snapshot() {
+            // Old mixed views can have report slots before the files we keep.
+            function reindex(t) {
+                if (typeof t !== "string")
+                    return { ...t, first: reindex(t.first), second: reindex(t.second) };
+                if (!t.startsWith("file"))
+                    return t;
+                const binding = spec.sources[Number(t.slice(4)) - 1];
+                return ("file" + (inputs.indexOf(binding) + 1));
+            }
             return {
                 ...spec,
-                tree,
+                sources: inputs,
+                tree: inputs.length === spec.sources.length ? tree : reindex(tree),
                 charts: Signals.settings(),
                 camera: $("camera").value || null,
             };
         }
-        sources.onclick = () => void edit(spec.sources, undefined, snapshot()).catch(ctx.fail);
+        sources.onclick = () => void edit(inputs, snapshot()).catch(ctx.fail);
         const save = el("button", tr("Save view", "뷰 저장"), "go");
         save.id = "saveView";
-        const picker = el("button", Views.label);
-        picker.onclick = () => void library().catch(ctx.fail);
         const status = el("small", info.reference ? tr("Clock · ", "시간축 · ") + info.reference : "");
         for (const [alias, m] of Object.entries(info.matched)) {
             status.append(document.createTextNode("　" + alias + " · " + m.samples + "/" + (m.samples + m.gaps)));
         }
-        tools.append(sources, status, el("span", undefined, "space"), picker, save);
+        tools.append(sources, status, el("span", undefined, "space"));
+        tools.append(save);
         save.onclick = () => {
             ctx.modal(tr("Save view", "뷰 저장"), '<div id="viewName"></div>', async () => {
                 const view = ident.control.value.trim();
@@ -473,8 +485,9 @@ var Views;
             tree = next;
             spec.tree = tree;
             Dock.mount(board, tree, cards, stash, update, follow, labels);
+            tools.querySelector("#addPanel")?.remove();
+            Dock.panelButton(tools, () => tree, available, update, labels);
         }
-        Dock.panelButton(tools, () => tree, info.available, update, labels);
         if (spec.camera && $("camera").value !== spec.camera) {
             $("camera").value = spec.camera;
             cameras();
@@ -484,7 +497,7 @@ var Views;
         }
         Signals.restore(spec.charts || {});
         update(tree);
-        Live.attach({ tree: () => tree, update, available: info.available });
+        Live.attach({ tree: () => tree, update, available });
         graph();
         render();
     }

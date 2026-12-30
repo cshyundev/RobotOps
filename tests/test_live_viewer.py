@@ -272,7 +272,10 @@ def test_live_controls(tmp_path, monkeypatch):
             live.execute("patch", other, other_info["revision"], dict(tree="signal"))
             assert tab.locator("#board .ws-pane").count() == 1
             tab.click("#liveUndo")
-            assert tab.locator("#board .ws-pane").count() == 4
+            assert (
+                live.execute("inspect", other)["display"]["tree"]
+                == other_info["display"]["tree"]
+            )
             page.goto(url + "workspace#projects")
             page.wait_for_selector(".ws-body")
             for _ in range(100):

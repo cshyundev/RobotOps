@@ -23,6 +23,7 @@ namespace Directory {
     release?: string;
     episodes?: number;
     families?: string[];
+    source?: boolean;
     goal?: string;
     runs?: number;
   }
@@ -174,7 +175,12 @@ namespace Directory {
           kind === "project"
             ? [item.id, item.goal]
             : [
-                ...(item.families || []),
+                item.source === undefined
+                  ? ""
+                  : item.source
+                    ? tr("Source", "원본")
+                    : tr("Derived release", "파생 릴리스"),
+                ...(item.families || []).filter((f) => f !== item.title),
                 item.episodes +
                   tr(
                     item.episodes === 1 ? " recording" : " recordings",
@@ -271,7 +277,18 @@ namespace Directory {
         if (!data.total) {
           if (!query && !unavailable.length && path !== "sources")
             list.innerHTML = empty;
-          else list.append(el("p", ui("Nothing to display.")));
+          else if (query) {
+            const clear = el("button", tr("Clear search", "검색 지우기"));
+            clear.onclick = () => {
+              search.value = "";
+              search.dispatchEvent(new Event("input"));
+              search.focus();
+            };
+            list.append(
+              el("p", tr("No matches.", "검색 결과가 없습니다.")),
+              clear,
+            );
+          } else list.append(el("p", ui("Nothing to display.")));
         }
         prev.disabled = offset === 0;
         next.disabled = offset + limit >= data.total;

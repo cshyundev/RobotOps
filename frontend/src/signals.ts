@@ -226,6 +226,7 @@ namespace Signals {
             )
           : []),
       );
+      this.axis.hidden = this.axis.options.length < 2;
       if (first) this.axis.value = String(first.axis);
       const wide = spec.series.map((s) => exactRows(display(s.signal)));
       const mixed = wide.some(Boolean) && !wide.every(Boolean);

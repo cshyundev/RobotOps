@@ -412,3 +412,16 @@ main .deck {
 :lang(ko):root {
   --drop-4: "아래 분할";
 }
+
+.deck[hidden],
+#camera[hidden],
+#lifeHost[hidden],
+.dim[hidden],
+#jump[hidden],
+#workspaceTools [hidden],
+#filePick[hidden],
+#artifactViewer[hidden],
+#noteTrack[hidden],
+.dock-tools[hidden] {
+  display: none;
+}

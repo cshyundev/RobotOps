@@ -644,7 +644,8 @@ def check_browser(launcher):
             page.fill("#name", "Scope test")
             page.click("#confirm")
             page.wait_for_url("**?machine=desk#project/only_peer")
-            page.wait_for_selector("#addRun")
+            page.wait_for_selector('.ws-tabs a[href="#project/only_peer/runs"]')
+            assert not page.locator("#addRun").count()
             page.click('.ws-path a[href="#projects"]')
             page.wait_for_url("**?machine=desk#projects")
             expect(

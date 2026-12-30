@@ -122,6 +122,22 @@ def test_workspace_browser(tmp_path, monkeypatch):
             assert page.evaluate("window.navigationProbe") == 1
             page.click('.ws-item[href="#data/trial@r1"]')
             page.wait_for_selector('#board [data-panel="image"]')
+            assert not page.locator(
+                '#board [data-panel="notes"], #board [data-panel="scene"]'
+            ).count()
+            assert page.locator("#episodePick").is_hidden()
+            assert not page.locator("#publish").count()
+            page.click("#annotate")
+            page.fill("#words", "temporary")
+            page.click("#confirm")
+            page.click("#edit0")
+            page.click("#deleteNote")
+            page.wait_for_selector("#discardEmpty")
+            assert not page.locator('#board [data-panel="notes"]').count()
+            page.click("#discardEmpty")
+            page.click("#confirm")
+            page.wait_for_selector("#discardEmpty", state="detached")
+            assert execute("inspect", sel)["draft"]["notes"] is None
             # Playback previews and precise seeks use separate cache entries.
             page.wait_for_selector('#photos[data-frame="0"]')
             with page.expect_request("**/frames?*preview=1*") as batch:
@@ -166,13 +182,17 @@ def test_workspace_browser(tmp_path, monkeypatch):
             saved(2)
             page.click("#addPanel")
             assert page.locator("#dir option").count() == 4
+            choices = page.locator("#newPanel option").evaluate_all(
+                "opts=>opts.map(o=>o.value)"
+            )
+            assert set(choices).isdisjoint({"notes", "streams", "scene"})
             page.select_option("#newPanel", "signal")
             page.select_option("#anchor", "image")
             page.select_option("#dir", "y")
             page.click("#confirm")
             saved(3)
             page.drag_and_drop(
-                '[data-panel="image"] .ws-handle', '[data-panel="notes"]'
+                '[data-panel="image"] .ws-handle', '[data-panel="signal"]'
             )
             saved(4)
             box = page.locator(".ws-grip").first.bounding_box()
@@ -233,13 +253,14 @@ def test_workspace_browser(tmp_path, monkeypatch):
             playwright.expect(page.locator("[data-panel=signal2]")).to_have_count(0)
             playwright.expect(legend).to_be_hidden()
             for kind in ["caption", "subtask"]:
-                page.click("#addNote")
+                page.click("#annotate" if kind == "caption" else "#addNote")
                 page.select_option("#nt", kind)
                 page.fill("#begin", "1")
                 page.fill("#last", "3")
                 page.fill("#words", kind + " <test> Camera 설정")
                 page.click("#confirm")
                 page.wait_for_selector(".ws-entry." + kind)
+            saved(13)
             page.wait_for_selector(".ws-caption:text('caption <test>')")
             original = execute("inspect", sel)
             page.click(".ws-top .display-toggle")
@@ -250,7 +271,7 @@ def test_workspace_browser(tmp_path, monkeypatch):
                 assert "Camera 설정" in page.locator("#jump1").inner_text()
                 assert page.locator("#pref-language").input_value() == lang
                 assert page.locator("#past").inner_text() == (
-                    "History v12" if lang == "en" else "이력 v12"
+                    "History v13" if lang == "en" else "이력 v13"
                 )
                 after = execute("inspect", sel)
                 assert after["draft"] == original["draft"]
@@ -278,10 +299,14 @@ def test_workspace_browser(tmp_path, monkeypatch):
             page.fill("#pid", "review")
             page.fill("#name", "Review")
             page.click("#confirm")
+            page.wait_for_url("**#project/review")
+            assert not page.locator("#link, #addRun").count()
+            page.click('.ws-tabs a[href="#project/review/inputs"]')
             page.click("#link")
             page.select_option("#pick", "train@r1")
             page.click("#confirm")
             page.wait_for_selector(".ws-item")
+            page.click('.ws-tabs a[href="#project/review/runs"]')
             page.click("#addRun")
             page.fill("#study", "signals")
             page.fill("#runJob", key)
@@ -310,12 +335,16 @@ def test_workspace_browser(tmp_path, monkeypatch):
             page.click("#receipt-first")
             page.get_by_text("등록 시점의 영수증과 일치", exact=False).wait_for()
             page.click("#dismiss")
+            assert not page.locator('[id^="runView-"]').count()
             page.click(".run-evidence .flow a.artifact")
             playwright.expect(page.locator("#assetPreview")).to_contain_text("0.985")
             playwright.expect(current).to_contain_text("Score")
             path.locator('a[href="#project/review/artifacts"]').click()
             page.wait_for_selector(".asset-row")
             page.go_back()
+            page.wait_for_selector("#assetPreview table")
+            assert page.locator("#checkAsset").is_hidden()
+            page.locator("details:has(#checkAsset) summary").click()
             page.click("#checkAsset")
             playwright.expect(page.locator("#assetStatus")).to_contain_text(
                 "전체 파일 일치"
@@ -332,11 +361,16 @@ def test_workspace_browser(tmp_path, monkeypatch):
             page.wait_for_selector(".run-evidence")
             execute("project", dict(project="compare", title="Compare"))
             page.click(".ws-content > .asset-row")
-            page.click("#shareAsset")
-            page.select_option("#shareTarget", "compare")
-            page.click("#confirm")
-            page.wait_for_url("**#project/compare/artifacts/*")
-            page.wait_for_selector("#checkAsset")
+            page.wait_for_selector("#checkAsset", state="attached")
+            assert not page.locator("#shareAsset").count()
+            assert page.locator("#fileSha").is_hidden()
+            assert page.locator("#filePick").is_hidden()
+            assert staged["artifact"] not in page.locator(".flow").inner_text()
+            artifacts.execute(
+                "share", dict(artifact=staged["artifact"], project="compare")
+            )
+            page.goto(url + "#project/compare/artifacts/" + staged["artifact"])
+            page.wait_for_selector("#checkAsset", state="attached")
             page.click('.ws-box a[href="#project/review/runs/first"]')
             page.wait_for_selector("#run-first")
             page.click('.ws-top a[href="#project/review/home"]')
@@ -368,6 +402,9 @@ def test_workspace_browser(tmp_path, monkeypatch):
             playwright.expect(
                 page.frame_locator('iframe[title="Report"]').locator("body")
             ).to_contain_text("isolated")
+            assert not page.locator(
+                '#reportViewer, .report-view a[href^="#data/"], .ws-body .deck'
+            ).count()
             playwright.expect(current).to_have_text("Results")
             playwright.expect(path.locator("a")).to_have_count(3)
             path.locator('a[href="#project/review/reports"]').click()

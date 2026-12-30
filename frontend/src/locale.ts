@@ -350,14 +350,10 @@ const korean = {
   "Only unreferenced temporary and cache entries are counted. No files are deleted.":
     "참조되지 않은 임시·캐시 항목만 계산합니다. 파일은 삭제하지 않습니다.",
   "Results · ": "결과 ",
-  "No matching artifacts. Record a project run and add results with robotctl artifact begin.":
-    "일치하는 결과물이 없습니다. 프로젝트에서 실행을 기록한 후 robotctl artifact begin으로 결과를 추가하세요.",
   "No points available.": "점이 없습니다.",
   Overview: "개요",
   Releases: "릴리스",
   "Experiments & runs": "실험 · 실행",
-  Outputs: "결과물",
-  "Share with project": "프로젝트에 공유",
   "Verify integrity": "무결성 검사",
   Origin: "생성 경로",
   "Input releases": "입력 릴리스",
@@ -369,11 +365,6 @@ const korean = {
   Files: "파일",
   "Metadata · Code · SHA-256": "메타데이터 · 코드 · SHA-256",
   "Version history": "버전 이력",
-  "No other projects available.": "추가로 공유할 프로젝트가 없습니다.",
-  "Share artifact": "결과물 공유",
-  " will be linked by reference. Files and the producing run stay unchanged.":
-    "을 참조로 연결합니다. 생성 실행과 파일은 유지됩니다.",
-  "Verify and share": "검증 후 공유",
   "✓ All files match": "✓ 전체 파일 일치",
   "Mismatch · ": "불일치 · ",
   "No preview": "미리보기 없음",

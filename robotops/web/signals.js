@@ -195,6 +195,7 @@ var Signals;
             this.axis.replaceChildren(...(first
                 ? ep.signals[this.channel.value][0].map((_, k) => new Option("[" + k + "]", String(k)))
                 : []));
+            this.axis.hidden = this.axis.options.length < 2;
             if (first)
                 this.axis.value = String(first.axis);
             const wide = spec.series.map((s) => exactRows(display(s.signal)));
