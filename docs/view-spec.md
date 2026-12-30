@@ -1,6 +1,8 @@
 # ViewSpec v1
 
-Use one owner per view. Keep the machine ID with the view ID and revision. Use exact release, episode, artifact and report IDs from [live checks](agent-workflows.md). An experiment can produce multiple files. Resolve the intended member with `artifact search` by project/run and `artifact inspect`. A view records comparison inputs, never proof of a run.
+Use one owner per view. Keep the machine ID with the view ID and revision. Use exact release, episode and artifact IDs from [live checks](agent-workflows.md). An experiment can produce multiple files. Resolve the intended member with `artifact search` by project/run and `artifact inspect`. A view records comparison inputs, never proof of a run.
+
+Read run summaries in **Project → Reports**. Keep reports out of new Viewer specs. For compatibility, v1 report pins remain verifiable. The Viewer skips report panels in mixed views. A legacy report-only link opens the project report or its report list.
 
 ## Agent workflow
 
@@ -17,11 +19,10 @@ Example `view.json` with placeholder IDs
   "sources": [
     {"alias":"raw","source":{"kind":"episode","release":"walk@r3","episode":"ep_1"}},
     {"alias":"slam","source":{"kind":"artifact","artifact":"OUTPUT_ID","file":"trajectory.tum"},"time":"timestamp","tolerance_s":0.02,"world":true},
-    {"alias":"metric","source":{"kind":"artifact","artifact":"OUTPUT_ID","file":"score.csv"},"time":"elapsed","offset_s":0.1},
-    {"alias":"review","source":{"kind":"report","project":"motion","report":"qa"}}
+    {"alias":"metric","source":{"kind":"artifact","artifact":"OUTPUT_ID","file":"score.csv"},"time":"elapsed","offset_s":0.1}
   ],
   "charts":{"signal":{"scale":"shared","series":[{"signal":"metric/score","axis":0}]}},
-  "tree":{"direction":"x","ratio":0.6,"first":"scene","second":{"direction":"y","ratio":0.6,"first":"signal","second":"file4"}}
+  "tree":{"direction":"x","ratio":0.6,"first":"scene","second":"signal"}
 }
 ```
 
@@ -30,7 +31,7 @@ Example `view.json` with placeholder IDs
 - 1–8 unique aliases. The first episode supplies the clock, native rig, calibration and streams. Without episodes, the first timed table supplies the clock. Extra camera, numeric and path keys use `alias/key`. Secondary cameras are sampled without importing their calibration. Artifact-only tables also use the alias prefix.
 - Additional timed inputs require `time`. Use `timestamp` for known matching clock origins or `elapsed` to subtract each start. Add signed `offset_s` to the secondary clock. Nearest timestamp within `tolerance_s` (default 0.05 seconds), earlier on ties. Gaps stay missing. Never use rows alone. No matches fails.
 - `world:true` asserts a verified common frame and scale. Required for extra TUM/PLY layers. Secondary episode paths and clouds are excluded unless asserted. No spatial registration is inferred. TUM uses seconds, XYZ, quaternion XYZW. CSV/TSV needs unique numeric channels and `time_s` in seconds.
-- Artifact members up to 32 MiB each. PLY previews sample at most 20,000 vertices per layer. Images, MP4/WebM, text and reports use `fileN` with the 1-based source position. Media panels have independent playback. For tabular text use `mode:"panel"` inside `source`. HTML artifacts stay text. Register a report to render sandboxed HTML.
+- Artifact members up to 32 MiB each. PLY previews sample at most 20,000 vertices per layer. Images, MP4/WebM and text use `fileN` with the 1-based source position. Media panels have independent playback. For tabular text use `mode:"panel"` inside `source`. HTML artifacts stay text. Register a report to render sandboxed HTML.
 - Omit `tree` for automatic layout. Use each available panel once. Set `camera` to an exact name or `*`. Use [chart bindings](workspace-writes.md) for named traces. Use only comparable units on a shared scale. Playback position stays separate.
 - Reopen verifies the selected inputs. A deleted release makes dependent views unavailable. Delete plans list affected views. Saved artifact members keep their artifacts out of cleanup suggestions.
 

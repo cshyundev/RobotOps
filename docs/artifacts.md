@@ -4,7 +4,7 @@ On the producing owner, use `robotctl artifact ACTION --file -` with JSON stdin 
 
 | Task | Route |
 | --- | --- |
-| Find a result | Projects → select project → Outputs or Projects → All artifacts, or filtered `search`, then `inspect` / `verify` / `lineage` |
+| Find a result | Projects → select project → Artifacts or Projects → All artifacts, or filtered `search`, then `inspect` / `verify` / `lineage` |
 | New output | `artifact_stage` or CLI `begin` → write only inside returned path → close writers → `commit` with producing run. [Disposable example](artifact-example.md) |
 | Inventory only | `./robotctl artifact scan --json '{"roots":["/absolute/research/checkout"]}'` then **stop** |
 | Local paths, repository registration, imports, working copies | Owner CLI only. [Agent connection](agent-connect.md) |

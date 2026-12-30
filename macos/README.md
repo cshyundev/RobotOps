@@ -25,7 +25,7 @@ Go to **Datasets** and open a registered recording. Ask an agent to register new
 
 ## Results
 
-Open **Projects → select project → Outputs**. Verify before **Share with project**. The [Artifacts index](../docs/artifacts.md) covers all projects. **Settings → AI usage** shows [tool traffic](../docs/ai-usage.md).
+Open **Projects → select project → Artifacts** to inspect outputs. Read HTML run summaries in **Reports**. Use `robotctl artifact share` to link an artifact to another project by reference. The [Artifacts index](../docs/artifacts.md) covers all projects. **Settings → AI usage** shows [tool traffic](../docs/ai-usage.md).
 
 **Projects → Experiments & runs** records existing results and their inputs. Use the [CLI or MCP](../docs/agent-workflows.md) for experiment execution and queue management.
 
