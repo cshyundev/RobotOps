@@ -235,7 +235,7 @@ def install(folder, rust):
             app.rename(moved)
             try:
                 run(sys.executable, "macos/smoke.py", moved)
-                run(sys.executable, "macos/smoke_operations.py", moved)
+                run(sys.executable, "macos/smoke_settings.py", moved)
             finally:
                 registration("-u", moved)
             run("/usr/bin/codesign", "--verify", "--deep", "--strict", moved)

@@ -1,30 +1,11 @@
-"""Private backend for the macOS window. Only the parent selects a local path."""
+"""Private workspace server for the macOS window, bound to its parent pipe."""
 
-import hashlib
 import os
 import signal
 import sys
 import threading
-from pathlib import Path
 
-from .data import discover
 from .viewer import serve
-
-
-def selection(mode, path=None):
-    if mode == "open":
-        folder = Path(path).resolve(strict=True)
-        prefix = "opened-" + hashlib.sha256(os.fsencode(folder)).hexdigest()[:16]
-        found = discover(folder, prefix)
-        rows = {src.id: src for src in found}
-        if not rows:
-            raise ValueError("No supported recordings were found in this folder.")
-        if len(rows) != len(found):
-            raise ValueError("Duplicate episode identifiers in this dataset.")
-        return rows
-    if mode in ("workspace", "library"):
-        return None
-    raise ValueError("Unknown desktop mode")
 
 
 def _watch_parent():
@@ -34,12 +15,14 @@ def _watch_parent():
 
 
 def main():
+    if sys.argv[1:] != ["workspace"]:
+        print("ERROR Expected workspace", flush=True)
+        sys.exit(2)
     # Let the viewer and SSH tunnel finalizers run on app shutdown.
     signal.signal(signal.SIGTERM, signal.default_int_handler)
     threading.Thread(target=_watch_parent, daemon=True).start()
     try:
-        rows = selection(*sys.argv[1:])
-        serve(port=0, launch=False, rows=rows)
+        serve(port=0, launch=False)
     except KeyboardInterrupt:
         return
     except Exception as exc:

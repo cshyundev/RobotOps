@@ -44,7 +44,6 @@ def check(app):
         subprocess.run(
             [*cli, "selftest", "--export-project", project], check=True, **options
         )
-        env["ROBOTOPS_TEST_RECORDING"] = str(project / "puck.npz")
         subprocess.run(
             [
                 *cli,
@@ -55,7 +54,7 @@ def check(app):
                     dict(
                         dataset="puck",
                         title="Puck",
-                        path=env["ROBOTOPS_TEST_RECORDING"],
+                        path=str(project / "puck.npz"),
                     )
                 ),
             ],
@@ -68,8 +67,8 @@ def check(app):
         lines = [
             line.split() for line in output.splitlines() if line.startswith("PASS ")
         ]
-        if [line[1] for line in lines] != ["workspace", "open", "return"]:
-            raise RuntimeError("Unexpected viewer modes")
+        if [line[1] for line in lines] != ["workspace"]:
+            raise RuntimeError("Workspace navigation or settings check failed")
         for _, mode, url in lines:
             endpoint = urlsplit(url)
             if endpoint.hostname != "127.0.0.1" or not endpoint.port:

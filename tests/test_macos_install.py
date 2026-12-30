@@ -55,7 +55,7 @@ def test_reject_unrelated_or_linked_destination(tmp_path):
     assert link.is_symlink() and other.exists()
 
 
-@pytest.mark.parametrize("failure", ["smoke.py", "smoke_operations.py", "codesign"])
+@pytest.mark.parametrize("failure", ["smoke.py", "smoke_settings.py", "codesign"])
 def test_failed_checks_preserve_install(tmp_path, monkeypatch, failure):
     dest = bundle(tmp_path, "0.39.0")
 
