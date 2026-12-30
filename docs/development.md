@@ -17,11 +17,11 @@ See [video build and distribution checks](licensing.md) before installing from s
 | Multi-source Viewer | `view_sources.py` aligns readings, `view_store.py` verifies and stores revisions and `views.ts` binds the shared Dock and player. Keep current playback separate from the immutable spec. |
 | Live control | `live_protocol.py` validates commands, `live_viewer.py` brokers local tab requests and `live.ts` owns transient state. `capture.ts` composes rendered pixels. |
 | Operators | `operators.py` binds verified release rows to Hub cache units. `derived.ts` decodes results alongside RGB and commits matching rows. |
-| Agent planning | `assistant.py` validates provider selections, `agent_planner.py` requests typed proposals, `proposal.ts` reviews them. Never accept command lines from a browser or model. |
+| Agent planning | `assistant.py` validates provider selections, `agent_planner.py` requests typed proposals, `proposal.ts` reviews them. `codex_runtime.py` connects the isolated App Server to `chat_tools.py`. Never accept command lines from a browser or model. |
 | Data operations | `data_ops.py` estimates cost, binds approvals and runs owner-local workers. `progress.py` handles cooperative cancellation. `release_storage.py` caps ZIP output. |
 | SSH peer | `machine_schema.py` owns input contracts and allowlists, `ssh_transport.py` owns the connection, `machines.py` manages profiles and caches, `machine_api.py` implements peer requests |
 
-For the proposed in-app tool loop, folder permissions and approval boundaries, see the [agent runtime design](agent-runtime-design.md).
+For longer-term agent permissions and approval boundaries, see the [agent runtime design](agent-runtime-design.md).
 
 These modules live in `robotops/`. Keep new actions out of browser and agent allowlists until their input validation, authority and side effects have been reviewed. See [security](security.md) before changing a boundary.
 

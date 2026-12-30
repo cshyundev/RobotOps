@@ -1,6 +1,6 @@
 # Agent runtime proposal
 
-**Design only · baseline v0.51.0, `366f510`.** Names below describe proposed interfaces. See [current commands](agent-plans.md) and [current trust boundaries](security.md) before operating an existing install.
+**Design archive · baseline v0.51.0, `366f510`.** v0.52 ships the [local Codex workflow](agent-plans.md#codex-in-a-local-workspace). Remaining capabilities are proposals. Names below describe proposed interfaces. See [current commands](agent-plans.md) and [current trust boundaries](security.md) before operating an existing install.
 
 ## Product contract
 

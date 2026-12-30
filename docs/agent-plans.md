@@ -11,6 +11,13 @@ Open the chat bubble and type. Enter sends and Shift+Enter inserts a line. The m
 - Outside Viewer, name recordings to register or releases to combine on the current owner. Try “Use seconds 14 to 16 of raw@r1 for reach and keep it for 7 days.” The end is exclusive. Supply more specific names if the candidate list is ambiguous.
 - Review exact inputs and costs before **Start in background**. ZIP storage requires separate review. **View progress** shows status and cancellation.
 
+### Codex in a local workspace
+
+- Use a signed-in Codex CLI with App Server support for `isolatedDynamicTools`. Tested with `0.180.0-alpha.5.1`. The controller requires a positive isolation acknowledgement before sending the request. An incompatible binary needs updating. See [the App Server protocol](https://developers.openai.com/codex/app-server/).
+- Ask “List my datasets”, then “Register egocentric_samples under local Datasets”. Codex can page through inventory and request the system folder picker. RobotOps suggests the exact named child of `~/Datasets` when available. Choose the intended folder to inspect it. Check the recording count and size, then select **Register dataset**. This creates a source snapshot in place. Existing paths get a Viewer link.
+- Ask “Open the first recording of that dataset”. Navigation uses a live local result. **Stop** ends the inference request. Dismiss an open system chooser separately. For a submitted job use the existing task cancellation control.
+- The local workspace shares six recent messages across pages for the same Codex model in this tab. New model turns are ephemeral. Other providers, remote-owner pages and the standalone Viewer retain scoped proposals.
+
 ## From an external agent
 
 Use the tools directly. No second model call is needed. Choose one live owner. Verify exact parents with [verify](agent-workflows.md#read-one-recording). Use `robotctl workspace ACTION --file -` with optional `--machine gpu` or MCP `data_operation` with `{"action":"ACTION","request":{...},"machine":"gpu"}`. Omit machine for local work.
@@ -49,6 +56,8 @@ Reference releases reuse media. ZIP creation decodes and compresses on the owner
 {"selection":{"provider":"codex","model":"MODEL_ID"},"scope":"derive","inputs":["raw@r1"],"prompt":"Use seconds 14 to 16 as reach"}
 ```
 
-For automatic routing use `"scope":"auto"` and supply `"candidates":{"recordings":[{"id":"clip","title":"Clip"}],"releases":[{"id":"raw@r1","title":"Raw","can_zip":false}]}`. Limit each list to ten. Optional `attachments` entries have `name`, `kind` (`text` or `image`) and `data` (UTF-8 text up to 24 KB or base64 image). Use stdin for private requests. No file paths.
+For read-only Codex discovery, omit `candidates` and use `{"selection":{"provider":"codex","model":"MODEL_ID"},"scope":"auto","prompt":"List my datasets"}`. This CLI form can look up inputs and propose an operation. It cannot launch a chooser or submit changes. Use the owner CLI for approved path operations.
+
+For automatic routing over a fixed list use `"scope":"auto"` and supply `"candidates":{"recordings":[{"id":"clip","title":"Clip"}],"releases":[{"id":"raw@r1","title":"Raw","can_zip":false}]}`. Limit each list to ten. Optional `attachments` entries have `name`, `kind` (`text` or `image`) and `data` (UTF-8 text up to 24 KB or base64 image). Use stdin for private requests. No file paths.
 
 Handle `clarify` with optional `choices` by asking the user. Pass up to six `history` entries with `role` (user or assistant) and `text`. Treat `answer` and optional `diagram` as read-only. Inspect `operation` and `request` before planning. A Viewer proposal is a display change, never a data operation. Use [live control](live-viewer.md) for external Viewer clients.
