@@ -394,14 +394,8 @@ def check_docking(page, sync):
     assert page.evaluate(
         "document.querySelector('#board').scrollHeight <= document.querySelector('#board').clientHeight+1"
     )
-    pane("checks").get_by_title("패널 닫기").click()
-    sync.expect(pane("checks")).to_have_count(0)
-    page.click("#addPanel")
-    page.select_option("#newPanel", "checks")
-    page.select_option("#anchor", "image")
-    page.select_option("#dir", "left")
-    page.click("#confirm")
-    assert pane("checks").bounding_box()["x"] < pane("image").bounding_box()["x"]
+    assert not page.locator("#addPanel,#pref-language").count()
+    assert not pane("checks").get_by_title("패널 닫기").count()
     pane("image").locator(".ws-handle").drag_to(pane("signal"))
     assert pane("image").bounding_box()["y"] > pane("signal").bounding_box()["y"]
     pane("image").get_by_title("패널 확대").click()

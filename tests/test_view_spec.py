@@ -213,8 +213,10 @@ def test_result_viewer(sources, tmp_path, monkeypatch):
             errors = []
             page.on("pageerror", lambda e: errors.append(str(e)))
             page.goto(url + "#data/trial@r1")
-            page.click("#viewLibrary")
-            page.click('#savedViews a[href="#viewer/motion/1"]')
+            page.wait_for_selector("#board .ws-pane")
+            removed = "#viewLibrary,#viewBindings,#viewSourcesOpen,#saveView,#addPanel,#clone,#annotate"
+            assert not page.locator(removed).count()
+            page.goto(url + "#viewer/motion/1")
             page.wait_for_selector('#board [data-panel="scene"] canvas')
             page.wait_for_selector('#board [data-panel="signal"]')
             assert not page.locator("#board iframe, #board [data-panel=file4]").count()
@@ -222,33 +224,12 @@ def test_result_viewer(sources, tmp_path, monkeypatch):
             assert (
                 page.locator('#board [data-panel="file5"] pre').inner_text() == "Hello"
             )
-            page.click("#saveView")
-            page.click("#confirm")
-            page.wait_for_url("**#viewer/motion/2")
-            assert all(
-                b["source"]["kind"] != "report"
-                for b in ws("view-get", dict(view="motion"))["spec"]["sources"]
-            )
-            assert (
-                len(ws("view-get", dict(view="motion", revision=1))["spec"]["sources"])
-                == 5
-            )
-            page.wait_for_selector('#board [data-panel="file4"] pre')
-            page.wait_for_selector("#viewBindings")
-            page.click("#viewBindings")
-            page.wait_for_selector(".view-binding")
-            assert not page.locator('#viewKind option[value="report"]').count()
-            assert page.locator(".view-binding").count() == 4
-            page.click("#dismiss")
+            assert not page.locator(removed).count()
+            assert len(ws("view-get", dict(view="motion"))["spec"]["sources"]) == 5
             page.goto(url + "#viewer/files/1")
             page.wait_for_selector('#board [data-panel="file2"] table')
             assert not page.locator("#addPanel").count()
-            page.locator('[data-panel="file2"] .ws-handle').get_by_text("×").click()
-            page.click("#addPanel")
-            assert page.locator("#newPanel").input_value() == "file2"
-            page.click("#confirm")
-            page.wait_for_selector('#board [data-panel="file2"] table')
-            assert not page.locator("#addPanel").count()
+            assert not page.locator(removed).count()
             page.goto(url + "#viewer/old/1")
             page.wait_for_url("**#project/test/reports/one")
             page.frame_locator('iframe[title="Report"]').get_by_text(
@@ -267,19 +248,7 @@ def test_result_viewer(sources, tmp_path, monkeypatch):
             page.click("#artifactViewer")
             page.wait_for_selector('#board [data-panel="signal"]')
             assert page.locator(".deck").is_visible()
-            page.click("#viewBindings")
-            page.select_option("#viewKind", "episode")
-            page.click("#addSource")
-            page.locator(".view-binding select").first.select_option("timestamp")
-            page.click("#confirm")
-            page.wait_for_selector('#workspaceTools small:has-text("source2")')
-            page.click("#saveView")
-            page.fill("#viewTitle", "Joined")
-            page.fill("#viewId", "joined")
-            page.click("#confirm")
-            page.wait_for_url("**#viewer/joined/1")
-            page.wait_for_selector('#board [data-panel="signal"]')
-            assert len(ws("view-get", dict(view="joined"))["spec"]["sources"]) == 2
+            assert not page.locator(removed).count()
             assert not errors
             browser.close()
     finally:

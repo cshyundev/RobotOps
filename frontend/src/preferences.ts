@@ -18,12 +18,14 @@ namespace Preferences {
   let opener: HTMLElement | null = null;
   export function embed(root: HTMLElement, signal: AbortSignal) {
     if (!panel.hidden) show(false);
+    heading.after(general);
     root.append(panel);
     panel.hidden = false;
     signal.addEventListener(
       "abort",
       () => {
         panel.hidden = true;
+        general.remove();
         document.body.append(panel);
       },
       { once: true },
@@ -89,11 +91,7 @@ namespace Preferences {
         if (serial !== revision) return;
         dirty.clear();
         status.textContent = ui("Saved locally");
-        if ("language" in patch) {
-          if (panel.parentElement === document.body)
-            sessionStorage.setItem("robotops.reopenSettings", "1");
-          location.reload();
-        }
+        if ("language" in patch) location.reload();
       })
       .catch(() => {
         if (serial !== revision) return;
@@ -155,6 +153,7 @@ namespace Preferences {
       ui("Language changes reload the view. Recorded text stays unchanged."),
     ),
   );
+  general.remove();
   const space = group(ui("World coordinates"));
   const up = select(space, "up", ui("Up axis"), {
     auto: ui("Auto · Dataset"),
@@ -291,8 +290,4 @@ namespace Preferences {
     save("traces", ...(Object.keys(others) as (keyof typeof others)[]));
   };
   sync.forEach((f) => f());
-  if (sessionStorage.getItem("robotops.reopenSettings")) {
-    sessionStorage.removeItem("robotops.reopenSettings");
-    show(true);
-  }
 }

@@ -129,13 +129,8 @@ var Dock;
                         expanded = expanded ? null : t;
                         paint();
                     };
-                    if (pieces.length > 1) {
+                    if (pieces.length > 1)
                         bar.append(zoom);
-                        const close = el("button", "×");
-                        close.title = ui("Close panel");
-                        close.onclick = () => void commit(substitute(tree, t, null));
-                        bar.append(close);
-                    }
                     bar.onpointerdown = (ev) => {
                         if (pieces.length === 1 ||
                             expanded ||
@@ -335,8 +330,6 @@ var Dock;
             layout.value =
                 [...presets].find(([, v]) => JSON.stringify(v) === JSON.stringify(next))?.[0] ?? "custom";
             Dock.mount(board, tree, panels, stash, update);
-            tools.querySelector("#addPanel")?.remove();
-            panelButton(tools, () => tree, choices, update);
             if (loading || Live.temporary())
                 return;
             try {
@@ -375,58 +368,4 @@ var Dock;
         main.querySelectorAll(".stage").forEach((stage) => stage.remove());
     }
     Dock.standalone = standalone;
-    function panelButton(tools, current, available, update, labels = Dock.names) {
-        if (available.every((p) => Dock.leaves(current()).includes(p)))
-            return;
-        const add = el("button", ui("＋ Add panel"));
-        add.id = "addPanel";
-        tools.append(add);
-        add.onclick = () => {
-            const tree = current();
-            const visible = Dock.leaves(tree);
-            const unused = available.filter((p) => !visible.includes(p));
-            const dialog = el("dialog", undefined, "dock-dialog");
-            const close = el("button", ui("Close"));
-            close.onclick = () => dialog.close();
-            dialog.append(el("h2", ui("Add panel")));
-            if (!unused.length) {
-                dialog.append(el("p", ui("All panels are open. Drag a title to move a panel or use Compare & filter to overlay signals.")), close);
-            }
-            else {
-                function select(id, label, choices) {
-                    const field = el("label", label), input = el("select");
-                    input.id = id;
-                    for (const [id, text] of choices)
-                        input.add(new Option(text, id));
-                    field.append(input);
-                    dialog.append(field);
-                    return input;
-                }
-                const item = select("newPanel", ui("Panel"), unused.map((k) => [k, labels[k] ?? k]));
-                const target = select("anchor", ui("Relative to"), visible.map((k) => [k, labels[k] ?? k]));
-                const dir = select("dir", ui("Position"), [
-                    ["x", ui("Right")],
-                    ["y", ui("Below")],
-                    ["left", ui("Left")],
-                    ["top", ui("Above")],
-                ]);
-                const confirm = el("button", ui("Add"));
-                confirm.id = "confirm";
-                confirm.onclick = () => {
-                    const a = target.value, b = item.value;
-                    const axis = dir.value === "x" || dir.value === "left" ? "x" : "y";
-                    const branch = dir.value === "left" || dir.value === "top"
-                        ? Dock.split(b, a, axis)
-                        : Dock.split(a, b, axis);
-                    update(Dock.substitute(tree, a, branch));
-                    dialog.close();
-                };
-                dialog.append(close, confirm);
-            }
-            dialog.onclose = () => dialog.remove();
-            document.body.append(dialog);
-            dialog.showModal();
-        };
-    }
-    Dock.panelButton = panelButton;
 })(Dock || (Dock = {}));

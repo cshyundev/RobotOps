@@ -21,10 +21,12 @@ var Preferences;
     function embed(root, signal) {
         if (!panel.hidden)
             show(false);
+        heading.after(general);
         root.append(panel);
         panel.hidden = false;
         signal.addEventListener("abort", () => {
             panel.hidden = true;
+            general.remove();
             document.body.append(panel);
         }, { once: true });
     }
@@ -91,11 +93,8 @@ var Preferences;
                 return;
             dirty.clear();
             status.textContent = ui("Saved locally");
-            if ("language" in patch) {
-                if (panel.parentElement === document.body)
-                    sessionStorage.setItem("robotops.reopenSettings", "1");
+            if ("language" in patch)
                 location.reload();
-            }
         })
             .catch(() => {
             if (serial !== revision)
@@ -148,6 +147,7 @@ var Preferences;
         ko: "한국어",
     });
     general.append(el("p", ui("Language changes reload the view. Recorded text stays unchanged.")));
+    general.remove();
     const space = group(ui("World coordinates"));
     const up = select(space, "up", ui("Up axis"), {
         auto: ui("Auto · Dataset"),
@@ -261,8 +261,4 @@ var Preferences;
         save("traces", ...Object.keys(others));
     };
     sync.forEach((f) => f());
-    if (sessionStorage.getItem("robotops.reopenSettings")) {
-        sessionStorage.removeItem("robotops.reopenSettings");
-        show(true);
-    }
 })(Preferences || (Preferences = {}));

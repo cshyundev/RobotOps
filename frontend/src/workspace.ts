@@ -1132,77 +1132,6 @@ namespace Workspace {
   }
   const kind = (v: string) => (v === "caption" ? ui("Caption") : ui("Subtask"));
   let filter = "all";
-  async function saveNotes(list: Note[] | null) {
-    const hadNotes = !!notes().length;
-    info.draft = await api<Draft>("draft", {
-      ...selection(),
-      notes: list,
-      previous: info.draft.revision,
-    });
-    dialog.close();
-    filter = "all";
-    renderNotes();
-    if (hadNotes !== !!notes().length) {
-      const baseline = info.layouts[active.name].find(
-        (l) => l.revision === active.revision,
-      );
-      if (!active.revision) info.layouts[active.name][0] = defaultLayout();
-      active = visibleLayout(active);
-      if (notes().length && !Dock.leaves(active.tree).includes("notes")) {
-        active.tree =
-          baseline && Dock.leaves(baseline.tree).includes("notes")
-            ? visibleLayout(baseline).tree
-            : Dock.split(active.tree, "notes", "x", 0.72);
-        // The first explicit annotation opens a pane, like adding it by hand.
-        // Preserve historical layouts and avoid persisting temporary previews.
-        if (
-          active.revision &&
-          !Live.temporary() &&
-          baseline &&
-          baseline === info.layouts[active.name].at(-1) &&
-          !Dock.leaves(baseline.tree).includes("notes")
-        )
-          await commit(active.tree, active.name, currentLayout());
-      }
-      paint();
-    }
-    controls();
-    follow();
-  }
-  function editNote(id = -1) {
-    const n = notes()[id] ?? { start: i, end: i, type: "subtask", text: "" };
-    modal(
-      id < 0 ? ui("Add annotation") : ui("Edit annotation"),
-      `<label>${ui("Type")}<select id="nt">${opt("subtask", ui("Subtask")) + opt("caption", ui("Caption"), n.type === "caption")}</select></label>${input("begin", ui("First row"), String(n.start)) + input("last", ui("Last row (inclusive)"), String(n.end))}<label>${ui("Text")}<textarea id="words" maxlength="4096">${html(n.text)}</textarea></label>${id < 0 ? "" : btn("deleteNote", ui("Delete from draft"))}`,
-      async () => {
-        if (!/^\d+$/.test(value("begin")) || !/^\d+$/.test(value("last")))
-          throw Error(ui("Row numbers must be nonnegative integers."));
-        const note: Note = {
-          type: value("nt") === "caption" ? "caption" : "subtask",
-          start: +value("begin"),
-          end: +value("last"),
-          text: value("words"),
-          author: "local",
-        };
-        const next = [...notes()];
-        if (id < 0) next.push(note);
-        else next[id] = note;
-        await saveNotes(next);
-        setFrame(note.start);
-      },
-      ui("Save draft"),
-    );
-    if (id >= 0)
-      click("deleteNote", () => saveNotes(notes().filter((_, j) => j !== id)));
-  }
-  function confirmDiscard() {
-    modal(
-      ui("Discard this draft?"),
-      `<p>${ui("This restores the published annotations.")}</p>`,
-      () => saveNotes(null),
-      ui("Discard"),
-    );
-  }
   function renderNotes() {
     if (filter !== "all" && !notes().some((note) => note.type === filter))
       filter = "all";
@@ -1210,9 +1139,8 @@ namespace Workspace {
       .map((item, id) => ({ item, id }))
       .sort((a, b) => a.item.start - b.item.start)
       .filter((x) => filter === "all" || x.item.type === filter);
-    panels.notes.innerHTML = `<div class="ws-tools"><select id="noteType" ${new Set(notes().map((note) => note.type)).size < 2 ? "hidden" : ""}>${opt("all", ui("All annotations")) + opt("subtask", ui("Subtask")) + opt("caption", ui("Caption"))}</select>${btn("addNote", ui("＋ Add"))}</div>
- <div class="ws-lines">${visible.map(({ item, id }) => `<div class="ws-entry ${item.type}" data-note="${id}"><button id="jump${id}"><small>${kind(item.type)}　#${item.start} – ${item.end}</small>${html(item.text)}</button>${btn("edit" + id, ui("Edit"))}</div>`).join("") || `<p>${ui("Add annotations for this interval.")}</p>`}</div>
- <div class="ws-tools"><small>${info.draft.notes ? ui("Draft v") + info.draft.revision : ui("Published")}</small>${info.draft.notes ? btn("discard", ui("Discard")) : ""}</div>`;
+    panels.notes.innerHTML = `<div class="ws-tools"><select id="noteType" ${new Set(notes().map((note) => note.type)).size < 2 ? "hidden" : ""}>${opt("all", ui("All annotations")) + opt("subtask", ui("Subtask")) + opt("caption", ui("Caption"))}</select><small>${info.draft.notes ? ui("Draft v") + info.draft.revision : ui("Published")}</small></div>
+ <div class="ws-lines">${visible.map(({ item, id }) => `<div class="ws-entry ${item.type}" data-note="${id}"><button id="jump${id}"><small>${kind(item.type)}　#${item.start} – ${item.end}</small>${html(item.text)}</button></div>`).join("")}</div>`;
     const selector = node<HTMLSelectElement>("#noteType");
     selector.value = filter;
     selector.onchange = () => {
@@ -1225,10 +1153,7 @@ namespace Workspace {
         stop();
         setFrame(item.start);
       });
-      click("edit" + id, () => editNote(id));
     });
-    click("addNote", () => editNote());
-    if (info.draft.notes) click("discard", confirmDiscard);
     node("#noteTrack").hidden = !notes().length;
     node("#noteTrack").innerHTML = notes()
       .map(
@@ -1314,13 +1239,8 @@ namespace Workspace {
       charts,
     };
   }
-  async function commit(
-    tree: Tree,
-    name = active.name,
-    settings = active,
-    picker = false,
-  ) {
-    if (Live.temporary() && name === active.name && (picker || !dialog.open)) {
+  async function commit(tree: Tree, settings = active, picker = false) {
+    if (Live.temporary() && (picker || !dialog.open)) {
       active = { ...settings, tree };
       if (!picker) paint();
       return;
@@ -1333,12 +1253,15 @@ namespace Workspace {
       toast(ui("Saving. Try again when complete."));
       return;
     }
-    const revision = name === active.name ? active.revision : 0;
-    if (
-      name === active.name &&
-      revision !== info.layouts[active.name].at(-1)!.revision
-    ) {
-      toast(ui("Save historical layouts under a new name."));
+    const { name, revision } = active;
+    const versions = info.layouts[name];
+    if (revision !== versions.at(-1)!.revision) {
+      toast(
+        tr(
+          "This layout revision is read-only.",
+          "이전 화면 구성은 읽기 전용입니다.",
+        ),
+      );
       paint();
       return;
     }
@@ -1360,18 +1283,13 @@ namespace Workspace {
         reference: settings.reference ?? 0,
         author: "local",
       });
-      if (!Object.hasOwn(info.layouts, name))
-        Object.defineProperty(info.layouts, name, {
-          value: [],
-          enumerable: true,
-        });
-      info.layouts[name].push(next);
+      versions.push(next);
       if (!picker) dialog.close();
       const queued = pendingSettings;
       pendingSettings = null;
       use(next, !picker, !queued && !picker);
       if (queued) {
-        queueMicrotask(() => void commit(next.tree, next.name, queued, true));
+        queueMicrotask(() => void commit(next.tree, queued, true));
       }
     } catch (err) {
       pendingSettings = null;
@@ -1410,7 +1328,6 @@ namespace Workspace {
   }
   function controls() {
     const single = Object.keys(release.episodes).length === 1;
-    const empty = notes().length === 0;
     toolbar.innerHTML = `${single ? `<strong class="episode-name" title="${html(release.episodes[eid].title)}">${html(release.episodes[eid].title)}</strong>` : ""}<select id="episodePick" ${single ? "hidden" : ""} aria-label="${ui("Episode")}">${Object.entries(
       release.episodes,
     )
@@ -1428,26 +1345,17 @@ namespace Workspace {
    )
    .join(
      "",
-   )}</select>${btn("viewLibrary", Views.label)}${btn("viewSourcesOpen", tr("Sources", "소스"))}${btn("clone", ui("＋ New layout"))}${active.revision ? btn("past", ui("History v") + active.revision) : ""}
- <span id="saved">${active.revision ? ui("✓ Saved") : ui("Auto layout")}</span><span class="space"></span>${empty ? btn("annotate", ui("Add annotation")) : ""}${empty && info.draft.notes ? btn("discardEmpty", ui("Discard")) : ""}`;
-    if (empty) click("annotate", () => editNote());
-    if (empty && info.draft.notes) click("discardEmpty", confirmDiscard);
+   )}</select>${active.revision > 1 ? btn("past", ui("History v") + active.revision) : ""}
+ <span id="saved" role="status">${active.revision ? ui("✓ Saved") : ""}</span>`;
     node("#episodePick").onchange = () =>
       go("data/" + release.release + "/" + value("episodePick"));
     node("#layoutPick").onchange = () =>
       use(info.layouts[value("layoutPick")].at(-1)!);
-    click("viewLibrary", Views.library);
-    click("viewSourcesOpen", () =>
-      Views.edit([Views.recording(release.release, eid)]),
-    );
-    click("clone", () =>
-      modal(ui("New layout"), input("viewName", ui("Name")), () =>
-        commit(active.tree, value("viewName"), currentLayout()),
-      ),
-    );
-    if (active.revision)
+    if (active.revision > 1)
       click("past", () => {
-        const versions = info.layouts[active.name];
+        const versions = info.layouts[active.name].filter(
+          (l) => l.revision > 0,
+        );
         modal(
           ui("Layout history"),
           versions
@@ -1457,19 +1365,12 @@ namespace Workspace {
               (l) =>
                 `<div class="ws-row">${chip("v" + l.revision)} ${html(l.author)} ${timestamp(l.created)}${btn("restore" + l.revision, ui("Restore this layout"))}</div>`,
             )
-            .join("") + pre(active),
+            .join(""),
         );
         versions.forEach((l) =>
-          click("restore" + l.revision, () => commit(l.tree, active.name, l)),
+          click("restore" + l.revision, () => commit(l.tree, l)),
         );
       });
-
-    Dock.panelButton(
-      toolbar,
-      () => active.tree,
-      availablePanels(),
-      (tree) => void commit(tree),
-    );
   }
 
   function paint() {
@@ -1558,14 +1459,18 @@ namespace Workspace {
         info.layouts[picked.name].find((v) => v.revision === Number(version));
       if (!requested || !entry) throw Error(ui("Layout revision not found."));
       use(entry);
-      toast(ui("Historical layout. Save a copy to edit it."));
+      toast(
+        tr(
+          "This layout revision is read-only.",
+          "이전 화면 구성은 읽기 전용입니다.",
+        ),
+      );
     }
     if (!version) use(picked ?? versions[0]);
     restoreView(info.viewport);
     renderNotes();
     follow();
-    const saveSettings = () =>
-      void commit(active.tree, active.name, currentLayout(), true);
+    const saveSettings = () => void commit(active.tree, currentLayout(), true);
     Live.attach({
       tree: () => active.tree,
       get available() {
@@ -1589,7 +1494,7 @@ namespace Workspace {
           ? tr("Preview", "미리보기")
           : active.revision
             ? ui("✓ Saved")
-            : ui("Auto layout");
+            : "";
       },
     });
     mounted = true;
@@ -2235,9 +2140,8 @@ ${gc.candidates.length ? `    <details class="ws-box"><summary>${ui("Cleanup can
         detach();
         shell(
           ui("Viewer"),
-          `<div class="ws-box"><h2>${tr("Could not open view", "뷰를 열 수 없습니다")}</h2><p>${html(error)}</p>${btn("viewLibrary", Views.label)}</div>`,
+          `<div class="ws-box"><h2>${tr("Could not open view", "뷰를 열 수 없습니다")}</h2><p>${html(error)}</p></div>`,
         );
-        click("viewLibrary", Views.library);
       }
       return;
     }
@@ -2396,10 +2300,6 @@ ${gc.candidates.length ? `    <details class="ws-box"><summary>${ui("Cleanup can
   Views.connect({
     api,
     go,
-    fail,
-    modal,
-    assets,
-    index: () => index,
     dialog,
     artifactTrail(asset, file) {
       const [label, parents] = projectPath(

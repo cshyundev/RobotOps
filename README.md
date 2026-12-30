@@ -16,7 +16,7 @@ RobotOps links dataset releases, code revisions, experiment runs and artifacts. 
 
 | When you need to… | RobotOps helps you… |
 | --- | --- |
-| Debug a teleoperated grasp or review a first-person demonstration | Step through cameras, overlay joints and trajectories on calibrated images, and compare signals on one timeline. Save a different panel layout for each review. |
+| Debug a teleoperated grasp or review a first-person demonstration | Step through cameras, overlay joints and trajectories on calibrated images, and compare signals on one timeline. Have an agent prepare different layouts for each review. |
 | Compare runs against their inputs | Open a [saved view](docs/view-spec.md) to inspect camera recordings, SLAM paths and measured signals. Read the run summary in **Project → Reports**. |
 | Screen recordings before training | Flag timing gaps and invalid signals, then check the affected frames with tracking, optical flow or segmentation. |
 | Check a SLAM trajectory or 3D reconstruction | Inspect camera frustums, paths, point clouds, meshes and Gaussian splats together. Check alignment from several viewpoints. |

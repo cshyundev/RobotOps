@@ -402,6 +402,9 @@ body {
 #workspaceTools {
   padding: 13px 0;
 }
+#workspaceTools:empty {
+  padding: 0;
+}
 #workspaceTools select {
   max-width: 22%;
   font-weight: 570;
@@ -1275,38 +1278,6 @@ body {
 #appearance .pref-status {
   align-self: center;
   text-align: left;
-}
-.view-fields {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
-  gap: 0 14px;
-  align-items: center;
-}
-.view-fields label {
-  min-width: 0;
-}
-.view-fields small {
-  color: var(--mint);
-}
-.view-binding {
-  border-bottom: 1px solid var(--edge);
-  padding: 8px 0;
-}
-.view-link {
-  color: var(--mint);
-  text-decoration: none;
-  overflow-wrap: anywhere;
-}
-#savedViews a {
-  justify-content: space-between;
-  margin-top: 8px;
-}
-#viewSources [hidden] {
-  display: none;
-}
-#viewSources select,
-#viewSources input {
-  min-width: 0;
 }
 .view-content {
   display: flex;

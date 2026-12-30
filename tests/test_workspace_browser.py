@@ -127,16 +127,14 @@ def test_workspace_browser(tmp_path, monkeypatch):
             ).count()
             assert page.locator("#episodePick").is_hidden()
             assert not page.locator("#publish").count()
-            page.click("#annotate")
-            page.fill("#words", "temporary")
-            page.click("#confirm")
-            page.click("#edit0")
-            page.click("#deleteNote")
-            page.wait_for_selector("#discardEmpty")
-            assert not page.locator('#board [data-panel="notes"]').count()
-            page.click("#discardEmpty")
-            page.click("#confirm")
-            page.wait_for_selector("#discardEmpty", state="detached")
+            removed = "#annotate,#addNote,#viewLibrary,#viewSourcesOpen,#clone,#addPanel,#viewBindings,#saveView"
+            assert not page.locator(removed).count()
+            page.click(".ws-top .display-toggle")
+            assert (
+                page.is_visible("#pref-up")
+                and not page.locator("#pref-language").count()
+            )
+            page.keyboard.press("Escape")
             assert execute("inspect", sel)["draft"]["notes"] is None
             # Playback previews and precise seeks use separate cache entries.
             page.wait_for_selector('#photos[data-frame="0"]')
@@ -170,59 +168,56 @@ def test_workspace_browser(tmp_path, monkeypatch):
             )
             assert page.is_checked("#loop")
             assert page.locator("#speed").input_value() == "2"
-            page.click("#clone")
-            page.fill("#viewName", "QA")
-            page.click("#confirm")
+
+            # An agent prepares named layouts. The Viewer can select and adjust them.
+            def split(first, second):
+                return dict(direction="y", ratio=0.5, first=first, second=second)
+
+            def layout(previous, tree, **fields):
+                execute(
+                    "layout",
+                    dict(**sel, name="QA", previous=previous, tree=tree, **fields),
+                )
+                page.reload()
+                page.wait_for_selector("#board [data-panel=image]")
+
+            layout(0, split("image", "signal"))
+            page.select_option("#layoutPick", "QA")
+            assert not page.locator(removed).count()
 
             def saved(n):
                 playwright.expect(page.locator("#past")).to_have_text("이력 v" + str(n))
 
-            saved(1)
-            page.click('[data-panel="signal"] [title="패널 닫기"]')
-            saved(2)
-            page.click("#addPanel")
-            assert page.locator("#dir option").count() == 4
-            choices = page.locator("#newPanel option").evaluate_all(
-                "opts=>opts.map(o=>o.value)"
-            )
-            assert set(choices).isdisjoint({"notes", "streams", "scene"})
-            page.select_option("#newPanel", "signal")
-            page.select_option("#anchor", "image")
-            page.select_option("#dir", "y")
-            page.click("#confirm")
-            saved(3)
             page.drag_and_drop(
                 '[data-panel="image"] .ws-handle', '[data-panel="signal"]'
             )
-            saved(4)
+            saved(2)
             box = page.locator(".ws-grip").first.bounding_box()
             x, y = box["x"] + 2, box["y"] + 2
             page.mouse.move(x, y)
             page.mouse.down()
             page.mouse.move(x + 45, y + 45, steps=4)
             page.mouse.up()
-            saved(5)
+            saved(3)
             page.click("#past")
             page.click("#restore1")
-            saved(6)
+            saved(4)
             page.reload()
-            saved(6)
+            saved(4)
             page.click("[data-panel=signal] .compare")
             page.fill(".trace-picker input[type=search]", "grip")
             playwright.expect(page.locator(".trace-list input")).to_have_count(2)
             page.locator(".trace-list input").nth(1).check()
             page.select_option(".trace-picker select", "independent")
             page.click(".trace-picker .apply")
-            saved(7)
+            saved(5)
             legend = page.locator("[data-panel=signal] .trace-legend")
             playwright.expect(legend).to_contain_text("축별 범위")
             legend.locator("button").first.click()
-            saved(8)
-            page.click("#addPanel")
-            page.select_option("#newPanel", "signal2")
-            page.select_option("#anchor", "signal")
-            page.click("#confirm")
-            saved(9)
+            saved(6)
+            charts = execute("inspect", sel)["layouts"]["QA"][-1]["charts"]
+            layout(6, split("image", split("signal", "signal2")), charts=charts)
+            saved(7)
             # Navigation waits for both the current write and a coalesced edit.
             writes = []
             page.route(
@@ -234,9 +229,9 @@ def test_workspace_browser(tmp_path, monkeypatch):
             page.click('.ws-side a.chosen[href="#datasets"]')
             writes[0].continue_()
             page.click('.ws-item[href="#data/trial@r1"]')
-            saved(11)
+            saved(9)
             page.reload()
-            saved(11)
+            saved(9)
             playwright.expect(legend.locator("button").first).to_have_attribute(
                 "aria-pressed", "false"
             )
@@ -248,35 +243,46 @@ def test_workspace_browser(tmp_path, monkeypatch):
                 "series"
             ][0]["hidden"]
             page.click("#past")
-            page.click("#restore6")
-            saved(12)
+            page.click("#restore4")
+            saved(10)
             playwright.expect(page.locator("[data-panel=signal2]")).to_have_count(0)
             playwright.expect(legend).to_be_hidden()
-            for kind in ["caption", "subtask"]:
-                page.click("#annotate" if kind == "caption" else "#addNote")
-                page.select_option("#nt", kind)
-                page.fill("#begin", "1")
-                page.fill("#last", "3")
-                page.fill("#words", kind + " <test> Camera 설정")
-                page.click("#confirm")
-                page.wait_for_selector(".ws-entry." + kind)
-            saved(13)
+            execute(
+                "draft",
+                dict(
+                    **sel,
+                    previous=0,
+                    notes=[
+                        dict(
+                            type=kind, start=1, end=3, text=kind + " <test> Camera 설정"
+                        )
+                        for kind in ("caption", "subtask")
+                    ],
+                ),
+            )
+            layout(10, split("image", split("signal", "notes")))
+            saved(11)
+            page.click("#jump1")
             page.wait_for_selector(".ws-caption:text('caption <test>')")
+            assert not page.locator(removed + ",#edit0,#discard,#deleteNote").count()
             original = execute("inspect", sel)
-            page.click(".ws-top .display-toggle")
             for lang in ("en", "ko"):
-                page.select_option("#pref-language", lang)
-                page.wait_for_selector(f'html[lang="{lang}"] #jump1')
-                page.wait_for_selector("#displayPanel")
-                assert "Camera 설정" in page.locator("#jump1").inner_text()
+                page.click('.ws-side a[href="#settings"]')
+                page.select_option("#appearance #pref-language", lang)
+                page.wait_for_selector(
+                    f'html[lang="{lang}"] #appearance #pref-language'
+                )
                 assert page.locator("#pref-language").input_value() == lang
+                page.goto(url + "#data/trial@r1")
+                page.wait_for_selector("#jump1")
+                assert not page.locator("#pref-language").count()
+                assert "Camera 설정" in page.locator("#jump1").inner_text()
                 assert page.locator("#past").inner_text() == (
-                    "History v13" if lang == "en" else "이력 v13"
+                    "History v11" if lang == "en" else "이력 v11"
                 )
                 after = execute("inspect", sel)
                 assert after["draft"] == original["draft"]
                 assert after["layouts"] == original["layouts"]
-            page.keyboard.press("Escape")
             assert page.locator("#publish, #derive, #compose").count() == 0
             execute(
                 "derive",

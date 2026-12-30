@@ -409,8 +409,10 @@ def test_loopback_ssh(isolated):
         )
         check_browser(launcher)
         assert (
-            "Remote review"
-            in machines.request("desk", "workspace/inspect", sel)["layouts"]
+            machines.request("desk", "workspace/inspect", sel)["layouts"][
+                "Default view"
+            ][-1]["camera"]
+            == "left"
         )
         job = execute("submit", dict(**TARGET, spec=spec, queue_only=False))
         execute("disconnect", TARGET)
@@ -576,12 +578,11 @@ def check_browser(launcher):
                 lambda r: "/frame?" in r.url and "machine=desk" in r.url
             ) as res:
                 page.select_option("#camera", "left")
-            expect(page.locator("#past")).to_have_text("History v1")
+            expect(page.locator("#saved")).to_have_text("✓ Saved")
             assert res.value.status == 200 and res.value.body().startswith(b"\xff\xd8")
-            page.click("#clone")
-            page.fill("#viewName", "Remote review")
-            page.click("#confirm")
-            expect(page.locator("#past")).to_have_text("History v1")
+            assert not page.locator(
+                "#clone,#viewLibrary,#viewSourcesOpen,#annotate,#addPanel"
+            ).count()
             with page.expect_response("**/workspace/remember-view"):
                 page.check("#loop")
             page.reload()
