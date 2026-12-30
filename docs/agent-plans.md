@@ -2,16 +2,14 @@
 
 ## In the app
 
-Open **Agent**, choose a model and effort if available, then **Start conversation**. The Viewer stays interactive. Toggle **Agent** to hide the panel and keep your draft. Switching recordings clears the pending review.
+Open the chat bubble and type. Enter sends and Shift+Enter inserts a line. The model menu below the message remembers the provider, model and effort. On first use, check the displayed default. Missing saved choices require a replacement. Hide the panel to keep your message. **New chat** clears the current thread.
 
-**Send** shares the prompt, up to six recent messages and selected IDs or Viewer metadata with that provider. Answer clarifications in the thread. **New chat** clears this context. Reload to forget the in-memory threads. Review the proposed changes before applying. Check [provider access](security.md#viewer-and-agent-preferences) first.
+**Send** shares recent turns and relevant names or Viewer metadata with the selected provider. Attach up to four images or UTF-8 files with **+**, paste or drop. Only the current message includes file contents. Check [provider access](security.md#viewer-and-agent-preferences) first.
 
-- **Viewer** can adjust the current view, timeline and playback. Use **Undo** to revert.
-- Ask about the recording to see a diagram of cameras, signals and paths. Ask for [relative depth, masks, motion or features](operators.md) in a registered episode. Check the plan, start the task, then select **Show in Viewer**. Change layers or reuse a result without another inference. Use the task list after closing the panel.
-- A release requested from the Viewer targets the current episode. When the proposal omits storage, choose references or references followed by a separately reviewed ZIP. Use **Create release** for several parents.
-- **Register dataset** creates a source and its first release from catalog recordings.
-- **Create release** creates a new dataset ID from exact parents. Try “Keep seconds 14 to 16 as reach, with a 7 day idle limit.” The interval is relative to each episode and excludes the end. Keep the original data available.
-- **Store release ZIP** runs separately. Check output budget and free space. Select **Start in background** only for the reviewed operation. Use **View progress** for status and cancellation.
+- In Viewer, ask about signals, change playback or request [depth, masks, motion or features](operators.md). Review changes before applying. **Undo** reverts a preview. Reuse computed results without running inference again.
+- Ask to release the current episode. Mention the annotation draft explicitly to publish it. Review the draft notice before approving.
+- Outside Viewer, name recordings to register or releases to combine on the current owner. Try “Use seconds 14 to 16 of raw@r1 for reach and keep it for 7 days.” The end is exclusive. Supply more specific names if the candidate list is ambiguous.
+- Review exact inputs and costs before **Start in background**. ZIP storage requires separate review. **View progress** shows status and cancellation.
 
 ## From an external agent
 
@@ -50,5 +48,7 @@ Reference releases reuse media. ZIP creation decodes and compresses on the owner
 ```json
 {"selection":{"provider":"codex","model":"MODEL_ID"},"scope":"derive","inputs":["raw@r1"],"prompt":"Use seconds 14 to 16 as reach"}
 ```
+
+For automatic routing use `"scope":"auto"` and supply `"candidates":{"recordings":[{"id":"clip","title":"Clip"}],"releases":[{"id":"raw@r1","title":"Raw","can_zip":false}]}`. Limit each list to ten. Optional `attachments` entries have `name`, `kind` (`text` or `image`) and `data` (UTF-8 text up to 24 KB or base64 image). Use stdin for private requests. No file paths.
 
 Handle `clarify` with optional `choices` by asking the user. Pass up to six `history` entries with `role` (user or assistant) and `text`. Treat `answer` and optional `diagram` as read-only. Inspect `operation` and `request` before planning. A Viewer proposal is a display change, never a data operation. Use [live control](live-viewer.md) for external Viewer clients.

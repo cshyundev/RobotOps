@@ -7,7 +7,7 @@ For planned background work, use [Agent or data_operation](agent-plans.md). The 
 ## From source to subset
 
 1. Choose one owner. Verify all parents live. Keep machine, owner UUID, release ID and digest together. All sources must share one OS device identity. Separate mounts can differ. No automatic transfers.
-2. Use **Datasets → Create release**, `workspace derive` or MCP `workspace_edit` with action `derive`. Set `previous` to the current dataset version when updating a derived dataset.
+2. Use [chat](agent-plans.md), `workspace derive` or MCP `workspace_edit` with action `derive`. Set `previous` to the current dataset version when updating a derived dataset.
 3. Windows are relative to each episode's first timestamp, end exclusive. Require increasing clocks and at least one selected row per episode. Nested windows preserve absolute bounds. Annotation rows are inclusive and clipped.
 
 ```sh

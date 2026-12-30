@@ -21,7 +21,7 @@ Keep one `RobotOps.app` at its current path. Quit and finish jobs using the bund
 | Open in Browser | ⌘B | Open the current local Viewer or Workspace URL in the default browser. |
 | Quit | ⌘Q | Close the window and stop its local server. Closing the last window also quits. |
 
-Go to **Datasets** and open a registered recording. Ask an agent to register new sources or use **Register from catalog** to select recordings already known to this machine. Keep the app running and the browser address private. See [viewer controls](../docs/viewer.md).
+Go to **Datasets** and open a registered recording. Ask an agent to register new sources or choose **Add folder** to register a local dataset. Keep the app running and the browser address private. See [viewer controls](../docs/viewer.md).
 
 ## Results
 

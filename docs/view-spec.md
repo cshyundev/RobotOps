@@ -37,7 +37,7 @@ Example `view.json` with placeholder IDs
 
 ## Agent selection
 
-Use **Agent** on the controller. Choose a provider, exact model and optional effort. Use [**Start conversation**](agent-plans.md) to discuss the recording and review changes. **Copy context** copies JSON with the current route, machine, row, bindings and preference for manual handoff. Inspect before sharing. No credentials, media or loopback URL are needed. Saving a preference does not start a model or change another client's settings.
+Open [chat](agent-plans.md) to discuss the recording and review changes. Expand the model menu to change the provider, model or effort. **Copy context** copies JSON with the current route, machine, row, bindings and preference for manual handoff. Inspect before sharing. No credentials, media or loopback URL are needed. Saving a preference does not start a model or change another client's settings.
 
 ```sh
 robotctl assistant list --provider codex
