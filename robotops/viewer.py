@@ -157,6 +157,7 @@ def _metadata(e):
         cameras=list(e.cameras),
         streams=[v.preview() for v in getattr(e, "streams", {}).values()],
         cloud=e.meta.get("cloud"),
+        cloud_parts=e.meta.get("cloud_parts", []),
         point_count=e.meta.get("point_count"),
         calibration=calibration(e),
         hands=hand_rigs(e),

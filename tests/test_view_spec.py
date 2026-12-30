@@ -46,6 +46,37 @@ def sources(tmp_path, monkeypatch):
     ]
 
 
+def test_component_style_scope(sources):
+    path = dict(panel="scene", kind="path", name="slam/trajectory", width=2)
+    spec = dict(
+        sources=sources,
+        tree=dict(direction="x", ratio=0.5, first="scene", second="scene2"),
+        styles=[
+            path,
+            dict(path, panel="scene2", width=5),
+            dict(panel="scene2", kind="world", up="y"),
+            dict(panel="signal", kind="trace", name="model/score", color="#102030"),
+        ],
+    )
+    ws("view-save", dict(view="dual", title="Dual", previous=0, spec=spec))
+    result = ws("view-get", dict(view="dual"))["spec"]["styles"]
+    assert [(s["panel"], s["width"]) for s in result[:2]] == [
+        ("scene", 2),
+        ("scene2", 5),
+    ]
+    for invalid in [
+        path,
+        dict(path, panel="signal"),
+        dict(path, name="missing"),
+        dict(path, width=11),
+        dict(path, grid=True),
+        dict(path, color="red"),
+        dict(panel="signal", kind="trace", name="model/score", axis=1),
+    ]:
+        with pytest.raises(ValueError):
+            ws("view-check", dict(spec, styles=[path, invalid]))
+
+
 def test_overlay(sources, tmp_path):
     spec = dict(
         sources=sources,

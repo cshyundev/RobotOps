@@ -49,7 +49,38 @@ def _layout_fields(ep):
         for name, arr in ep.arrays.items()
         if arr.ndim in (1, 2, 3) and len(arr) == len(ep) and arr[0].size <= 128
     }
-    return len(ep), frozenset(ep.cameras), frozenset(getattr(ep, "streams", {})), axes
+    streams = getattr(ep, "streams", {})
+    clouds = {c["name"] for c in ep.meta.get("cloud_parts", [])}
+    if not clouds and ep.meta.get("cloud"):
+        clouds.add("map")
+    clouds.update(
+        "stream:" + k for k, v in streams.items() if v.spec.type == "point_cloud"
+    )
+    targets = {
+        "cloud": clouds,
+        "path": frozenset(ep.paths),
+        "hand": {
+            name
+            for name in ep.paths
+            if name in ("leftHand", "rightHand") and "ego" in ep.cameras
+        },
+        "skeleton": {k for k, v in streams.items() if v.spec.type == "skeleton"},
+    }
+    return len(ep), frozenset(ep.cameras), frozenset(streams), axes, targets
+
+
+def check_styles(styles, cameras, axes, targets):
+    for item in styles:
+        if item.kind == "world":
+            continue
+        if item.kind == "trace":
+            valid = item.axis < axes.get(item.name, 0)
+        elif item.kind == "camera":
+            valid = item.name in cameras
+        else:
+            valid = item.name in targets[item.kind]
+        if not valid:
+            raise ValueError(f"Unknown {item.kind} component: {item.name}")
 
 
 def registration_spec(q):
@@ -537,8 +568,15 @@ class Store:
         }
         if q.signal is not None:
             traces.add((q.signal, q.axis))
-        if traces or q.camera is not None or q.stream is not None or q.reference:
-            length, cameras, streams, axes = self.layout_fields(q)
+        if (
+            q.styles
+            or traces
+            or q.camera is not None
+            or q.stream is not None
+            or q.reference
+        ):
+            length, cameras, streams, axes, targets = self.layout_fields(q)
+            check_styles(q.styles, cameras, axes, targets)
             if (
                 q.stream is not None and q.stream not in streams
             ) or q.reference >= length:

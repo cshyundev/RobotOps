@@ -18,7 +18,7 @@ _lock = threading.Lock()
 
 def _check(store, spec):
     ep, scopes, meta = view_sources.resolve(store, spec)
-    frames, cameras, streams, axes = workspace._layout_fields(ep)
+    frames, cameras, streams, axes, targets = workspace._layout_fields(ep)
     cameras = cameras.union(ep.view_cameras)
     axes = {
         k + " Δs" if k.startswith("capture_ts_ns.") else k: v
@@ -29,7 +29,7 @@ def _check(store, spec):
     if cameras:
         panels.append("image")
     if ep.paths or ep.robot or ep.meta.get("cloud") or streams or cameras:
-        panels.append("scene")
+        panels.extend(["scene", "scene2"])
     if axes:
         panels.extend(["signal", "signal2", "signal3"])
     if streams:
@@ -48,6 +48,9 @@ def _check(store, spec):
         check(spec.tree)
     if spec.camera not in (None, "*") and spec.camera not in cameras:
         raise ValueError("Unknown camera")
+    workspace.check_styles(spec.styles, cameras, axes, targets)
+    if any(s.panel not in panels for s in spec.styles):
+        raise ValueError("Unavailable panel for style")
     for chart in spec.charts.values():
         for trace in chart.series:
             if trace.axis >= axes.get(trace.signal, 0):
@@ -62,6 +65,7 @@ def _check(store, spec):
             cameras=sorted(cameras),
             signals=axes,
             paths=list(ep.paths),
+            components={k: sorted(v) for k, v in targets.items() if v},
         ),
     )
 

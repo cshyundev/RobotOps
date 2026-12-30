@@ -185,6 +185,11 @@ def resolve(store, spec):
     ep.arrays = dict(base.arrays)
     ep.paths = dict(base.paths)
     ep.meta = dict(base.meta)
+    # Retain source boundaries without duplicating the preview positions.
+    chunks = []
+    if ep.meta.get("cloud"):
+        chunks.append(dict(name=ref, count=len(ep.meta["cloud"])))
+    ep.meta["cloud_parts"] = chunks
     if items and first.source.kind == "artifact":
         ep.arrays = {f"{ref}/{k}": v for k, v in ep.arrays.items()}
         ep.paths = {f"{ref}/{k}": v for k, v in ep.paths.items()}
@@ -197,6 +202,7 @@ def resolve(store, spec):
                 "Confirm a common coordinate frame and scale before overlaying 3D results"
             )
         if cloud and b.world:
+            chunks.append(dict(name=b.alias, count=len(cloud)))
             ep.meta["cloud"] = [*(ep.meta.get("cloud") or []), *cloud]
             ep.meta["point_count"] = len(ep.meta["cloud"])
         if side.clock == "static":

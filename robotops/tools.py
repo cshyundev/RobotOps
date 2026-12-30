@@ -31,7 +31,7 @@ def viewer_control(
     expected_revision: StrictInt | None = None,
     request: dict | None = None,
 ):
-    """Local display only. List, then inspect by viewer. Pass viewer + expected_revision for all other actions. Seek {frame} or {time}, play/playback {start,end,loop,speed}, patch {tree,charts,camera,layers}, apply ViewSpec, derived {result,display:side|overlay}, undo. Capture returns an image, only on request. Reinspect on conflict."""
+    """Local display only. List, then inspect by viewer. Pass viewer + expected_revision for all other actions. Seek {frame} or {time}, play/playback {start,end,loop,speed}, patch {tree,charts,camera,layers,styles:[{panel,kind,name,axis,color,...}]}. Inspect paths, components, signals and display first. scene2 is independent. For world omit name. A target alone resets its style. Use apply with a checked ViewSpec for new sources. Other actions include derived {result,display:side|overlay}, undo. Capture returns an image, only on request. Reinspect on conflict."""
     from .live_viewer import execute, jpeg
 
     result = execute(action, viewer, expected_revision, request)

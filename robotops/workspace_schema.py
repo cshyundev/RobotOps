@@ -2,7 +2,14 @@
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    model_serializer,
+    model_validator,
+)
 
 from .usage_store import Query as UsageQuery
 
@@ -13,6 +20,7 @@ Row = Annotated[int, Field(ge=0)]
 Panel = Literal[
     "image",
     "scene",
+    "scene2",
     "signal",
     "signal2",
     "signal3",
@@ -211,6 +219,84 @@ class Chart(Request):
         return self
 
 
+RGB = Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")]
+
+
+class ComponentStyle(Request):
+    """One sparse override on a named component in one panel."""
+
+    panel: Literal["scene", "scene2", "image", "signal", "signal2", "signal3"]
+    kind: Literal["world", "cloud", "path", "skeleton", "hand", "camera", "trace"]
+    name: str = Field(default="", max_length=512)
+    axis: Row = 0
+    visible: bool | None = None
+    up: Literal["auto", "z", "y", "down"] | None = None
+    grid: bool | None = None
+    axes: bool | None = None
+    origin: Literal["center", "zero"] | None = None
+    color: RGB | Literal["auto"] | None = None
+    point: RGB | Literal["auto"] | None = None
+    size: int | None = Field(default=None, ge=1, le=24)
+    opacity: float | None = Field(default=None, ge=0, le=1)
+    width: float | None = Field(default=None, ge=1, le=10)
+    trail: Literal["0", "30", "90", "all"] | None = None
+    mode: Literal["off", "wire", "image"] | None = None
+    depth: int | None = Field(default=None, ge=5, le=100)
+    overlay: bool | None = None
+    skeleton: bool | None = None
+    yaw: float | None = Field(default=None, ge=-10000, le=10000)
+    pitch: float | None = Field(default=None, ge=-1.48, le=1.48)
+    zoom: float | None = Field(default=None, ge=0.1, le=5)
+
+    @model_serializer(mode="wrap")
+    def sparse(self, handler):
+        # Keep layout histories and agent context proportional to actual edits.
+        return {k: v for k, v in handler(self).items() if v is not None}
+
+    @model_validator(mode="after")
+    def compatible(self):
+        spatial = self.panel in ("scene", "scene2")
+        allowed = {
+            "world": {"up", "grid", "axes", "origin"}
+            | ({"yaw", "pitch", "zoom"} if self.panel == "scene2" else set()),
+            "cloud": {"visible", "size", "color", "opacity"},
+            "path": {"visible", "color", "point", "size", "width", "trail"},
+            "hand": {"visible", "color", "point", "size"},
+            "skeleton": {"visible", "color", "point", "size"},
+            "camera": {"depth", "mode"}
+            if spatial
+            else {"overlay", "skeleton", "trail"},
+            "trace": {"color", "width"},
+        }[self.kind]
+        if (
+            (self.panel.startswith("signal") != (self.kind == "trace"))
+            or (self.panel == "image" and self.kind != "camera")
+            or ((self.kind == "world") != (self.name == ""))
+            or (self.axis and self.kind != "trace")
+        ):
+            raise ValueError("Incompatible component target")
+        fields = set(self.model_dump(exclude_none=True)) - {
+            "name",
+            "axis",
+            "panel",
+            "kind",
+        }
+        if not fields <= allowed:
+            raise ValueError("Unsupported style for this component")
+        return self
+
+
+def unique_styles(items):
+    if len({(s.panel, s.kind, s.name, s.axis) for s in items}) != len(items):
+        raise ValueError("Duplicate component target")
+    return items
+
+
+Styles = Annotated[
+    list[ComponentStyle], Field(max_length=256), AfterValidator(unique_styles)
+]
+
+
 class Layout(Selection):
     """Save a named layout using the current revision as an optimistic lock."""
 
@@ -219,6 +305,7 @@ class Layout(Selection):
     stream: str | None = None
     reference: Row = 0
     tree: Split | Panel
+    styles: Styles = Field(default_factory=list)
     charts: dict[Literal["signal", "signal2", "signal3"], Chart] = Field(
         default_factory=dict
     )
@@ -450,6 +537,7 @@ class ViewSpec(Request):
     version: Literal[1] = 1
     sources: list[Binding] = Field(min_length=1, max_length=8)
     tree: Branch | Leaf | None = None
+    styles: Styles = Field(default_factory=list)
     charts: dict[Literal["signal", "signal2", "signal3"], Chart] = Field(
         default_factory=dict
     )

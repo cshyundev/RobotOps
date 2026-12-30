@@ -11,6 +11,7 @@ from .workspace_schema import (
     PlotRange,
     Request,
     Row,
+    Styles,
     TaskId,
     ViewSpec,
 )
@@ -68,6 +69,7 @@ class Layer(Request):
 
 
 class Patch(Request):
+    styles: Styles | None = None
     tree: Branch | Leaf | None = None
     camera: str | None = None
     charts: dict[ChartId, Chart] | None = None

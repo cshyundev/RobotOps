@@ -30,7 +30,7 @@ GROUPS = {
         "doctor": "Inspect installation, paths and models",
         "selftest": "Test in a temporary workspace",
         "view": "Open recordings in the local viewer",
-        "preferences": "Read or change display and language settings",
+        "preferences": "Change language or legacy display defaults. Use viewer patch for components",
     },
     "Data management": {
         "artifact": "Manage central artifacts and provenance",
