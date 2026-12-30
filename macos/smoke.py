@@ -82,6 +82,9 @@ def check(app):
                         pass
                 except ConnectionRefusedError:
                     break
+                except ConnectionResetError:
+                    # A connection can race shutdown. Still require a refusal.
+                    pass
                 if time.monotonic() > deadline:
                     raise RuntimeError(f"Orphaned server on port {endpoint.port}")
                 time.sleep(0.1)
