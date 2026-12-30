@@ -8,7 +8,7 @@ See [video build and distribution checks](licensing.md) before installing from s
 
 | Concern | Source of truth |
 | --- | --- |
-| CLI and generated desktop forms | `cli_parser.py` defines arguments, `cli_help.py` describes them, `cli.py` dispatches, `cli_jobs.py` handles queue commands and `cli_output.py` formats shared output |
+| CLI and generated Docs | `cli_parser.py` defines arguments, `cli_help.py` describes them, `cli.py` dispatches, `cli_jobs.py` handles queue commands and `cli_output.py` formats shared output |
 | Agent instructions | `agent_setup.py` generates project blocks, `tools.py` exposes MCP contracts and [agent workflows](agent-workflows.md) routes tasks |
 | Usage | `usage_capture.py` measures tools, `usage_providers.py` imports model events, `usage_store.py` persists counters |
 | Job evidence | `evidence.py` validates the recorded job, `receipts.py` encodes v1 data, `lineage.py` manages local files, `receipt_http.py` handles opt-in registry publication |
@@ -65,6 +65,6 @@ See [macOS](../macos/README.md) for application packaging. Build a wheel with `u
 ## Display and language
 
 - `robotops/preferences.py` defines the local CLI and HTTP preference contract. Keep browser updates on the local authenticated session and out of SSH, layout revisions and dataset release payloads. Add constrained fields and defaults here before extending `frontend/src/preferences.ts`. Keep `DisplayPreferences` in sync.
-- `frontend/src/locale.ts` owns the English UI keys, Korean dictionary and presentation of generated diagnostics. Mark dynamic labels with `ui()`. Translate static markup before data loads. Never pass user text, paths, IDs, layout names, captions, signal names, report payloads or annotation drafts through UI lookup. Reuse `ops.label` for native Operations controls.
+- `frontend/src/locale.ts` owns the English UI keys, Korean dictionary and presentation of generated diagnostics. Mark dynamic labels with `ui()`. Translate static markup before data loads. Never pass user text, paths, IDs, layout names, captions, signal names, report payloads or annotation drafts through UI lookup.
 - Offline templates select `⟦English‖한국어⟧` labels through `report_ui.template` before inserting data. Use `@localized` for a consistent locale during report rendering. Keep labels separate from the JSON evidence.
 - Exercise both languages, source immutability, session access checks and the optional accelerated renderer. A display preference must never modify the raw geometry, calibration or projected pixel positions.

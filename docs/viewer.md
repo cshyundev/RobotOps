@@ -2,8 +2,8 @@
 
 | Goal | Action |
 | --- | --- |
-| Direct review | **Datasets → Browse recordings** opens the local catalog. Mac **⌘O** opens a file or folder temporarily. **⌘L** or `./robotctl view` opens the catalog. Register a local source with `./robotctl add session /absolute/path`. |
-| Persistent review | Mac **⌘3** or `./robotctl view --workspace` → **Datasets → Register from catalog**. Choose the owner first. Opening a dataset checks its sources. |
+| Direct review | `./robotctl view` opens the local catalog for direct review. Register a local source with `./robotctl add session /absolute/path`. |
+| Persistent review | Mac app or `./robotctl view --workspace` → **Datasets → Register from catalog**. Choose the owner first. Opening a dataset checks its sources. |
 | Navigation | Select a parent in the top path, e.g. **Projects → project → Reports → report**. Use browser history or Mac **⌘[** and **⌘]** to retrace a search or a jump between projects and datasets. |
 | Browser | **⌘B** opens the active view. Keep the app running. The full loopback URL is private and changes after restart. |
 | Compare results | From a recording choose **Sources**, from a run use **Combine results**, or open a file or report with **Viewer**. Choose the time alignment and confirm shared coordinates before layering 3D outputs. **Save view** stores a revision. Reopen under **Projects / Datasets → Views** on the owner. [ViewSpec](view-spec.md) |

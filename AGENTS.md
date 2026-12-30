@@ -24,12 +24,12 @@
 
 | Area | Preserve | Verify |
 | --- | --- | --- |
-| Python / CLI | Python owns validation, adapters, jobs, models and HTTP. Base install works without Rust, Node, GPU or weights. Keep CLI authoritative, argparse and command guide in sync. JSON on stdout, diagnostics on stderr. GUI uses argument arrays and confirms consequential actions. No viewer command execution. | Ruff, pytest, isolated CPU selftest, affected CLI/routes, `commands` and generated Mac form |
+| Python / CLI | Python owns validation, adapters, jobs, models and HTTP. Base install works without Rust, Node, GPU or weights. Keep CLI authoritative, argparse and command guide in sync. JSON on stdout, diagnostics on stderr. GUI uses argument arrays and confirms consequential actions. No viewer command execution. | Ruff, pytest, isolated CPU selftest, affected CLI/routes, `commands` and read-only Settings → Docs |
 | Data | Source IDs, order, clocks, integer origins, precision, missing values, axes, lens models and cache identity. Reproject the displayed row only. Never infer missing extrinsics. Preserve snapshots, hashes and audit checks. Document recovery for invalidated data. | Output parity, unchanged inputs |
 | TypeScript | Edit `frontend/src` and `frontend/templates`. Live markup/CSS in `robotops/web`. Commit regenerated assets. Preserve Three.js license, offline reports, loopback and CSP. Avoid type suppression. | Locked install, strict types, build, asset check, Chromium and offline reports |
 | Rust | Optional measured bottlenecks only. Narrow PyO3 boundary, validate dimensions and sizes, release GIL during independent work. Maintain Python fallback. | Cargo fmt, tests, Clippy, compiled import, Python parity, clean fallback install |
 | Performance | Same inputs and settings, end-to-end cost including copies | Output parity, sample count, cache conditions, latency distribution and memory |
-| macOS | Swift owns windows, file selection, downloads and child lifetimes. Keep signed bundle immutable. For local delivery run `python macos/build.py --install --rust` (omit `--rust` if unavailable). Keep one stable installed app, same directory and state. Remove disposable test bundles. | Signature, Finder launch, workspace, open, restart, quit, server cleanup, Operations in disposable queue |
+| macOS | Swift owns the window, downloads and child lifetimes. Keep Models and read-only Docs in workspace Settings. Keep signed bundle immutable. For local delivery run `python macos/build.py --install --rust` (omit `--rust` if unavailable). Keep one stable installed app, same directory and state. Remove disposable test bundles. | Signature, Finder launch, workspace, navigation, quit, server cleanup, Settings and MCP in disposable state |
 
 ## Licensing
 
