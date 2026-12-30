@@ -133,7 +133,14 @@ def test_projection_switch_and_frame_alignment(browser, tmp_path):
         assert page.locator("#review").inner_text() == "Review"
         scene_data = "JSON.stringify([e.paths,e.calibration,e.labels,e.signals])"
         original = page.evaluate(scene_data)
-        page.click(".display-toggle")
+        page.click("[data-panel=image] .panel-title")
+        page.select_option("#componentPick", label="Camera · pin")
+        page.uncheck("#pref-overlay")
+        assert page.evaluate("photos.map(p=>p.canvas.hidden)") == [True, True, False]
+        assert page.evaluate("lenses[0].obj.group.visible")
+        page.click(".pref-reset")
+        assert page.evaluate("photos.map(p=>p.canvas.hidden)") == [False, True, False]
+        page.click("[data-panel=scene] .panel-title")
         page.check("#pref-axes")
         page.uncheck("#pref-grid")
         for up, vector in [("y", [0, 1, 0]), ("down", [0, -1, 0]), ("z", [0, 0, 1])]:
@@ -145,27 +152,28 @@ def test_projection_switch_and_frame_alignment(browser, tmp_path):
         assert page.evaluate(
             "world.children.some(x=>x instanceof THREE.GridHelper && !x.visible)"
         )
-        for key in ("line", "point", "trace-0"):
+        page.select_option("#componentPick", label="Trajectory · xyz")
+        for key in ("color", "point"):
             page.locator("#pref-" + key).evaluate("""el=>{
               el.value='#fa2288';
               for(const type of ['input','change'])el.dispatchEvent(new Event(type));
             }""")
-        page.wait_for_selector(".pref-status:text('Saved locally')")
         assert page.evaluate("dots[0][0].material.color.getHexString()") == "fa2288"
-        assert page.evaluate(
-            "world.children.some(x=>x.type==='LineSegments' && x.material.color.getHexString()==='fa2288')"
+        assert (
+            page.evaluate(
+                "scene.getObjectByName('xyz').material.uniforms.tint.value.getHexString()"
+            )
+            == "fa2288"
         )
-        assert page.evaluate("appearance.traces[0]") == "#fa2288"
+        assert page.evaluate("appearance.traces[0]") != "#fa2288"
         assert page.evaluate(scene_data) == original
         page.reload()
         page.wait_for_selector('#photos[data-frame="1"]')
         assert page.evaluate("dots[0][0].material.color.getHexString()") == "fa2288"
-        page.click(".display-toggle")
+        page.click("[data-panel=scene] .panel-title")
         page.click(".pref-reset")
-        page.wait_for_selector(".pref-status:text('Saved locally')")
-        assert page.evaluate(
-            "appearance.up==='auto' && appearance.grid && !appearance.axes"
-        )
+        assert page.evaluate("Components.get('scene','world').up===undefined")
+        assert page.evaluate("dots[0][0].material.color.getHexString()") == "fa2288"
         assert page.evaluate(scene_data) == original
         page.keyboard.press("Escape")
         assert (

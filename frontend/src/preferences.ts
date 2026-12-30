@@ -1,293 +1,505 @@
-// This panel stays outside the dataset layout and always writes to the local host.
+// One sparse override per (panel, kind, source, axis). Stored data never changes.
+namespace Components {
+  export type Scene = "scene" | "scene2";
+  type Kind =
+    | "world"
+    | "cloud"
+    | "path"
+    | "hand"
+    | "skeleton"
+    | "camera"
+    | "trace";
+  export type Target = {
+    panel: Dock.Panel;
+    kind: Kind;
+    name?: string;
+    axis?: number;
+  };
+  export type Style = Target & {
+    visible?: boolean;
+    up?: DisplayPreferences["up"];
+    axes?: boolean;
+    grid?: boolean;
+    origin?: "zero" | "center";
+    color?: string;
+    point?: string;
+    size?: number;
+    opacity?: number;
+    width?: number;
+    trail?: string;
+    mode?: string;
+    depth?: number;
+    overlay?: boolean;
+    skeleton?: boolean;
+    yaw?: number;
+    pitch?: number;
+    zoom?: number;
+  };
+  const styles = new Map<string, Style>();
+  const key = (item: Target) =>
+    JSON.stringify([item.panel, item.kind, item.name ?? "", item.axis ?? 0]);
+  export const settings = () => [...styles.values()];
+  export const get = (panel: Dock.Panel, kind: Kind, name = "", axis = 0) =>
+    styles.get(key({ panel, kind, name, axis })) ??
+    ({ panel, kind, name, axis } as Style);
+  export const color = (value: string | undefined, base: string) =>
+    !value || value === "auto" ? base : value;
+  export function clouds(ep: Episode) {
+    if (!ep.cloud?.length) return [];
+    return ep.cloud_parts?.length
+      ? ep.cloud_parts
+      : [{ name: "map", count: ep.cloud.length }];
+  }
+  export const cloudStream = (s: Streams.Stream) => "stream:" + s.name;
+  export function available(ep: Episode) {
+    return {
+      cloud: [
+        ...clouds(ep).map((v) => v.name),
+        ...(ep.streams ?? [])
+          .filter((s) => s.type === "point_cloud")
+          .map(cloudStream),
+      ],
+      hand: ep.hands.map((v) => v.root),
+      skeleton: (ep.streams ?? [])
+        .filter((s) => s.type === "skeleton")
+        .map((s) => s.name),
+      camera: ep.calibration.items.map((c) => c.name),
+    };
+  }
+  export function validate(items: Style[], panels: Dock.Panel[]) {
+    const ep = current(),
+      names = available(ep);
+    for (const s of items) {
+      const name = s.name ?? "";
+      if (
+        !panels.includes(s.panel) ||
+        !(
+          s.kind === "world" ||
+          (s.kind === "trace"
+            ? (Signals.dimensions()[name] ?? 0) > (s.axis ?? 0)
+            : s.kind === "path"
+              ? Object.hasOwn(ep.paths, name)
+              : s.kind === "camera" && s.panel === "image"
+                ? ep.cameras.includes(name)
+                : names[s.kind].includes(name))
+        )
+      )
+        throw Error("Unknown component in this view");
+    }
+  }
+  export function patch(items: Style[], restore = false) {
+    const next = restore ? new Map<string, Style>() : new Map(styles);
+    for (const item of items) {
+      const id = key(item);
+      const values = Object.fromEntries(
+        Object.entries(item).filter(([, v]) => v != null),
+      );
+      if (
+        Object.keys(values).every((k) =>
+          ["kind", "panel", "name", "axis"].includes(k),
+        )
+      )
+        next.delete(id);
+      else next.set(id, { ...next.get(id), ...values } as Style);
+    }
+    if (next.size > 256) throw Error("Too many styled components");
+    styles.clear();
+    next.forEach((v, k) => styles.set(k, v));
+  }
+  const storage = () =>
+    "robotops.styles:" +
+    JSON.stringify([remoteMachine, current().id, current().revision]);
+  export function load(ep: Episode) {
+    Preferences.collapse();
+    styles.clear();
+    if (ep.workspace) return;
+    try {
+      const value = sessionStorage.getItem(storage());
+      if (value) {
+        patch(JSON.parse(value), true);
+        return;
+      }
+    } catch {
+      /* local tab storage may be disabled */
+    }
+    patch(ep.view_info?.spec.styles ?? [], true);
+  }
+  export function save() {
+    if (Live.temporary()) return;
+    if (current().workspace)
+      document.dispatchEvent(new Event("signal-settings"));
+    else
+      try {
+        sessionStorage.setItem(storage(), JSON.stringify(settings()));
+      } catch {
+        /* in memory */
+      }
+  }
+  export function refresh() {
+    Signals.recolor();
+    restyleScene();
+  }
+  export function options(panel: Dock.Panel): Target[] {
+    if (!e) return [];
+    const ep = current(),
+      names = available(ep);
+    if (panel === "image")
+      return photos
+        .filter((p) => canOverlay(ep, p.name))
+        .map((p) => ({ panel, kind: "camera", name: p.name }));
+    if (panel === "scene" || panel === "scene2") {
+      const layer = (kind: Kind, list: string[]): Target[] =>
+        list.map((name) => ({ panel, kind, name }));
+      return [
+        { panel, kind: "world" },
+        ...layer("cloud", names.cloud),
+        ...layer("path", Object.keys(ep.paths)),
+        ...layer("hand", names.hand),
+        ...layer("skeleton", names.skeleton),
+        ...layer("camera", names.camera),
+      ];
+    }
+    if (panel === "signal" || panel === "signal2" || panel === "signal3")
+      return (Signals.settings()[panel]?.series ?? []).map((s) => ({
+        panel,
+        kind: "trace",
+        name: s.signal,
+        axis: s.axis,
+      }));
+    return [];
+  }
+  export function selectable(element: HTMLElement, target: Target) {
+    element.classList.add("component-label");
+    element.tabIndex = 0;
+    element.setAttribute("role", "button");
+    element.onpointerdown = (ev) => ev.stopPropagation();
+    element.onclick = (ev) => {
+      ev.stopPropagation();
+      Preferences.select(target);
+    };
+    element.onkeydown = (ev) => {
+      if (ev.key === "Enter" || ev.key === " ") {
+        ev.preventDefault();
+        ev.stopPropagation();
+        element.click();
+      }
+    };
+  }
+}
+
+// Language belongs to this installation. The Inspector edits one selected target.
 namespace Preferences {
   export let canReload = () => true;
-  export const button = `<button class="display-toggle" title="${ui("Display settings")}" aria-label="${ui("Display settings")}" aria-controls="displayPanel" aria-expanded="false"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 5h5m4 0h7M2 15h9m4 0h3"/><circle cx="9" cy="5" r="2.3"/><circle cx="13" cy="15" r="2.3"/></svg>${isKorean ? "화면" : "Display"}</button>`;
-  document.querySelector("header")!.insertAdjacentHTML("beforeend", button);
-  const panel = el("section");
-  panel.id = "displayPanel";
-  panel.setAttribute("aria-label", ui("Display settings"));
-  panel.hidden = true;
-  document.body.append(panel);
-  const heading = el("div", undefined, "pref-head"),
-    close = el("button", "×");
-  close.ariaLabel = ui("Close");
-  heading.append(el("strong", ui("Display settings")), close);
-  const status = el("small", undefined, "pref-status");
-  status.setAttribute("role", "status");
-  panel.append(heading);
-  let opener: HTMLElement | null = null;
+  const tr = (en: string, ko: string) => (isKorean ? ko : en);
   export function embed(root: HTMLElement, signal: AbortSignal) {
-    if (!panel.hidden) show(false);
-    heading.after(general);
-    root.append(panel);
-    panel.hidden = false;
-    signal.addEventListener(
-      "abort",
-      () => {
-        panel.hidden = true;
-        general.remove();
-        document.body.append(panel);
-      },
-      { once: true },
+    const language = el("select"),
+      group = el("div", undefined, "pref-group"),
+      label = el("label", ui("Language")),
+      status = el("small");
+    language.id = "pref-language";
+    language.add(new Option("English", "en"));
+    language.add(new Option("한국어", "ko"));
+    language.value = appearance.language;
+    label.append(language);
+    group.append(
+      label,
+      el(
+        "p",
+        ui("Language changes reload the view. Recorded text stays unchanged."),
+      ),
+      status,
     );
-  }
-  export function collapse() {
-    if (panel.parentElement === document.body && !panel.hidden) show(false);
-  }
-  function show(open: boolean) {
-    panel.hidden = !open;
-    document.body.classList.toggle("preferences-open", open);
-    document
-      .querySelectorAll(".display-toggle")
-      .forEach((b) => b.setAttribute("aria-expanded", String(open)));
-    if (open) close.focus();
-    else opener?.focus();
-    window.dispatchEvent(new Event("resize"));
-  }
-  document.addEventListener("click", (ev) => {
-    const b = (ev.target as Element).closest<HTMLElement>(".display-toggle");
-    if (b) {
-      if (panel.hidden) Assistant.collapse();
-      opener = b;
-      show(panel.hidden);
-    }
-  });
-  close.onclick = () => show(false);
-  document.addEventListener("keydown", (ev) => {
-    if (
-      panel.parentElement === document.body &&
-      !panel.hidden &&
-      ev.key === "Escape" &&
-      !document.querySelector("dialog[open]")
-    )
-      show(false);
-  });
-
-  // Send only the edited properties. Serializing prevents a slow request from
-  // overwriting the most recent color, including while a language reload waits.
-  let queue = Promise.resolve(),
-    revision = 0;
-  const dirty = new Set<keyof DisplayPreferences>();
-  function save(...keys: (keyof DisplayPreferences)[]) {
-    keys.forEach((key) => dirty.add(key));
-    const serial = ++revision;
-    status.textContent = ui("Saving…");
-    queue = queue
-      .then(async () => {
-        if (serial !== revision) return;
-        const patch = Object.fromEntries(
-          [...dirty].map((k) => [k, appearance[k]]),
-        );
-        const r = await fetch("preferences", {
+    root.append(group);
+    language.onchange = async () => {
+      if (!canReload()) {
+        language.value = appearance.language;
+        status.textContent = ui("Saving. Try again when complete.");
+        return;
+      }
+      language.disabled = true;
+      try {
+        const reply = await fetch("preferences", {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
             "X-RobotOps-Workspace": "1",
           },
-          body: JSON.stringify(patch),
-          keepalive: true,
+          body: JSON.stringify({ language: language.value }),
+          signal,
         });
-        if (!r.ok) throw Error();
-        if (serial !== revision) return;
-        dirty.clear();
-        status.textContent = ui("Saved locally");
-        if ("language" in patch) location.reload();
-      })
-      .catch(() => {
-        if (serial !== revision) return;
-        status.textContent = ui("Save failed. Try again.");
+        if (!reply.ok) throw Error();
+        location.reload();
+      } catch {
         language.disabled = false;
-        language.value = appearance.language =
-          document.documentElement.lang === "ko" ? "ko" : "en";
-        dirty.delete("language");
-      });
-  }
-
-  // Reusable sections and labeled controls for additional viewer preferences.
-  function group(title: string) {
-    const box = el("div", undefined, "pref-group");
-    box.append(el("h3", title));
-    panel.append(box);
-    return box;
-  }
-  function row(parent: HTMLElement, title: string, field: HTMLElement) {
-    const label = el("label", title);
-    label.append(field);
-    parent.append(label);
-  }
-  function select<K extends "language" | "up">(
-    parent: HTMLElement,
-    key: K,
-    title: string,
-    options: Record<DisplayPreferences[K], string>,
-  ) {
-    const field = el("select");
-    field.id = "pref-" + key;
-    for (const [value, name] of Object.entries<string>(options))
-      field.add(new Option(name, value));
-    field.value = appearance[key];
-    field.onchange = () => {
-      if (key === "language") {
-        if (!canReload()) {
-          field.value = appearance.language;
-          status.textContent = ui("Saving. Try again when complete.");
-          return;
-        }
-        field.disabled = true;
-      }
-      appearance[key] = field.value as DisplayPreferences[K];
-      if (key === "up") restyleScene();
-      save(key);
-    };
-    row(parent, title, field);
-    return field;
-  }
-  const general = group(ui("Interface"));
-  const language = select(general, "language", ui("Language"), {
-    en: "English",
-    ko: "한국어",
-  });
-  general.append(
-    el(
-      "p",
-      ui("Language changes reload the view. Recorded text stays unchanged."),
-    ),
-  );
-  general.remove();
-  const space = group(ui("World coordinates"));
-  const up = select(space, "up", ui("Up axis"), {
-    auto: ui("Auto · Dataset"),
-    z: "+Z · ROS",
-    y: "+Y · OpenGL",
-    down: "−Y · OpenCV",
-  });
-  const sync: (() => void)[] = [() => (up.value = appearance.up)];
-  for (const key of ["grid", "axes"] as const) {
-    const field = el("input");
-    field.id = "pref-" + key;
-    field.type = "checkbox";
-    sync.push(() => (field.checked = appearance[key]));
-    field.onchange = () => {
-      appearance[key] = field.checked;
-      restyleScene();
-      save(key);
-    };
-    row(space, key === "grid" ? ui("Floor grid") : ui("XYZ axes"), field);
-  }
-  space.append(
-    el(
-      "p",
-      ui(
-        "Display only. Source coordinates and camera calibration stay unchanged.",
-      ),
-    ),
-    el("p", ui("Camera space uses the camera axes.")),
-  );
-  function color(
-    parent: HTMLElement,
-    key: "line" | "point" | "cloud" | "traces",
-    name: string,
-    index = 0,
-  ) {
-    const swatch = el("input");
-    swatch.type = "color";
-    swatch.ariaLabel = name;
-    swatch.title = name;
-    swatch.id = "pref-" + (key === "traces" ? "trace-" + index : key);
-    const controls = el("div", undefined, "pref-swatch");
-    const auto = el("button", "Auto");
-    auto.title = ui("Original colors");
-    if (key === "line" || key === "point") {
-      controls.append(auto);
-      auto.onclick = () => {
-        appearance[key] = "auto";
-        refresh();
-        restyleScene();
-        save(key);
-      };
-    }
-    function refresh() {
-      const value =
-        key === "traces" ? appearance.traces[index] : appearance[key];
-      swatch.value = value === "auto" ? palette[0] : value;
-      auto.setAttribute("aria-pressed", String(value === "auto"));
-    }
-    sync.push(refresh);
-    swatch.oninput = () => {
-      if (key === "traces") {
-        appearance.traces[index] = swatch.value;
-        Signals.recolor();
-      } else {
-        appearance[key] = swatch.value;
-        auto.setAttribute("aria-pressed", "false");
-        restyleScene();
-        if (key === "cloud") document.dispatchEvent(new Event("cloud-style"));
+        language.value = appearance.language;
+        status.textContent = ui("Save failed. Try again.");
       }
     };
-    swatch.onchange = () => save(key);
-    if (key === "traces") parent.append(swatch);
-    else {
-      controls.append(swatch);
-      const label = el("div", undefined, "pref-row");
-      label.append(el("span", name), controls);
-      parent.append(label);
-    }
   }
-  function slider(
-    parent: HTMLElement,
-    key: "size" | "markers",
-    title: string,
-    min: number,
-    max: number,
-    step: number,
-    unit: string,
-  ) {
-    const control = el("input"),
-      box = el("span"),
-      value = el("output");
-    control.type = "range";
-    control.id = "pref-" + key;
-    control.ariaLabel = title;
-    Object.assign(control, { min, max, step });
-    function refresh() {
-      control.value = String(appearance[key]);
-      value.textContent = control.value + unit;
-    }
-    sync.push(refresh);
-    control.oninput = () => {
-      appearance[key] = control.valueAsNumber;
-      refresh();
-      restyleScene();
-      if (key === "size") document.dispatchEvent(new Event("cloud-style"));
-    };
-    control.onchange = () => save(key);
-    box.append(control, value);
-    row(parent, title, box);
+  const rail = el("section");
+  rail.id = "displayPanel";
+  rail.setAttribute("aria-label", tr("Properties", "속성"));
+  rail.hidden = true;
+  document.body.append(rail);
+  let selected: Components.Target | undefined;
+  export function collapse() {
+    selected = undefined;
+    if (rail.hidden) return;
+    rail.hidden = true;
+    rail.replaceChildren();
+    document.body.classList.remove("preferences-open");
+    document
+      .querySelectorAll(".inspecting")
+      .forEach((el) => el.classList.remove("inspecting"));
+    window.dispatchEvent(new Event("resize"));
   }
-  const lines = group(ui("Paths and markers"));
-  color(lines, "line", ui("Lines"));
-  color(lines, "point", ui("Points"));
-  slider(lines, "markers", ui("Marker size"), 25, 300, 5, "%");
-  const cloud = group(ui("Point cloud"));
-  color(cloud, "cloud", ui("Point color"));
-  slider(cloud, "size", ui("Point size"), 1, 12, 1, " px");
-  const traces = group(ui("Trace colors")),
-    strip = el("div", undefined, "pref-traces");
-  traces.append(strip, el("p", ui("By series order, across all charts.")));
-  appearance.traces.forEach((_, j) =>
-    color(strip, "traces", ui("Signals") + " " + (j + 1), j),
-  );
-  const reset = el("button", ui("Restore display defaults"), "pref-reset");
-  panel.append(reset, status);
-  reset.onclick = () => {
-    const { language: _, traces, ...others } = displayDefaults;
-    Object.assign(appearance, others);
-    appearance.traces.splice(0, traces.length, ...traces);
-    sync.forEach((f) => f());
-    restyleScene();
-    document.dispatchEvent(new Event("cloud-style"));
-    Signals.recolor();
-    save("traces", ...(Object.keys(others) as (keyof typeof others)[]));
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape" && !document.querySelector("dialog[open]"))
+      collapse();
+  });
+  document.addEventListener("click", (ev) => {
+    if (
+      !rail.hidden &&
+      !(ev.target as Element).closest(
+        "#displayPanel, .component-label, .ws-handle, dialog, .agent-button",
+      )
+    )
+      collapse();
+  });
+  const kinds = {
+    world: ui("World coordinates"),
+    cloud: ui("Point cloud"),
+    path: tr("Trajectory", "궤적"),
+    hand: tr("Hand skeleton", "손 골격"),
+    skeleton: tr("Skeleton", "골격"),
+    camera: ui("Camera"),
+    trace: ui("Signals"),
   };
-  sync.forEach((f) => f());
+  export function open(panel: Dock.Panel) {
+    if (selected?.panel === panel && selected.kind === "world")
+      return collapse();
+    const first = Components.options(panel)[0];
+    if (first) select(first);
+  }
+  export function sync() {
+    if (!selected) return;
+    const target = selected;
+    if (!document.querySelector('#board [data-panel="' + target.panel + '"]'))
+      return collapse();
+    const list = Components.options(target.panel);
+    const next =
+      list.find(
+        (t) =>
+          t.kind === target.kind &&
+          t.name === target.name &&
+          t.axis === target.axis,
+      ) ?? list[0];
+    if (next) select(next);
+    else collapse();
+  }
+  export function select(target: Components.Target) {
+    const { panel, kind, name, axis } = target;
+    const choices = Components.options(panel);
+    const index = choices.findIndex(
+      (t) => t.kind === kind && t.name === name && t.axis === axis,
+    );
+    if (index < 0) return;
+    selected = target;
+    Assistant.collapse();
+    const bar = el("div", undefined, "pref-head"),
+      close = el("button", "×");
+    close.ariaLabel = ui("Close");
+    close.onclick = collapse;
+    bar.append(
+      el("strong", Dock.names[panel as keyof typeof Dock.names]),
+      close,
+    );
+    const group = el("div", undefined, "pref-group"),
+      picker = el("select");
+    picker.id = "componentPick";
+    picker.ariaLabel = tr("Component", "구성 요소");
+    choices.forEach((t, j) =>
+      picker.add(
+        new Option(
+          kinds[t.kind] +
+            (t.name ? " · " + t.name : "") +
+            (t.axis != null ? " [" + t.axis + "]" : ""),
+          String(j),
+        ),
+      ),
+    );
+    picker.selectedIndex = index;
+    picker.onchange = () => select(choices[picker.selectedIndex]);
+    group.append(picker);
+    const style = Components.get(panel, kind, name, axis);
+    function change(update: Partial<Components.Style>, persist = true) {
+      Components.patch([{ ...target, ...update }]);
+      Components.refresh();
+      if (persist) Components.save();
+    }
+    function row(key: string, title: string, control: HTMLElement) {
+      control.id = "pref-" + key;
+      const label = el("label", title);
+      label.append(control);
+      group.append(label);
+    }
+    function check(
+      key: "visible" | "grid" | "axes" | "overlay" | "skeleton",
+      title: string,
+      fallback: boolean,
+    ) {
+      const field = el("input");
+      field.type = "checkbox";
+      field.checked = style[key] ?? fallback;
+      field.onchange = () => change({ [key]: field.checked });
+      row(key, title, field);
+    }
+    function range(
+      key: "size" | "width" | "opacity" | "depth",
+      title: string,
+      base: number,
+      min: number,
+      max: number,
+      step = 1,
+    ) {
+      const field = el("input"),
+        box = el("span"),
+        value = el("output");
+      Object.assign(field, {
+        type: "range",
+        min,
+        max,
+        step,
+        value: style[key] ?? base,
+      });
+      field.id = "pref-" + key;
+      value.value = field.value;
+      field.oninput = () => {
+        value.value = field.value;
+        change({ [key]: field.valueAsNumber }, false);
+      };
+      field.onchange = () => change({ [key]: field.valueAsNumber });
+      box.append(field, value);
+      row(key + "-row", title, box);
+    }
+    function choice(
+      key: "up" | "origin" | "mode" | "trail",
+      title: string,
+      base: string,
+      choices: Record<string, string>,
+    ) {
+      const field = el("select");
+      for (const [k, v] of Object.entries(choices)) field.add(new Option(v, k));
+      field.value = style[key] ?? base;
+      field.onchange = () => change({ [key]: field.value });
+      row(key, title, field);
+    }
+    function color(key: "color" | "point", title: string, base: string) {
+      const field = el("input");
+      field.type = "color";
+      field.value = Components.color(style[key], base);
+      field.oninput = () => change({ [key]: field.value }, false);
+      field.onchange = () => change({ [key]: field.value });
+      row(key, title, field);
+    }
+    const trail = (base: string) =>
+      choice("trail", ui("Trail"), base, {
+        "0": ui("Off"),
+        "30": ui("Last 30 rows"),
+        "90": ui("Last 90 rows"),
+        all: ui("All"),
+      });
+    if (kind === "world") {
+      choice("up", ui("Up axis"), appearance.up, {
+        auto: ui("Auto · Dataset"),
+        z: "+Z · ROS",
+        y: "+Y · OpenGL",
+        down: "−Y · OpenCV",
+      });
+      check("grid", ui("Floor grid"), appearance.grid);
+      check("axes", ui("XYZ axes"), appearance.axes);
+      choice("origin", tr("Axes origin", "축 원점"), "center", {
+        center: tr("Scene center", "장면 중심"),
+        zero: tr("World origin", "월드 원점"),
+      });
+      group.append(
+        el(
+          "p",
+          ui(
+            "Display only. Source coordinates and camera calibration stay unchanged.",
+          ),
+        ),
+      );
+    } else if (kind === "camera") {
+      if (panel === "image") {
+        check("overlay", ui("Reproject"), $("overlayOn").checked);
+        check("skeleton", tr("Skeleton", "골격"), $("skeletonOn").checked);
+        trail($("trail").value);
+      } else {
+        choice(
+          "mode",
+          ui("Camera frustum"),
+          panel === "scene2" ? "image" : $("lensMode").value,
+          {
+            image: ui("Image + outline"),
+            wire: ui("Outline only"),
+            off: ui("Off"),
+          },
+        );
+        range(
+          "depth",
+          tr("Depth (cm)", "깊이 (cm)"),
+          panel === "scene2" ? 35 : +$("lensDepth").value,
+          5,
+          100,
+          5,
+        );
+      }
+    } else if (kind === "trace") {
+      color("color", tr("Color", "색상"), appearance.traces[index]);
+      range("width", tr("Line width", "선 굵기"), 1.5, 1, 10, 0.5);
+    } else {
+      check("visible", tr("Visible", "표시"), true);
+      if (kind === "cloud") {
+        color("color", ui("Point color"), appearance.cloud);
+        range("size", ui("Point size"), appearance.size, 1, 24);
+        range("opacity", tr("Opacity", "불투명도"), 1, 0, 1, 0.05);
+      } else {
+        const base = kind === "skeleton" ? "#63ecca" : pathColor(name!);
+        color("color", ui("Lines"), Components.color(appearance.line, base));
+        color(
+          "point",
+          ui("Points"),
+          Components.color(
+            appearance.point,
+            kind === "skeleton" ? "#ffcb76" : base,
+          ),
+        );
+        range("size", ui("Marker size"), (6 * appearance.markers) / 100, 1, 24);
+        if (kind === "path") {
+          range("width", tr("Line width", "선 굵기"), 1, 1, 10);
+          trail("all");
+        }
+      }
+    }
+    const reset = el(
+      "button",
+      tr("Reset this component", "이 항목 초기화"),
+      "pref-reset",
+    );
+    reset.onclick = () => {
+      change({});
+      select(target);
+    };
+    rail.replaceChildren(bar, group, reset);
+    document
+      .querySelectorAll(".inspecting")
+      .forEach((el) => el.classList.remove("inspecting"));
+    document
+      .querySelector('#board [data-panel="' + panel + '"]')
+      ?.classList.add("inspecting");
+    rail.hidden = false;
+    document.body.classList.add("preferences-open");
+    window.dispatchEvent(new Event("resize"));
+  }
 }

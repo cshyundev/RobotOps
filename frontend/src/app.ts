@@ -72,20 +72,20 @@ function labelFrame(ms: number) {
   return lo < n ? lo : -1;
 }
 const palette = ["#6be2bd", "#ffb060", "#84aaff", "#ff7799"];
-const styleScene: Array<() => void> = [];
-function upAxis(family: string) {
-  if (appearance.up !== "auto") return appearance.up;
+const styleScene: Array<(panel: Components.Scene) => void> = [];
+function upAxis(family: string, panel: Components.Scene = "scene") {
+  const preference = Components.get(panel, "world").up ?? appearance.up;
+  if (preference !== "auto") return preference;
   return family === "EgoDex" ? "y" : family === "Mobile UMI" ? "down" : "z";
 }
-const lineColor = (key: string) =>
-  Live.color(key) ??
+const lineColor = (key: string, panel: Components.Scene = "scene") =>
+  (panel === "scene" ? Live.color(key) : undefined) ??
   (appearance.line === "auto" ? pathColor(key) : appearance.line);
-const markerColor = (key: string) =>
-  Live.color(key) ??
+const markerColor = (key: string, panel: Components.Scene = "scene") =>
+  (panel === "scene" ? Live.color(key) : undefined) ??
   (appearance.point === "auto" ? pathColor(key) : appearance.point);
 function restyleScene() {
   if (!e) return;
-  for (const apply of styleScene) apply();
   redrawProjections();
   render();
 }
@@ -176,6 +176,7 @@ async function choose(
       );
     if (obj.audit_warning) $("error").textContent = obj.audit_warning;
     e = obj;
+    Components.load(obj);
     n = e.t.length;
     i = 0;
     $("region").hidden = !e.cameras.length;
@@ -325,6 +326,8 @@ function cameras() {
     canvas.hidden = true;
     if (ep.streams?.some((s) => s.name === name && s.type === "mask"))
       box.style.imageRendering = "pixelated";
+    if (canOverlay(ep, name))
+      Components.selectable(lab, { panel: "image", kind: "camera", name });
     box.append(im, canvas, lab);
     $("photos").append(box);
     return {
@@ -639,24 +642,36 @@ function setSpace() {
   if (localLens && $("lensMode").value === "off") $("lensMode").value = "wire";
   reset();
 }
-function drawLenses() {
+function lensMode(panel: Components.Scene, name: string) {
+  return (
+    Components.get(panel, "camera", name).mode ??
+    (panel === "scene2" ? "image" : $("lensMode").value)
+  );
+}
+function drawLenses(panel: Components.Scene) {
   if (!lenses.length || !scene) return;
+  const secondary = panel === "scene2",
+    local = secondary ? null : localLens;
   const texts = [],
-    unplaced = [],
-    mode = $("lensMode").value,
-    depth = +$("lensDepth").value / 100;
-  const follow = $("lensSpace").value === "follow";
-  const viewBounds = localLens || follow ? new THREE.Box3() : null;
-  $("lensMeters").textContent = Math.round(depth * 100) + " cm";
-  $("lensDepth").disabled = mode === "off";
+    unplaced = [];
+  const follow = !secondary && $("lensSpace").value === "follow";
+  const viewBounds = local || follow ? new THREE.Box3() : null;
+  if (!secondary) {
+    $("lensMeters").textContent = $("lensDepth").value + " cm";
+    $("lensDepth").disabled = $("lensMode").value === "off";
+  }
   for (const l of lenses) {
     const spec = l.spec,
       p = photos.find((p) => p.name === spec.name);
+    const style = Components.get(panel, "camera", spec.name);
+    const mode = lensMode(panel, spec.name);
+    const depth =
+      (style.depth ?? (secondary ? 35 : +$("lensDepth").value)) / 100;
     if (l.obj) l.obj.group.visible = false;
-    if (!p || mode === "off" || (localLens && l !== localLens)) continue;
-    const pose = localLens ? Frustum.localMatrix : Frustum.at(spec.poses, i);
+    if (!p || mode === "off" || (local && l !== local)) continue;
+    const pose = local ? Frustum.localMatrix : Frustum.at(spec.poses, i);
     const K = Frustum.at(spec.K, i);
-    if (!localLens && !spec.poses) {
+    if (!local && !spec.poses) {
       unplaced.push(spec.name);
       continue;
     }
@@ -676,8 +691,9 @@ function drawLenses() {
       scene.add(l.obj.group);
     }
     const { group, image, texture } = l.obj;
-    image.material.opacity = !localLens && photos.length > 1 ? 0.43 : 0.72;
+    image.material.opacity = !local && photos.length > 1 ? 0.43 : 0.72;
     group.visible = true;
+    image.userData.component = { kind: "camera", name: spec.name };
     group.matrix.set(...pose).scale(new THREE.Vector3(depth, depth, depth));
     group.matrixWorldNeedsUpdate = true;
     if (viewBounds) {
@@ -711,7 +727,7 @@ function drawLenses() {
     }
     texts.push([
       title +
-        (localLens && !spec.poses ? ui(" · No world pose") : "") +
+        (local && !spec.poses ? ui(" · No world pose") : "") +
         (mode === "image" && !matched
           ? p.frame === i
             ? ui(" · No image")
@@ -720,6 +736,7 @@ function drawLenses() {
       l.color,
     ]);
   }
+  if (secondary) return;
   if (unplaced.length)
     texts.push([
       ui("Missing poses · ") +
@@ -777,9 +794,34 @@ function makeHands() {
     );
     lines.frustumCulled = false;
     world.add(lines);
-    styleScene.push(() => {
-      lines.visible = Live.visible(hand.root);
-      lines.material.color.set(lineColor(hand.root));
+    lines.userData.component = { kind: "hand", name: hand.root };
+    const points = new THREE.Points(
+      geometry,
+      new THREE.PointsMaterial({ sizeAttenuation: false }),
+    );
+    points.frustumCulled = false;
+    world.add(points);
+    const label = el("span", "● " + hand.root + " · " + ui("Points") + "  ");
+    Components.selectable(label, {
+      panel: "scene",
+      kind: "hand",
+      name: hand.root,
+    });
+    $("legend").append(label);
+    styleScene.push((panel) => {
+      const style = Components.get(panel, "hand", hand.root);
+      points.visible = lines.visible =
+        (panel === "scene2" || Live.visible(hand.root)) &&
+        style.visible !== false;
+      lines.material.color.set(
+        Components.color(style.color, lineColor(hand.root, panel)),
+      );
+      points.material.color.set(
+        Components.color(style.point, markerColor(hand.root, panel)),
+      );
+      points.material.size = style.size ?? (6 * appearance.markers) / 100;
+      if (panel === "scene")
+        label.style.color = "#" + lines.material.color.getHexString();
     });
     return { hand, lines };
   });
@@ -811,6 +853,7 @@ function moveHands() {
 }
 function drawProjection(photo: Photo, lens?: Lens) {
   const ep = current();
+  const projectionStyle = Components.get("image", "camera", photo.name);
   const { canvas, im, frame } = photo;
   canvas.hidden = true;
   delete canvas.dataset.frame;
@@ -848,7 +891,8 @@ function drawProjection(photo: Photo, lens?: Lens) {
   for (const s of ep.streams || []) {
     if (
       !Streams.projectable(s) ||
-      (s.type === "skeleton" && !$("skeletonOn").checked)
+      (s.type === "skeleton" &&
+        !(projectionStyle.skeleton ?? $("skeletonOn").checked))
     )
       continue;
     stroke(
@@ -900,7 +944,7 @@ function drawProjection(photo: Photo, lens?: Lens) {
       pts.length === n &&
       !(name === "camera" && lens.name === "ego"),
   );
-  const span = $("trail").value;
+  const span = projectionStyle.trail ?? $("trail").value;
   if (span !== "0") {
     const start = span === "all" ? 0 : Math.max(0, frame - Number(span) + 1),
       end = span === "all" ? n - 1 : frame;
@@ -910,7 +954,7 @@ function drawProjection(photo: Photo, lens?: Lens) {
       stroke(pairs, lineColor(name), 2.5, 0.85);
     }
   }
-  if ($("skeletonOn").checked) {
+  if (projectionStyle.skeleton ?? $("skeletonOn").checked) {
     for (const hand of ep.hands) {
       if (!Live.visible(hand.root)) continue;
       const color = lineColor(hand.root),
@@ -955,6 +999,15 @@ function drawProjection(photo: Photo, lens?: Lens) {
   }
   return count ? "" : ui("No projected points in view");
 }
+function canOverlay(ep: Episode, name: string) {
+  return !!(
+    ep.streams?.some((s) => s.type === "bbox2d" && s.camera === name) ||
+    (ep.calibration.items.some((c) => c.name === name) &&
+      (ep.robot ||
+        Object.keys(ep.paths).length ||
+        ep.streams?.some(Streams.projectable)))
+  );
+}
 function redrawProjections() {
   if (!e) return;
   const items = e.calibration.items;
@@ -963,7 +1016,13 @@ function redrawProjections() {
     (items.length && (hasPoints || e.streams?.some(Streams.projectable))) ||
     e.streams?.some((s) => s.type === "bbox2d");
   $("projectionBar").hidden = !show;
-  const enabled = show && $("overlayOn").checked;
+  const enabled =
+    show &&
+    photos.some(
+      (p) =>
+        Components.get("image", "camera", p.name).overlay ??
+        $("overlayOn").checked,
+    );
   $("skeletonOn").disabled =
     !enabled ||
     !(
@@ -974,13 +1033,17 @@ function redrawProjections() {
   $("trail").disabled = !enabled;
   const skipped = [];
   for (const p of photos) {
-    const reason = enabled
+    const active =
+      enabled &&
+      (Components.get("image", "camera", p.name).overlay ??
+        $("overlayOn").checked);
+    const reason = active
       ? drawProjection(
           p,
           items.find((c) => c.name === p.name),
         )
       : "";
-    if (!enabled) {
+    if (!active) {
       p.canvas.hidden = true;
       delete p.canvas.dataset.frame;
     }
@@ -1019,6 +1082,7 @@ function leaveRecording() {
   handLines = [];
   markerLayer = null;
   drawStreams = undefined;
+  secondaryDrag = null;
   styleScene.length = 0;
   lenses = [];
   localLens = null;
@@ -1030,6 +1094,7 @@ function leaveRecording() {
     scene.clear();
     scene = null;
     gl.renderLists.dispose();
+    secondRenderer?.renderLists.dispose();
     gl.domElement.style.display = "none";
   }
   $("photos").replaceChildren();
@@ -1041,6 +1106,7 @@ function sceneInit() {
   drawStreams = undefined;
   const ep = current();
 
+  secondaryDrag = null;
   styleScene.length = 0;
   if (scene) Frustum.dispose(scene);
   $("lensInfo").hidden = $("lensBar").hidden = true;
@@ -1136,53 +1202,74 @@ function sceneInit() {
       ),
       color = pathColor(name),
       segments: THREE.Vector3[] = [];
+    const ends: number[] = [],
+      through = new Uint32Array(pts.length);
     pts.forEach((p, k) => {
+      through[k] = ends.length;
       if (!p) return;
       bounds.expandByPoint(p);
-      if (k && pts[k - 1]) segments.push(pts[k - 1]!, p);
+      if (k && pts[k - 1]) {
+        segments.push(pts[k - 1]!, p);
+        ends.push(k);
+        through[k] = ends.length;
+      }
     });
-    let line = new THREE.LineSegments(
-      new THREE.BufferGeometry().setFromPoints(segments),
-      new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.78 }),
-    );
-    world.add(line);
+    const { strip, uniforms, geo } = pathStrip(segments, ends);
+    strip.name = name;
+    strip.userData.path = name;
+    world.add(strip);
     let dot = new THREE.Mesh(
       new THREE.SphereGeometry(0.012, 16, 12),
       new THREE.MeshBasicMaterial({ color }),
     );
+    dot.userData.component = { kind: "path", name };
     world.add(dot);
     dots.push([dot, pts, name]);
     let s = el("span", "● " + name + "  ");
-    styleScene.push(() => {
-      line.visible = Live.visible(name);
-      s.hidden = !line.visible;
-      line.material.color.set(lineColor(name));
-      dot.material.color.set(markerColor(name));
+    Components.selectable(s, { panel: "scene", kind: "path", name });
+    styleScene.push((panel) => {
+      const style = Components.get(panel, "path", name);
+      const trail = style.trail ?? "all";
+      strip.visible =
+        (panel === "scene2" || Live.visible(name)) &&
+        style.visible !== false &&
+        trail !== "0" &&
+        ends.length > 0;
+      geo.instanceCount = trail === "all" ? ends.length : through[i];
+      uniforms.offset.value =
+        trail === "all" ? 0 : Math.max(0, i - Number(trail) + 1);
+      uniforms.thickness.value = style.width ?? 1;
+      uniforms.tint.value.set(
+        Components.color(style.color, lineColor(name, panel)),
+      );
+      dot.material.color.set(
+        Components.color(style.point, markerColor(name, panel)),
+      );
       dot.scale.setScalar(
-        ((ep.cloud?.length || ep.family === "Scene"
+        (ep.cloud?.length || ep.family === "Scene"
           ? Math.max(1, worldRadius * 0.55)
           : 1) *
-          appearance.markers) /
-          100,
+          (style.size != null ? style.size / 6 : appearance.markers / 100),
       );
-      s.style.color = lineColor(name);
+      if (panel === "scene")
+        s.style.color = "#" + uniforms.tint.value.getHexString();
     });
     $("legend").append(s);
   });
   if (ep.cloud?.length) {
-    const cloud = ep.cloud.map((v) => new THREE.Vector3(...v));
-    const geometry = new THREE.BufferGeometry().setFromPoints(cloud);
-    const material = new THREE.PointsMaterial({ sizeAttenuation: false });
-    world.add(new THREE.Points(geometry, material));
-    // Follow the camera track even if a few distant landmarks dwarf it.
-    if (bounds.isEmpty()) bounds.setFromPoints(cloud);
-    const entry = el("span", "● PLY " + cloud.length + " / " + ep.point_count);
-    styleScene.push(() => {
-      material.size = appearance.size;
-      material.color.set(appearance.cloud);
-      entry.style.color = appearance.cloud;
-    });
-    $("legend").append(entry);
+    const fit = bounds.isEmpty();
+    let start = 0;
+    for (const part of Components.clouds(ep)) {
+      const cloud = ep.cloud
+        .slice(start, start + part.count)
+        .map((v) => new THREE.Vector3(...v));
+      start += part.count;
+      const geometry = new THREE.BufferGeometry().setFromPoints(cloud);
+      const entry = el("span", "● " + part.name + " · " + part.count + "  ");
+      addCloud(world, geometry, part.name, entry);
+      if (fit) bounds.union(new THREE.Box3().setFromPoints(cloud));
+      $("legend").append(entry);
+    }
     if (!paths.length) world.name = ui("Point cloud");
   }
   if (spatial) drawStreams = Streams.attach(ep.streams!, world, bounds);
@@ -1214,17 +1301,20 @@ function sceneInit() {
   const axes = new THREE.AxesHelper(radius * 0.38);
   axes.position.copy(worldFocus);
   world.add(g, axes);
-  styleScene.push(() => {
-    axes.visible = appearance.axes;
-    g.visible = appearance.grid;
+  secondCamera = cam.clone();
+  styleScene.push((panel) => {
+    const props = Components.get(panel, "world");
+    axes.visible = props.axes ?? appearance.axes;
+    axes.position.copy(worldFocus);
+    if (props.origin === "zero") axes.position.set(0, 0, 0);
+    g.visible = props.grid ?? appearance.grid;
     g.position.copy(worldFocus);
-    const up = upAxis(ep.family);
+    const up = upAxis(ep.family, panel);
     g.rotation.x = up === "z" ? Math.PI / 2 : 0;
     if (up === "z") g.position.z = floor;
     else if (!bounds.isEmpty())
       g.position.y = up === "y" ? bounds.min.y - 0.03 : bounds.max.y + 0.03;
   });
-  for (const apply of styleScene) apply();
   lensOptions();
 }
 function reset() {
@@ -1233,54 +1323,334 @@ function reset() {
   zoom = 1;
   render();
 }
+// Each pass has its own canvas, projection, orbit and component bindings.
+// Geometry, decoded frames, overlays and the timeline share the source.
+let secondRenderer: THREE.WebGLRenderer | undefined;
+let secondCamera: THREE.PerspectiveCamera;
+let secondaryDrag: Vec2 | null = null;
+
+// Picking happens only on clicks. Use a CPU line proxy for the extruded path,
+// sharing its endpoint buffer so no second set of positions stays allocated.
+function pickLayer(screen: HTMLElement, panel: Components.Scene) {
+  let start: Vec2 | undefined;
+  screen.addEventListener("pointerdown", (ev) => {
+    start = [ev.clientX, ev.clientY];
+  });
+  screen.addEventListener("click", (ev) => {
+    if (
+      !start ||
+      !scene ||
+      Math.hypot(ev.clientX - start[0], ev.clientY - start[1]) > 4
+    )
+      return;
+    start = undefined;
+    const secondary = panel === "scene2",
+      camera = secondary ? secondCamera : cam;
+    const rect = screen.getBoundingClientRect(),
+      ray = new THREE.Raycaster();
+    if (secondary && secondRenderer)
+      drawScene(panel, screen, secondRenderer, secondCamera);
+    let hit: Components.Target | undefined;
+    let distance = Infinity;
+    try {
+      ray.setFromCamera(
+        new THREE.Vector2(
+          (2 * (ev.clientX - rect.left)) / rect.width - 1,
+          1 - (2 * (ev.clientY - rect.top)) / rect.height,
+        ),
+        camera,
+      );
+      const tolerance =
+        (9 *
+          camera.position.distanceTo(secondary ? worldFocus : viewFocus) *
+          Math.tan((camera.fov * Math.PI) / 360)) /
+        rect.height;
+      ray.params.Points.threshold = ray.params.Line.threshold = tolerance;
+      scene.traverseVisible((obj) => {
+        let candidate = obj.userData.component as Components.Target | undefined;
+        let test = obj;
+        if (obj instanceof THREE.Mesh && obj.userData.path) {
+          const geo = obj.geometry as THREE.InstancedBufferGeometry;
+          const offset = obj.material.uniforms.offset.value;
+          const rows = geo.getAttribute("rowEnd");
+          let begin = 0;
+          while (begin < geo.instanceCount && rows.getX(begin) <= offset)
+            begin++;
+          if (begin === geo.instanceCount) return;
+          const buf = geo.getAttribute("startPoint").array;
+          const lines = new THREE.BufferGeometry();
+          lines.setAttribute("position", new THREE.BufferAttribute(buf, 3));
+          lines.setDrawRange(2 * begin, 2 * (geo.instanceCount - begin));
+          test = new THREE.LineSegments(lines);
+          candidate = { panel, kind: "path", name: obj.userData.path };
+        }
+        if (!candidate) return;
+        const nearest = ray.intersectObject(test, false)[0];
+        if (nearest && nearest.distance < distance) {
+          distance = nearest.distance;
+          hit = { ...candidate, panel };
+        }
+      });
+    } finally {
+      if (secondary) render();
+    }
+    if (hit) {
+      ev.stopPropagation();
+      Preferences.select(hit);
+    }
+  });
+}
+
+function secondaryPanel() {
+  const panel = el("section", undefined, "panel"),
+    screen = el("div", undefined, "screen");
+  screen.id = "scene2";
+  pickLayer(screen, "scene2");
+  const bar = el("div", undefined, "bar"),
+    reset = el("button", ui("Reset view"));
+  bar.append(el("span", ui("3D scene") + " 2", "space"), reset);
+  panel.append(bar, screen);
+  const orbit = () => Components.get("scene2", "world");
+  function move(values: Partial<Components.Style>) {
+    Components.patch([{ panel: "scene2", kind: "world", ...values }]);
+    render();
+  }
+  reset.onclick = () => {
+    move({ yaw: -0.78, pitch: 0.35, zoom: 1 });
+    Components.save();
+  };
+  let rotated = false;
+  screen.onpointerdown = (event) => {
+    rotated = false;
+    secondaryDrag = [event.clientX, event.clientY];
+    screen.setPointerCapture(event.pointerId);
+  };
+  screen.onpointermove = (event) => {
+    if (
+      !secondaryDrag ||
+      (event.clientX === secondaryDrag[0] && event.clientY === secondaryDrag[1])
+    )
+      return;
+    rotated = true;
+    const v = orbit();
+    move({
+      yaw:
+        ((v.yaw ?? -0.78) - (event.clientX - secondaryDrag[0]) * 0.009) %
+        (2 * Math.PI),
+      pitch: Math.min(
+        1.48,
+        Math.max(
+          -1.48,
+          (v.pitch ?? 0.35) + (event.clientY - secondaryDrag[1]) * 0.009,
+        ),
+      ),
+    });
+    secondaryDrag = [event.clientX, event.clientY];
+  };
+  screen.onlostpointercapture = () => {
+    if (secondaryDrag) {
+      secondaryDrag = null;
+      if (rotated) Components.save();
+    }
+  };
+  let scrollTimer = 0;
+  screen.onwheel = (ev) => {
+    ev.preventDefault();
+    move({
+      zoom: Math.min(
+        5,
+        Math.max(0.1, (orbit().zoom ?? 1) * Math.exp(ev.deltaY * 0.001)),
+      ),
+    });
+    clearTimeout(scrollTimer);
+    const source = e;
+    scrollTimer = window.setTimeout(() => {
+      if (e === source && screen.closest(".ws-pane")) Components.save();
+    }, 220);
+  };
+  return panel;
+}
 function render() {
   if (!scene || !e) return;
-
-  const ep = current();
   moveHands();
-  drawLenses();
-  let w = $("scene").clientWidth,
-    h = $("scene").clientHeight;
-  if (
-    gl.domElement.width !== Math.floor(w * gl.getPixelRatio()) ||
-    gl.domElement.height !== Math.floor(h * gl.getPixelRatio())
-  )
-    gl.setSize(w, h, false);
-  if (!w || !h) return;
-  cam.aspect = w / h;
-  cam.updateProjectionMatrix();
-  let d = (radius * 3.2 * zoom) / Math.min(cam.aspect, 1);
-  const direction = new THREE.Vector3(
-    Math.cos(yaw) * Math.cos(pitch),
-    Math.sin(yaw) * Math.cos(pitch),
-    Math.sin(pitch),
-  );
-  cam.up.set(0, 0, 1);
-  const up = localLens ? "z" : upAxis(ep.family);
-  if (up === "y") {
-    direction.set(direction.x, direction.z, -direction.y);
-    cam.up.set(0, 1, 0);
-  }
-  if (up === "down") {
-    direction.set(direction.x, -direction.z, direction.y);
-    cam.up.set(0, -1, 0);
-  }
-  cam.position.copy(viewFocus).add(direction.multiplyScalar(d));
-  cam.lookAt(viewFocus);
   for (const [m, v] of meshes) {
     m.matrix.set(...v[i], 0, 0, 0, 1);
     m.matrixWorldNeedsUpdate = true;
   }
+  const second = document.getElementById("scene2");
+  if (second?.clientWidth && second.clientHeight) {
+    if (!secondRenderer) {
+      secondRenderer = new THREE.WebGLRenderer({
+        alpha: true,
+        antialias: true,
+      });
+      secondRenderer.setPixelRatio(Math.min(2, devicePixelRatio));
+    }
+    if (!second.contains(secondRenderer.domElement))
+      second.append(secondRenderer.domElement);
+    drawScene("scene2", second, secondRenderer, secondCamera);
+  }
+  drawScene("scene", $("scene"), gl, cam);
+}
+function drawScene(
+  panel: Components.Scene,
+  screen: HTMLElement,
+  renderer: THREE.WebGLRenderer,
+  camera: THREE.PerspectiveCamera,
+) {
+  if (!scene || !e) return;
+  const secondary = panel === "scene2",
+    settings = Components.get(panel, "world");
+  world.visible = secondary || !localLens;
+  for (const apply of styleScene) apply(panel);
+  drawLenses(panel);
+  const w = screen.clientWidth,
+    h = screen.clientHeight;
+  if (!w || !h) return;
+  if (
+    renderer.domElement.width !== Math.floor(w * renderer.getPixelRatio()) ||
+    renderer.domElement.height !== Math.floor(h * renderer.getPixelRatio())
+  )
+    renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  const a = secondary ? (settings.yaw ?? -0.78) : yaw;
+  const b = secondary ? (settings.pitch ?? 0.35) : pitch;
+  const d =
+    ((secondary ? worldRadius : radius) *
+      3.2 *
+      (secondary ? (settings.zoom ?? 1) : zoom)) /
+    Math.min(camera.aspect, 1);
+  const direction = new THREE.Vector3(
+    Math.cos(a) * Math.cos(b),
+    Math.sin(a) * Math.cos(b),
+    Math.sin(b),
+  );
+  const up = !secondary && localLens ? "z" : upAxis(e.family, panel);
+  camera.up.set(0, 0, 1);
+  if (up === "y") {
+    direction.set(direction.x, direction.z, -direction.y);
+    camera.up.set(0, 1, 0);
+  }
+  if (up === "down") {
+    direction.set(direction.x, -direction.z, direction.y);
+    camera.up.set(0, -1, 0);
+  }
+  const focus = secondary ? worldFocus : viewFocus;
+  camera.position.copy(focus).add(direction.multiplyScalar(d));
+  camera.lookAt(focus);
   for (const [m, v, name] of dots) {
     const point = v[i];
-    m.visible = !!point && Live.visible(name);
+    m.visible =
+      !!point &&
+      (panel === "scene2" || Live.visible(name)) &&
+      Components.get(panel, "path", name).visible !== false;
     if (point) m.position.copy(point);
   }
   if (drawStreams) {
-    cam.updateMatrixWorld();
-    drawStreams(i, cam, gl);
+    camera.updateMatrixWorld();
+    drawStreams(i, camera, renderer);
   }
-  gl.render(scene, cam);
+  renderer.render(scene, camera);
+}
+
+// WebGL line widths are often clamped to one pixel. Extrude each segment
+// in screen space, clipping at the near plane before perspective division.
+function pathStrip(segments: THREE.Vector3[], ends: number[]) {
+  const geo = new THREE.InstancedBufferGeometry();
+  geo.setAttribute(
+    "position",
+    new THREE.Float32BufferAttribute([0, -1, 0, 0, 1, 0, 1, -1, 0, 1, 1, 0], 3),
+  );
+  geo.setIndex([0, 1, 2, 2, 1, 3]);
+  const positions = new Float32Array(segments.length * 3);
+  segments.forEach((p, j) => p.toArray(positions, 3 * j));
+  const buffer = new THREE.InstancedInterleavedBuffer(positions, 6);
+  geo.setAttribute(
+    "startPoint",
+    new THREE.InterleavedBufferAttribute(buffer, 3, 0),
+  );
+  geo.setAttribute(
+    "endPoint",
+    new THREE.InterleavedBufferAttribute(buffer, 3, 3),
+  );
+  const uniforms = {
+    tint: { value: new THREE.Color() },
+    resolution: { value: new THREE.Vector2() },
+    thickness: { value: 1 },
+    offset: { value: 0 },
+  };
+  geo.setAttribute(
+    "rowEnd",
+    new THREE.InstancedBufferAttribute(new Float32Array(ends), 1),
+  );
+  const material = new THREE.ShaderMaterial({
+    uniforms,
+    transparent: true,
+    opacity: 0.78,
+    side: THREE.DoubleSide,
+    vertexShader: `
+      attribute vec3 startPoint,endPoint;
+      attribute float rowEnd;
+      uniform vec2 resolution;
+      uniform float thickness,offset;
+      void main(){
+        vec4 a=projectionMatrix*modelViewMatrix*vec4(startPoint,1.);
+        vec4 b=projectionMatrix*modelViewMatrix*vec4(endPoint,1.);
+        float da=a.z+a.w,db=b.z+b.w;
+        if((da<0. && db<0.) || rowEnd<=offset){gl_Position=vec4(2.,2.,2.,1.);return;}
+        if(da<0.)a=mix(a,b,da/(da-db));
+        if(db<0.)b=mix(b,a,db/(db-da));
+        vec2 delta=(b.xy/b.w-a.xy/a.w)*resolution;
+        vec2 normal=vec2(-delta.y,delta.x)/max(length(delta),0.00001);
+        vec4 p=mix(a,b,position.x);
+        p.xy+=normal*position.y*thickness*p.w/resolution;
+        gl_Position=p;
+      }`,
+    fragmentShader: `uniform vec3 tint;
+      void main(){gl_FragColor=vec4(tint,0.78);
+      #include <colorspace_fragment>
+      }`,
+  });
+  const strip = new THREE.Mesh(geo, material);
+  strip.frustumCulled = false;
+  strip.onBeforeRender = (renderer) => {
+    renderer.getSize(uniforms.resolution.value);
+  };
+  return { strip, uniforms, geo };
+}
+
+function addCloud(
+  parent: THREE.Object3D,
+  geo: THREE.BufferGeometry,
+  name: string,
+  entry: HTMLElement,
+) {
+  const material = new THREE.PointsMaterial({ sizeAttenuation: false });
+  const points = new THREE.Points(geo, material);
+  points.name = name;
+  points.userData.component = { kind: "cloud", name };
+  parent.add(points);
+  Components.selectable(entry, { panel: "scene", kind: "cloud", name });
+  styleScene.push((panel) => {
+    const style = Components.get(panel, "cloud", name);
+    points.visible = style.visible !== false;
+    const rgb =
+      !!geo.getAttribute("color") && (!style.color || style.color === "auto");
+    const transparent = (style.opacity ?? 1) < 1;
+    if (material.vertexColors !== rgb || material.transparent !== transparent)
+      material.needsUpdate = true;
+    material.transparent = transparent;
+    material.depthWrite = !transparent;
+    material.opacity = style.opacity ?? 1;
+    material.vertexColors = rgb;
+    material.size = style.size ?? appearance.size;
+    material.color.set(
+      rgb ? "#ffffff" : Components.color(style.color, appearance.cloud),
+    );
+    if (panel === "scene")
+      entry.style.color = "#" + material.color.getHexString();
+  });
 }
 function numberText(value: Sample, digits: number) {
   if (value === null || !Number.isFinite(value)) return "—";
@@ -1511,6 +1881,7 @@ $("speed").onchange = () => {
 };
 Signals.init();
 $("family").onchange = $("filter").oninput = list;
+pickLayer($("scene"), "scene");
 $("scene").onpointerdown = (ev) => {
   if (!scene) return;
   drag = [ev.clientX, ev.clientY];
@@ -1651,7 +2022,10 @@ $("clearFilters").onclick = () => {
   $("filter").focus();
 };
 $("save").disabled = $("near").disabled = true;
-if (!location.pathname.endsWith("/workspace")) {
+// Wait for the inspector and the live controls before mounting the direct board.
+if (!location.pathname.endsWith("/workspace"))
+  document.addEventListener("DOMContentLoaded", startDirect, { once: true });
+function startDirect() {
   Dock.standalone();
   get<{ episodes: EpisodeInfo[]; sources: Registration[] }>("catalog?details=1")
     .then(({ episodes: rows, sources }) => {

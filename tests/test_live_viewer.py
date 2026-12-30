@@ -172,6 +172,14 @@ def test_live_controls(tmp_path, monkeypatch):
                     charts=dict(signal=dict(series=[dict(signal="grip", axis=2)])),
                 )
             assert live.execute("inspect", viewer)["display"] == initial["display"]
+            trace = dict(panel="signal", kind="trace", name="grip", axis=1, width=4)
+            with pytest.raises(ValueError):
+                send("patch", styles=[dict(trace, axis=3)])
+            send("patch", styles=[trace])
+            assert live.execute("inspect", viewer)["display"]["styles"] == [trace]
+            assert live.execute("inspect", other)["display"]["styles"] == []
+            send("undo")
+            assert live.execute("inspect", viewer)["display"] == initial["display"]
             assert send("seek", time=0.5625)["frame"] == 4
             assert live.execute("inspect", other)["frame"] == 0
             send(

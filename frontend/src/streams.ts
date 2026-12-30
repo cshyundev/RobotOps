@@ -143,26 +143,48 @@ namespace Streams {
         );
         joints.frustumCulled = false;
         if (skeleton) parent.add(joints);
-        styleScene.push(() => {
+        if (skeleton)
+          Components.selectable(tag, {
+            panel: "scene",
+            kind: "skeleton",
+            name: s.name,
+          });
+        if (skeleton)
+          lines.userData.component = { kind: "skeleton", name: s.name };
+        let hasData = false;
+        styleScene.push((panel) => {
+          const style = skeleton
+            ? Components.get(panel, "skeleton", s.name)
+            : undefined;
           lines.material.color.set(
-            appearance.line === "auto"
-              ? skeleton
-                ? "#63ecca"
-                : "#ffbb61"
-              : appearance.line,
+            Components.color(
+              style?.color,
+              Components.color(
+                appearance.line,
+                skeleton ? "#63ecca" : "#ffbb61",
+              ),
+            ),
           );
-          tag.style.color = "#" + lines.material.color.getHexString();
+          if (panel === "scene")
+            tag.style.color = "#" + lines.material.color.getHexString();
           joints.material.color.set(
-            appearance.point === "auto" ? "#ffcb76" : appearance.point,
+            Components.color(
+              style?.point,
+              Components.color(appearance.point, "#ffcb76"),
+            ),
           );
-          joints.material.size = (6 * appearance.markers) / 100;
+          joints.material.size = style?.size ?? (6 * appearance.markers) / 100;
+          lines.userData.visible = style?.visible !== false;
+          lines.visible = joints.visible = hasData && lines.userData.visible;
         });
         let last = -1;
         updates.push((row) => {
           if (row === last) return;
           last = row;
           const pairs = segments(s, row);
-          lines.visible = joints.visible = !!pairs.length;
+          hasData = !!pairs.length;
+          lines.visible = joints.visible =
+            hasData && lines.userData.visible !== false;
           if (!pairs.length) return;
           geo.setDrawRange(0, pairs.length * 2);
           pos.set(pairs.flat(2));
@@ -213,15 +235,7 @@ namespace Streams {
               3,
             ),
           );
-        const material = new THREE.PointsMaterial({
-          vertexColors: rgb,
-          sizeAttenuation: false,
-        });
-        parent.add(new THREE.Points(geo, material));
-        styleScene.push(() => {
-          material.size = appearance.size;
-          if (!rgb) material.color.set(appearance.cloud);
-        });
+        addCloud(parent, geo, Components.cloudStream(s), tag);
       }
     }
     return (row: number, camera: THREE.Camera, renderer: THREE.WebGLRenderer) =>

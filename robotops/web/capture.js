@@ -11,9 +11,9 @@ var Capture;
         if (!panes.length)
             throw Error("Panel not visible");
         const needsPhotos = panes.some((p) => p.dataset.panel === "image" ||
-            (p.dataset.panel === "scene" &&
-                lenses.length &&
-                $("lensMode").value === "image"));
+            ((p.dataset.panel === "scene" || p.dataset.panel === "scene2") &&
+                lenses.some((l) => lensMode(p.dataset.panel, l.spec.name) ===
+                    "image")));
         while (needsPhotos &&
             photos.length &&
             $("photos").dataset.frame !== String(i)) {
@@ -79,11 +79,14 @@ var Capture;
                     ctx.restore();
                 }
             }
-            else if (key === "scene" && scene) {
-                drawn = draw(gl.domElement);
+            else if ((key === "scene" || key === "scene2") && scene) {
+                drawn = draw(pane.querySelector("canvas"));
                 label =
                     "3D · " +
-                        Object.keys(current().paths).filter(Live.visible).join(" · ");
+                        Object.keys(current().paths)
+                            .filter((name) => (key === "scene2" || Live.visible(name)) &&
+                            Components.get(key, "path", name).visible !== false)
+                            .join(" · ");
             }
             else if (key.startsWith("signal")) {
                 drawn = draw(pane.querySelector("canvas.plot"));

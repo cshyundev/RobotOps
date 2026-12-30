@@ -5,6 +5,7 @@ namespace Dock {
   type NativePanel =
     | "image"
     | "scene"
+    | "scene2"
     | "signal"
     | "signal2"
     | "signal3"
@@ -18,6 +19,7 @@ namespace Dock {
   export const names: Record<NativePanel, string> = {
     image: ui("Camera"),
     scene: ui("3D scene"),
+    scene2: ui("3D scene") + " 2",
     signal: ui("Signals"),
     signal2: ui("Signals 2"),
     signal3: ui("Signals 3"),
@@ -65,7 +67,7 @@ namespace Dock {
       ep.streams?.some(Streams.spatial) ||
       Object.values(ep.paths).some((points) => points.some(Projection.finite))
     )
-      out.push("scene");
+      out.push("scene", "scene2");
     if (Object.keys(ep.signals).length)
       out.push("signal", "signal2", "signal3", "values");
     if (ep.streams?.length) out.push("streams");
@@ -75,7 +77,7 @@ namespace Dock {
   }
   export function autoLayout(panels: Panel[]): Tree {
     const primary = panels.filter(
-      (p) => !["signal2", "signal3", "values", "checks"].includes(p),
+      (p) => !["scene2", "signal2", "signal3", "values", "checks"].includes(p),
     );
     if (!primary.length) {
       if (panels.includes("checks")) return "checks";
@@ -164,6 +166,33 @@ namespace Dock {
             el("strong", (pieces.length > 1 ? "⠿　" : "") + (labels[t] ?? t)),
             el("span", undefined, "space"),
           );
+          if (
+            [
+              "scene",
+              "scene2",
+              "image",
+              "signal",
+              "signal2",
+              "signal3",
+            ].includes(t) &&
+            (t !== "image" || Components.options(t).length)
+          ) {
+            const title = bar.querySelector("strong")!;
+            title.classList.add("panel-title");
+            title.title = ui("Display settings");
+            title.setAttribute("role", "button");
+            title.tabIndex = 0;
+            title.onkeydown = (ev) => {
+              if (ev.key === "Enter" || ev.key === " ") {
+                ev.preventDefault();
+                ev.stopPropagation();
+                Preferences.open(t);
+              }
+            };
+            title.onclick = (ev) => {
+              if (ev.detail < 2) Preferences.open(t);
+            };
+          }
           const zoom = el("button", expanded ? ui("Restore") : "⛶");
           zoom.title = expanded ? ui("Restore layout") : ui("Expand panel");
           zoom.onclick = () => {
@@ -181,6 +210,7 @@ namespace Dock {
               return;
             ev.preventDefault();
             bar.setPointerCapture(ev.pointerId);
+            const onTitle = (ev.target as Element).closest(".panel-title");
             let over: HTMLElement | null = null,
               zone = "";
             bar.onpointermove = (v) => {
@@ -199,7 +229,16 @@ namespace Dock {
               ];
               over.dataset.drop = zone;
             };
-            bar.onpointerup = () => {
+            bar.onpointerup = (eventUp) => {
+              if (
+                onTitle &&
+                !over &&
+                Math.hypot(
+                  ev.clientX - eventUp.clientX,
+                  ev.clientY - eventUp.clientY,
+                ) < 4
+              )
+                Preferences.open(t);
               const target = over?.dataset.panel as Panel;
               if (target && target !== t) void dock(t, target, zone);
             };
@@ -283,6 +322,7 @@ namespace Dock {
   const direct: Panel[] = [
     "image",
     "scene",
+    "scene2",
     "signal",
     "checks",
     "signal2",
@@ -314,6 +354,7 @@ namespace Dock {
     const panels = {
       image: $("imagePanel"),
       scene: $("three"),
+      scene2: secondaryPanel(),
       signal: $("signalPanel"),
       ...Signals.panels(),
       checks: $("checksPanel"),

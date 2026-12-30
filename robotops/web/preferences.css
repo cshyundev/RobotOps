@@ -1,21 +1,32 @@
-.display-toggle {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  flex-shrink: 0;
-  font-size: 13px;
-  white-space: nowrap;
-}
-.ws-top .display-toggle {
-  margin-left: auto;
-}
-.display-toggle[aria-expanded="true"],
-#displayPanel button[aria-pressed="true"] {
-  background: #203931;
-  border-color: #477c69;
+#componentPick {
+  width: 100%;
+  margin-bottom: 14px;
+  padding: 8px 10px;
   color: var(--mint);
 }
+#displayPanel .pref-group label > span { gap: 6px; }
+#displayPanel .pref-group label > span output { min-width: 28px; }
+#appearance > .pref-group {
+  max-width: 480px;
+  background: var(--panel);
+  border-radius: 12px;
+}
+#scene2 {
+  background: radial-gradient(ellipse at 50% 40%, #273742, #131a20);
+  touch-action: none;
+  cursor: grab;
+}
+#scene2 canvas { position:absolute; inset:0; width:100%; height:100%; }
+#board .inspecting { border-color:#51bca9; }
+.panel-title, .component-label, #legend .component-label, #photos .component-label {
+  cursor: pointer;
+  pointer-events: auto;
+}
+.panel-title:hover, .component-label:hover, .component-label:focus-visible {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.trace-legend .trace-style { font-size: 14px; padding: 3px; }
 #displayPanel {
   position: fixed;
   inset: 0 0 0 auto;

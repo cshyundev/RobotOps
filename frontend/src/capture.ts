@@ -13,9 +13,12 @@ namespace Capture {
     const needsPhotos = panes.some(
       (p) =>
         p.dataset.panel === "image" ||
-        (p.dataset.panel === "scene" &&
-          lenses.length &&
-          $("lensMode").value === "image"),
+        ((p.dataset.panel === "scene" || p.dataset.panel === "scene2") &&
+          lenses.some(
+            (l) =>
+              lensMode(p.dataset.panel as Components.Scene, l.spec.name) ===
+              "image",
+          )),
     );
     while (
       needsPhotos &&
@@ -98,11 +101,17 @@ namespace Capture {
             label += " · " + layer.info.operator.title;
           ctx.restore();
         }
-      } else if (key === "scene" && scene) {
-        drawn = draw(gl.domElement);
+      } else if ((key === "scene" || key === "scene2") && scene) {
+        drawn = draw(pane.querySelector<HTMLCanvasElement>("canvas")!);
         label =
           "3D · " +
-          Object.keys(current().paths).filter(Live.visible).join(" · ");
+          Object.keys(current().paths)
+            .filter(
+              (name) =>
+                (key === "scene2" || Live.visible(name)) &&
+                Components.get(key, "path", name).visible !== false,
+            )
+            .join(" · ");
       } else if (key.startsWith("signal")) {
         drawn = draw(pane.querySelector<HTMLCanvasElement>("canvas.plot")!);
         label =

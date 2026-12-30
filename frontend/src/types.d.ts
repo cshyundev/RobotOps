@@ -84,6 +84,7 @@ interface Episode extends EpisodeInfo {
   workspace?: Workspace.Info;
   view_info?: Views.Info;
   cloud?: Vec3[] | null;
+  cloud_parts?: { name: string; count: number }[];
   point_count?: number | null;
   t: Sample[];
   time_origin: string | null;

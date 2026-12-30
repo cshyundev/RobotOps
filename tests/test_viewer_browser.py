@@ -90,7 +90,7 @@ def test_real_browser(tmp_path):
             sync.expect(page.locator("#value")).to_have_text("—")
             assert page.evaluate("dots.length===1 && !dots[0][0].visible")
             assert page.evaluate(
-                "scene.children.filter(m=>m.isLineSegments && !m.isGridHelper && m.type!=='GridHelper').some(m=>m.geometry.attributes.position.count===14)"
+                "scene.getObjectByName('pos').geometry.instanceCount===7"
             )
             page.evaluate("setFrame(5)")
             assert page.evaluate("dots[0][0].visible")

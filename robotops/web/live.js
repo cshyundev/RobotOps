@@ -41,6 +41,7 @@ var Live;
             space: $("lensSpace").value,
             ...controls(),
             layers: Object.fromEntries(layers),
+            styles: Components.settings(),
         };
     }
     function playback() {
@@ -113,6 +114,7 @@ var Live;
             can_apply: workspace,
             signals: Signals.dimensions(),
             paths: Object.keys(ep.paths),
+            components: Components.available(ep),
             cameras: ep.cameras,
             spaces: [...$("lensSpace").options].map((o) => ({
                 value: o.value,
@@ -123,6 +125,7 @@ var Live;
             spec: ep.view_info
                 ? {
                     ...ep.view_info.spec,
+                    styles: Components.settings(),
                     tree: surface.tree(),
                     charts: Signals.settings(),
                     camera: $("camera").value || null,
@@ -140,6 +143,7 @@ var Live;
             !e ||
             surface.busy?.() ||
             drag ||
+            secondaryDrag ||
             document.querySelector("dialog[open]"))
             throw Error("Viewer busy. Inspect again");
         if ((workspace && mountedHash !== location.hash) ||
@@ -189,6 +193,8 @@ var Live;
             $("skeletonOn").checked = d.skeleton;
     }
     function validate(d) {
+        if (d.styles)
+            Components.validate(d.styles, surface.available);
         if (d.tree) {
             const ids = Dock.leaves(d.tree);
             if (new Set(ids).size !== ids.length ||
@@ -220,6 +226,8 @@ var Live;
             throw Error("Unknown frustum space");
     }
     function display(d, restore = false) {
+        if (d.styles)
+            Components.patch(d.styles, restore);
         if (restore)
             layers.clear();
         for (const [name, value] of Object.entries(d.layers ?? {})) {
@@ -254,8 +262,8 @@ var Live;
         if (d.tree &&
             (!restore || JSON.stringify(d.tree) !== JSON.stringify(surface.tree())))
             surface.update(d.tree);
-        graph();
-        restyleScene();
+        Components.refresh();
+        Preferences.sync();
     }
     function seek(frame, time) {
         const ep = current();
@@ -347,6 +355,7 @@ var Live;
             signals: Signals.dimensions(),
             cameras: e.cameras,
             paths: Object.keys(e.paths),
+            components: Components.available(e),
             available: surface.available,
             display: settings(),
         };
@@ -560,6 +569,7 @@ var Live;
             return;
         const first = stack[0];
         if (first) {
+            Components.patch(first.display.styles, true);
             toggles(first.display);
             configure(first.playback.speed, first.playback.loop);
             if (Live.direct)

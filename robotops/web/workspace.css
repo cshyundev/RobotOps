@@ -1251,34 +1251,6 @@ body {
 .directory-host.on-demand::before {
   background: #8eabc7;
 }
-#appearance #displayPanel {
-  position: static;
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
-  gap: 14px;
-  width: 100%;
-  background: transparent;
-  box-shadow: none;
-  border: 0;
-  margin-top: 20px;
-}
-#appearance .pref-head {
-  display: none;
-}
-#appearance .pref-group {
-  background: var(--panel);
-  border: 1px solid var(--edge);
-  border-radius: 12px;
-}
-#appearance .pref-reset {
-  align-self: start;
-  margin: 0;
-  width: fit-content;
-}
-#appearance .pref-status {
-  align-self: center;
-  text-align: left;
-}
 .view-content {
   display: flex;
   align-items: stretch;

@@ -99,7 +99,10 @@ def test_workspace_browser(tmp_path, monkeypatch):
             page.click('.ws-side a[href="#settings"]')
             page.click('.ws-top a[href="#appearance"]')
             page.wait_for_selector("#appearance #pref-language")
-            playwright.expect(current).to_have_text("화면 설정")
+            assert not page.locator(
+                "#pref-up,#pref-grid,#pref-size,.display-toggle"
+            ).count()
+            playwright.expect(current).to_have_text("언어")
             playwright.expect(path.locator('a[href="#settings"]')).to_be_visible()
             page.keyboard.press("Escape")
             assert page.locator("#appearance #pref-language").is_visible()
@@ -129,9 +132,9 @@ def test_workspace_browser(tmp_path, monkeypatch):
             assert not page.locator("#publish").count()
             removed = "#annotate,#addNote,#viewLibrary,#viewSourcesOpen,#clone,#addPanel,#viewBindings,#saveView"
             assert not page.locator(removed).count()
-            page.click(".ws-top .display-toggle")
+            page.click("[data-panel=signal] .panel-title")
             assert (
-                page.is_visible("#pref-up")
+                page.is_visible("#pref-color")
                 and not page.locator("#pref-language").count()
             )
             page.keyboard.press("Escape")

@@ -485,7 +485,7 @@ send(method="turn/completed",params=dict(turn=dict(id="one",status="completed"))
             assert page.is_hidden("#agentPanel")
             page.click(".ws-top .agent-button")
             assert page.input_value("#agentPrompt") == "keep "
-            page.click(".ws-top .display-toggle")
+            page.click("[data-panel=signal] .panel-title")
             assert page.is_visible("#displayPanel") and page.is_hidden("#agentPanel")
             page.click(".ws-top .agent-button")
             assert (
@@ -545,10 +545,27 @@ def test_typed_followups_and_scope(prefs):
         scope="viewer",
         prompt="Left",
         history=[dict(role="assistant", text="Which camera?")],
-        viewer=dict(operators=["depth"], cameras=["left"], frame=5, can_derive=True),
+        viewer=dict(
+            operators=["depth"],
+            cameras=["left"],
+            components=dict(cloud=["mapB"]),
+            frame=5,
+            can_derive=True,
+        ),
     )
     assert "Which camera?" in planner._prompt(turn)
     parse = planner._validate
+    assert "mapB" in planner._prompt(turn)
+    edit = parse(
+        turn,
+        b'{"patch":{"styles":[{"panel":"scene2","kind":"cloud","name":"mapB","size":8}]}}',
+    )
+    assert edit["request"]["patch"]["styles"][0]["size"] == 8
+    with pytest.raises(ValueError):
+        parse(
+            turn,
+            b'{"patch":{"styles":[{"panel":"scene2","kind":"cloud","name":"mapB","up":"y"}]}}',
+        )
     proposal = parse(turn, b'{"compute":{"operator":"depth","camera":"left"}}')
     assert proposal["request"]["start"] == 5
     assert (

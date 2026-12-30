@@ -52,6 +52,7 @@ namespace Live {
       space: $("lensSpace").value,
       ...controls(),
       layers: Object.fromEntries(layers),
+      styles: Components.settings(),
     };
   }
   type Display = ReturnType<typeof settings>;
@@ -129,6 +130,7 @@ namespace Live {
       can_apply: workspace,
       signals: Signals.dimensions(),
       paths: Object.keys(ep.paths),
+      components: Components.available(ep),
       cameras: ep.cameras,
       spaces: [...$("lensSpace").options].map((o) => ({
         value: o.value,
@@ -139,6 +141,7 @@ namespace Live {
       spec: ep.view_info
         ? {
             ...ep.view_info.spec,
+            styles: Components.settings(),
             tree: surface!.tree(),
             charts: Signals.settings(),
             camera: $("camera").value || null,
@@ -157,6 +160,7 @@ namespace Live {
       !e ||
       surface.busy?.() ||
       drag ||
+      secondaryDrag ||
       document.querySelector("dialog[open]")
     )
       throw Error("Viewer busy. Inspect again");
@@ -202,6 +206,7 @@ namespace Live {
     if (d.skeleton !== undefined) $("skeletonOn").checked = d.skeleton;
   }
   function validate(d: Partial<Display>) {
+    if (d.styles) Components.validate(d.styles, surface!.available);
     if (d.tree) {
       const ids = Dock.leaves(d.tree);
       if (
@@ -243,6 +248,7 @@ namespace Live {
       throw Error("Unknown frustum space");
   }
   function display(d: Partial<Display>, restore = false) {
+    if (d.styles) Components.patch(d.styles, restore);
     if (restore) layers.clear();
     for (const [name, value] of Object.entries(d.layers ?? {})) {
       const next = { ...layers.get(name), ...value };
@@ -276,8 +282,8 @@ namespace Live {
       (!restore || JSON.stringify(d.tree) !== JSON.stringify(surface!.tree()))
     )
       surface!.update(d.tree);
-    graph();
-    restyleScene();
+    Components.refresh();
+    Preferences.sync();
   }
   function seek(frame?: number, time?: number) {
     const ep = current();
@@ -370,6 +376,7 @@ namespace Live {
       signals: Signals.dimensions(),
       cameras: e.cameras,
       paths: Object.keys(e.paths),
+      components: Components.available(e),
       available: surface.available,
       display: settings(),
     };
@@ -583,6 +590,7 @@ namespace Live {
     if (moving && moving === location.hash) return;
     const first = stack[0];
     if (first) {
+      Components.patch(first.display.styles, true);
       toggles(first.display);
       configure(first.playback.speed, first.playback.loop);
       if (direct) direct.update(first.display.tree);

@@ -11,6 +11,7 @@ namespace Workspace {
     camera?: string | null;
     signal?: string | null;
     charts?: Signals.Settings;
+    styles?: Components.Style[];
     stream?: string | null;
     reference?: number;
     axis: number;
@@ -333,7 +334,7 @@ namespace Workspace {
       if (route === "settings") title = ui("Settings");
       else {
         parents = [[ui("Settings"), "settings"]];
-        if (route === "appearance") title = tr("Appearance", "화면 설정");
+        if (route === "appearance") title = ui("Language");
         if (route === "storage") title = ui("Storage");
         if (route === "machines") title = ui("Machines");
       }
@@ -341,7 +342,7 @@ namespace Workspace {
       const tab = (key: string, t: string) =>
         link(key, t, key === activeTab ? "selected" : "");
       tabs =
-        tab("appearance", tr("Appearance", "화면 설정")) +
+        tab("appearance", ui("Language")) +
         tab("models", LocalSettings.modelTitle) +
         `<a href="workspace#machines" class="${route === "machines" ? "selected" : ""}">${ui("Machines")}</a>` +
         tab("storage", ui("Storage")) +
@@ -381,7 +382,7 @@ namespace Workspace {
     <div class="ws-body"><div class="ws-top">
     ${remoteMachine ? chip("SSH · " + remoteMachine) : ""}
     <nav class="ws-path" aria-label="${tr("Breadcrumb", "현재 경로")}">${trail(title, parents)}</nav>
-    ${tabs ? `<div class="ws-tabs${recording ? " inline" : ""}">${context}${tabs}</div>` : ""}<a id="taskLink" hidden href="#tasks">${WorkspaceTasks.title}</a><button id="lifeAlerts" aria-label="${tr("Alerts", "알림")}" title="${tr("Alerts", "알림")}"><svg viewBox="0 0 24 24" width="19" height="19" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 5-2.5 6-2.5 8h17C20.5 15 18 14 18 9ZM10 20a2.5 2.5 0 0 0 4 0M12 2v1"/></svg></button>${Assistant.button}${wide ? Preferences.button : ""}</div><div class="${wide ? "ws-wide" : "ws-content"}">${content}</div></div>`;
+    ${tabs ? `<div class="ws-tabs${recording ? " inline" : ""}">${context}${tabs}</div>` : ""}<a id="taskLink" hidden href="#tasks">${WorkspaceTasks.title}</a><button id="lifeAlerts" aria-label="${tr("Alerts", "알림")}" title="${tr("Alerts", "알림")}"><svg viewBox="0 0 24 24" width="19" height="19" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 5-2.5 6-2.5 8h17C20.5 15 18 14 18 9ZM10 20a2.5 2.5 0 0 0 4 0M12 2v1"/></svg></button>${Assistant.button}</div><div class="${wide ? "ws-wide" : "ws-content"}">${content}</div></div>`;
     if (!node("#directory") && route !== "machines") void connectionStatus();
     Lineage.attach(app, api);
     Releases.attach();
@@ -1237,6 +1238,7 @@ namespace Workspace {
       signal: primary?.signal ?? null,
       axis: primary?.axis ?? 0,
       charts,
+      styles: Components.settings(),
     };
   }
   async function commit(tree: Tree, settings = active, picker = false) {
@@ -1279,6 +1281,7 @@ namespace Workspace {
         signal: settings.signal ?? null,
         axis: settings.axis,
         charts: settings.charts ?? {},
+        styles: settings.styles ?? [],
         stream: settings.stream ?? null,
         reference: settings.reference ?? 0,
         author: "local",
@@ -1314,6 +1317,8 @@ namespace Workspace {
     controls();
     if (rebuild) paint();
     if (!apply) return;
+    Preferences.collapse();
+    Components.patch(l.styles ?? [], true);
     track?.restore(l.stream, l.reference);
     const camera = l.camera || $("camera").options[0]?.value;
     if (camera && $("camera").value !== camera) {
@@ -1323,8 +1328,7 @@ namespace Workspace {
       requestPhotos(i);
     }
     Signals.restore(l.charts ?? {}, l.signal, l.axis);
-    graph();
-    render();
+    Components.refresh();
   }
   function controls() {
     const single = Object.keys(release.episodes).length === 1;
@@ -2072,7 +2076,7 @@ namespace Workspace {
     if (route === "appearance" || route === "settings") {
       shell(
         ui("Settings"),
-        `<h1>${ui("Language and appearance")}</h1><div id="appearance"></div>`,
+        `<h1>${ui("Interface")}</h1><div id="appearance"></div>`,
       );
       Preferences.embed(node("#appearance"), routeController.signal);
       return;
@@ -2246,6 +2250,7 @@ ${gc.candidates.length ? `    <details class="ws-box"><summary>${ui("Cleanup can
     mounted = false;
     routeController.abort();
     routeController = new AbortController();
+    Preferences.collapse();
     Dock.unmount();
     leaveRecording();
     track = undefined;

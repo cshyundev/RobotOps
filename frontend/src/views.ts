@@ -22,6 +22,7 @@ namespace Views {
     sources: Binding[];
     tree?: Dock.Tree | null;
     charts?: Signals.Settings;
+    styles?: Components.Style[];
     camera?: string | null;
   };
   export interface Info {

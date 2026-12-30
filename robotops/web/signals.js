@@ -222,9 +222,19 @@ var Signals;
                     const toggle = el("button"), number = el("span");
                     toggle.title =
                         label(s) + " · " + this.lines[j].range + ui(" · Click to toggle");
-                    toggle.style.color = colors[j];
+                    toggle.style.color = this.color(j);
                     toggle.setAttribute("aria-pressed", String(!s.hidden));
-                    toggle.append(el("b", "● " + label(s)), number);
+                    const swatch = el("span", "●", "trace-style");
+                    swatch.style.color = this.color(j);
+                    swatch.title = ui("Display settings");
+                    Components.selectable(swatch, {
+                        panel: this.id,
+                        kind: "trace",
+                        name: s.signal,
+                        axis: s.axis,
+                    });
+                    this.legend.append(swatch);
+                    toggle.append(el("b", label(s)), number);
                     this.numbers.push(number);
                     toggle.onclick = () => {
                         if (!s.hidden && visible.length === 1)
@@ -241,11 +251,18 @@ var Signals;
             if (save)
                 changed();
         }
+        style(j) {
+            const s = this.spec.series[j];
+            return Components.get(this.id, "trace", s.signal, s.axis);
+        }
+        color(j) {
+            return Components.color(this.style(j).color, colors[j]);
+        }
         recolor() {
             this.cache = null;
             this.legend
-                .querySelectorAll("button")
-                .forEach((b, j) => (b.style.color = colors[j]));
+                .querySelectorAll("button,.trace-style")
+                .forEach((b, j) => (b.style.color = this.color(Math.floor(j / 2))));
             this.draw();
         }
         draw() {
@@ -279,8 +296,8 @@ var Signals;
                 lines.forEach((line, j) => {
                     if (series[j].hidden)
                         return;
-                    c.strokeStyle = colors[j];
-                    c.lineWidth = 1.5;
+                    c.strokeStyle = this.color(j);
+                    c.lineWidth = this.style(j).width ?? 1.5;
                     c.beginPath();
                     let on = false;
                     for (let k = first; k <= last; k++) {
@@ -295,9 +312,14 @@ var Signals;
                     c.stroke();
                     if (j === primary) {
                         c.fillStyle = "#ffb966";
+                        // Dense validation markers must not repaint the trace itself.
+                        const dense = issues.length * 5 > w;
                         for (const k of issues)
                             if (k >= first && k <= last && Number.isFinite(line.data[k]))
-                                c.fillRect(x(k) - 1, y(line.data[k], j) - 2, 4, 4);
+                                if (dense)
+                                    c.fillRect(x(k) - 1, h - 6, 2, 3);
+                                else
+                                    c.fillRect(x(k) - 1, y(line.data[k], j) - 2, 4, 4);
                     }
                 });
             });
@@ -314,7 +336,7 @@ var Signals;
                     v === null ||
                     !Number.isFinite(v))
                     return;
-                ctx.fillStyle = colors[j];
+                ctx.fillStyle = this.color(j);
                 ctx.beginPath();
                 ctx.arc(x(i), y(v, j), 3.5, 0, Math.PI * 2);
                 ctx.fill();
@@ -455,6 +477,7 @@ var Signals;
     Signals.settings = settings;
     const storageKey = () => "robotops.graphs:" + current().id;
     function changed() {
+        Preferences.sync();
         if (Live.temporary())
             return;
         if (location.pathname.endsWith("/workspace"))
