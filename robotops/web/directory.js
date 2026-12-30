@@ -258,6 +258,9 @@ var Directory;
                 sync.disabled = false;
                 sync.textContent = tr("Sync", "동기화");
             }
+            document.addEventListener("inventory-changed", () => void reload(), {
+                signal,
+            });
             search.oninput = () => {
                 ++seq;
                 query = search.value;

@@ -1,7 +1,23 @@
-// Context is scoped to the provider, owner and recording. Only reviewed plans may run.
+// Local Codex follows the workspace. Other threads stay scoped to the current page.
 namespace Proposal {
   type Selection = { provider: string; model: string; effort: string | null };
   type Reply = {
+    folder?: Review;
+    existing?: string;
+    open?: { release: string; episode: string; title: string };
+    cancelled?: boolean;
+    page?: {
+      kind: "project" | "dataset";
+      total: number;
+      offset: number;
+      items: {
+        id: string;
+        title: string;
+        release?: string;
+        machine: string;
+        cached: boolean;
+      }[];
+    };
     clarify?: string;
     choices?: string[];
     answer?: string;
@@ -37,6 +53,57 @@ namespace Proposal {
     const data = await reply.json();
     if (!reply.ok) throw Error(data.error || "Request failed");
     return data;
+  }
+  async function chat(
+    body: unknown,
+    status: HTMLElement,
+    signal: AbortSignal,
+  ): Promise<Reply> {
+    const response = await fetch("assistant/chat", {
+      method: "POST",
+      signal,
+      headers: {
+        "Content-Type": "application/json",
+        "X-RobotOps-Workspace": "1",
+      },
+      body: JSON.stringify(body),
+    });
+    if (!response.ok || !response.body)
+      throw Error(tr("Chat unavailable.", "대화에 연결할 수 없습니다."));
+    const steps: Record<string, string> = {
+      connecting: tr("Connecting to Codex…", "Codex 연결 중…"),
+      dataset: tr("Checking datasets…", "데이터셋 목록 확인 중…"),
+      project: tr("Checking projects…", "프로젝트 목록 확인 중…"),
+      recording: tr("Looking up recordings…", "녹화 검색 중…"),
+      release: tr("Checking releases…", "릴리즈 확인 중…"),
+      folder: tr(
+        "Allow inspection in the system folder picker.",
+        "폴더 선택 창에서 확인할 폴더를 허용하세요.",
+      ),
+      review: tr("Preparing registration…", "등록 계획 준비 중…"),
+    };
+    const reader = response.body.getReader(),
+      decoder = new TextDecoder();
+    let buffer = "";
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done)
+        throw Error(tr("Chat disconnected.", "대화 연결이 끊어졌습니다."));
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split("\n");
+      buffer = lines.pop()!;
+      for (const line of lines) {
+        const event = JSON.parse(line);
+        if (event.error) throw Error(event.error);
+        if (event.step)
+          status.textContent = steps[event.step] || ui("Loading…");
+        if (event.result) return event.result;
+      }
+    }
+  }
+  let active: AbortController | undefined;
+  export function stop() {
+    active?.abort();
   }
   type Turn = { role: "user" | "assistant"; text: string };
   const sessions = new Map<string, Turn[]>();
@@ -289,7 +356,12 @@ namespace Proposal {
     const conversation = el("div", undefined, "conversation"),
       quick = el("div", undefined, "agent-choices");
     const reset = el("button", tr("New chat", "새 대화"));
+    const cancelChat = el("button", tr("Stop", "중지"));
+    cancelChat.id = "chatStop";
+    cancelChat.hidden = true;
+    cancelChat.onclick = stop;
     top.insertBefore(reset, close);
+    top.insertBefore(cancelChat, close);
     const contextKey = JSON.stringify([
       remoteMachine,
       location.hash,
@@ -299,7 +371,11 @@ namespace Proposal {
     let turns: Turn[] = [];
     function session() {
       return JSON.stringify([
-        contextKey,
+        selection?.provider === "codex" &&
+        !remoteMachine &&
+        location.pathname.endsWith("/workspace")
+          ? "local workspace"
+          : contextKey,
         selection?.provider,
         selection?.model,
       ]);
@@ -461,6 +537,12 @@ namespace Proposal {
     conversation.setAttribute("role", "log");
     Assistant.mount(pane);
     const selected = new Set<string>();
+    function resultLink(title: string, path: string, machine = "local") {
+      const a = el("a", title, "chat-result");
+      a.href = Directory.href(machine, path);
+      conversation.append(a);
+      conversation.scrollTop = conversation.scrollHeight;
+    }
     function fail(error: unknown) {
       if (!pane.isConnected) return;
       status.textContent = String(error);
@@ -585,6 +667,42 @@ namespace Proposal {
       }
       status.textContent = "";
       const t = task!;
+      if (t.release) document.dispatchEvent(new Event("inventory-changed"));
+      if (plan.request.path) {
+        if (!t.release || t.release !== plan.estimate.target)
+          throw Error(
+            tr(
+              "Missing registration receipt.",
+              "등록 결과를 확인할 수 없습니다.",
+            ),
+          );
+        status.textContent = tr(
+          "Verifying original files…",
+          "원본 파일 검증 중…",
+        );
+        const check = await post<{ status: string }>("verify", {
+          release: t.release,
+        });
+        if (!pane.isConnected) return;
+        if (check.status !== "match")
+          throw Error(
+            tr(
+              "Registered, but source verification failed.",
+              "등록 후 원본 검증에 실패했습니다.",
+            ),
+          );
+        say(
+          "assistant",
+          tr("Registered and verified ", "등록 및 원본 검증 완료 · ") +
+            plan.request.title +
+            " · " +
+            plan.estimate.episodes +
+            tr(" recordings", "개 녹화"),
+        );
+        resume();
+        resultLink(tr("Open in Viewer", "뷰어에서 열기"), "data/" + t.release);
+        return;
+      }
       const result = t.result;
       say(
         "assistant",
@@ -688,9 +806,11 @@ namespace Proposal {
             ),
           ),
         );
-      approve.textContent = plan
-        ? tr("Start in background", "백그라운드 실행")
-        : tr("Apply to Viewer", "뷰어에 적용");
+      approve.textContent = plan?.request.path
+        ? tr("Register dataset", "데이터셋 등록")
+        : plan
+          ? tr("Start in background", "백그라운드 실행")
+          : tr("Apply to Viewer", "뷰어에 적용");
       approve.onclick = async () => {
         edit.disabled = approve.disabled = true;
         try {
@@ -714,10 +834,14 @@ namespace Proposal {
             }
             return;
           }
-          const task = await post<{ id: string }>("op-submit", {
-            plan: plan.plan,
-            confirm: plan.confirm,
-          });
+          const task = plan.request.path
+            ? await post<{ id: string }>("local/folder-submit", {
+                id: plan.plan,
+              })
+            : await post<{ id: string }>("op-submit", {
+                plan: plan.plan,
+                confirm: plan.confirm,
+              });
           WorkspaceTasks.refresh();
           if (!pane.isConnected) return;
           try {
@@ -775,6 +899,8 @@ namespace Proposal {
       }
       const action = binding ? "viewer" : "auto";
       const requestedView = Live.binding();
+      const controller = new AbortController();
+      active = controller;
       reset.disabled = send.disabled = form.inert = box.inert = true;
       status.classList.remove("attention");
       status.textContent = tr("Thinking…", "생각 중…");
@@ -783,9 +909,17 @@ namespace Proposal {
         if (!pane.isConnected) return;
         const layer = Derived.layer(),
           history = turns.slice(-6);
-        const candidates = binding
-          ? undefined
-          : await findInputs([...history.map((t) => t.text), prompt].join(" "));
+        const useTools =
+          chosen.provider === "codex" &&
+          !remoteMachine &&
+          location.pathname.endsWith("/workspace");
+        cancelChat.hidden = !useTools;
+        const candidates =
+          binding || useTools
+            ? undefined
+            : await findInputs(
+                [...history.map((t) => t.text), prompt].join(" "),
+              );
         if (!pane.isConnected) return;
         selected.clear();
         candidates?.releases.forEach((r) => selected.add(r.id));
@@ -799,7 +933,7 @@ namespace Proposal {
           source && typeof Workspace !== "undefined"
             ? Workspace.currentDraft(source)
             : undefined;
-        const result = await post<Reply>("propose", {
+        const body = {
           scope: action,
           selection: chosen,
           attachments: attached,
@@ -821,12 +955,79 @@ namespace Proposal {
                 },
               }
             : { candidates }),
-        });
+        };
+        const result = useTools
+          ? await chat(body, status, controller.signal)
+          : await post<Reply>("propose", body, controller.signal);
         if (!pane.isConnected) return;
         status.textContent = "";
         files.clear();
+        if (result.cancelled) {
+          say(
+            "assistant",
+            tr(
+              "Folder access cancelled. Nothing registered.",
+              "폴더 선택을 취소했습니다. 등록한 항목은 없습니다.",
+            ),
+          );
+          return;
+        }
+        if (result.open) {
+          const { release, episode, title } = result.open;
+          const path = "data/" + release + "/" + episode;
+          say("assistant", tr("Opening ", "뷰어에서 여는 중 · ") + title);
+          resultLink(title, path);
+          if (location.hash !== "#" + path) {
+            document.addEventListener(
+              "viewer-ready",
+              () => {
+                if (
+                  location.hash === "#" + path &&
+                  document.querySelector("#agentPanel[hidden]")
+                )
+                  document
+                    .querySelector<HTMLButtonElement>(".ws-top .agent-button")
+                    ?.click();
+              },
+              { once: true },
+            );
+            location.hash = path;
+          }
+          return;
+        }
+        if (result.existing) {
+          say(
+            "assistant",
+            tr("Already registered · ", "이미 등록된 폴더입니다 · ") +
+              result.existing,
+          );
+          resultLink(
+            tr("Open in Viewer", "뷰어에서 열기"),
+            "data/" + result.existing,
+          );
+          return;
+        }
+        if (result.folder) {
+          review.replaceChildren();
+          AgentReview.summarize(review, result.folder);
+          present(result.folder);
+          return;
+        }
         if (result.answer || result.clarify) {
           say("assistant", result.answer || result.clarify!);
+          if (result.page) {
+            for (const row of result.page.items) {
+              if (row.release && !row.cached) selected.add(row.release);
+              resultLink(
+                row.title +
+                  (row.cached
+                    ? " · " + row.machine + tr(" (cached)", " (캐시)")
+                    : ""),
+                row.release ? "data/" + row.release : "project/" + row.id,
+                row.machine,
+              );
+            }
+          }
           if (result.diagram) await diagram(result.diagram);
           for (const choice of result.choices ?? [])
             option(choice, () => {
@@ -892,9 +1093,13 @@ namespace Proposal {
         AgentReview.summarize(review, plan);
         present(plan, result, result.format === "zip");
       } catch (error) {
-        fail(error);
+        if (controller.signal.aborted)
+          status.textContent = tr("Stopped.", "중지했습니다.");
+        else fail(error);
         question.value = prompt;
       } finally {
+        if (active === controller) active = undefined;
+        cancelChat.hidden = true;
         box.inert = form.inert = false;
         send.disabled = reset.disabled = false;
         if (

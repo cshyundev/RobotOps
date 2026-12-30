@@ -332,11 +332,28 @@ def test_agent_review_and_run(prefs, tmp_path, monkeypatch):
         f"#!{sys.executable}\n"
         + """
 import sys,json
-prompt=sys.stdin.read()
+assert sys.argv[1]=="app-server"
+def read():return json.loads(input())
+def send(**data):print(json.dumps(data),flush=True)
+assert read()["method"]=="initialize"
+send(id=1,result={})
+assert read()["method"]=="initialized"
+config=read()["params"]
+assert config["ephemeral"] and config["isolatedDynamicTools"] and not config["environments"]
+assert {t["name"] for t in config["dynamicTools"]}=={"search","register_folder","open_recording"}
+send(id=2,result={"thread":{"id":"test"},"isolatedDynamicTools":True})
+prompt=read()["params"]["input"][0]["text"]
+send(id=3,result={"turn":{"id":"one"}})
+def search(kind):
+    send(method="item/tool/call",id="t"+kind,params=dict(threadId="test",turnId="one",tool="search",arguments=dict(kind=kind)))
+    return json.loads(read()["result"]["contentItems"][0]["text"])
 result={"dataset":"raw","title":"Raw","catalog_ids":["clip"]}
 if "use clip" in prompt.split("User request: ")[-1]:
     assert "camera notes" in prompt
-if "trim video" in prompt:
+    assert search("recording")["items"][0]["id"]=="clip"
+if "trim video" in prompt.split("User request: ")[-1]:
+    assert search("dataset")["total"]==1
+    assert search("release")["items"][0]["id"]=="raw@r1"
     result={"dataset":"short","title":"Short","parents":["raw@r1"],"window":{"start_s":0,"end_s":2}}
 if "overlay" in prompt:
     result={"seek":{"frame":5},"patch":{"tree":"signal","charts":{"signal":{"series":[{"signal":"grip"},{"signal":"reward"}]}}}}
@@ -345,7 +362,8 @@ if "describe it" in last:result={"answer":"Look at the RGB stream.","diagram":"r
 if "motion here" in last:result={"clarify":"Which output?","choices":["Optical flow","Tracking"]}
 if "Optical flow" in last and "motion here" in prompt:result={"compute":{"operator":"flow","camera":"rgb","start":1}}
 if "current subset" in last:result={"derive":{"dataset":"shorter","title":"Subset"}}
-print(json.dumps(result))
+send(method="item/completed",params=dict(turnId="one",item=dict(type="agentMessage",text=json.dumps(result))))
+send(method="turn/completed",params=dict(turn=dict(id="one",status="completed")))
 """
     )
     executable.chmod(0o700)

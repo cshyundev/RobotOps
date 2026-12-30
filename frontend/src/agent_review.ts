@@ -5,6 +5,7 @@ namespace AgentReview {
     confirm: string;
     request: {
       title?: string;
+      path?: string;
       camera?: string;
       mode?: string;
       box?: number[];
@@ -108,10 +109,11 @@ namespace AgentReview {
       el("strong", req.title || tr("Store release ZIP", "릴리즈 ZIP 저장")),
       grid,
     );
-    row(
-      tr("Target", "대상"),
-      est.target + " · " + (remoteMachine || ui("Local")),
-    );
+    if (!req.path)
+      row(
+        tr("Target", "대상"),
+        est.target + " · " + (remoteMachine || ui("Local")),
+      );
     if (names.length) row(tr("Inputs", "입력"), names.join(", "));
     if (req.episodes?.length)
       row(tr("Episodes", "에피소드"), req.episodes.join(", "));

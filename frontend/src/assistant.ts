@@ -64,6 +64,7 @@ namespace Assistant {
     visible(false);
   }
   export function dismiss(restoreFocus = true) {
+    Proposal.stop();
     collapse();
     rail.replaceChildren();
     if (restoreFocus) opener?.focus({ preventScroll: true });

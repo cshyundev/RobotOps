@@ -706,3 +706,17 @@ body.agent-open .ws-tools {
   color: var(--muted);
   font-size: 11px;
 }
+
+.proposal a.chat-result {
+  display: block;
+  padding: 8px 12px;
+  background: #1b302f;
+  border-radius: 9px;
+  text-decoration: none;
+}
+.proposal a.chat-result::after {
+  content: "  ›";
+}
+.proposal a.chat-result:hover {
+  background: #254342;
+}
