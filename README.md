@@ -30,7 +30,7 @@ RobotOps links dataset releases, code revisions, experiment runs and artifacts. 
 
 Review recordings in a browser or the Mac app. The original files can stay on your workstation or an SSH-connected GPU server.
 
-- **Mac** · [Install or open RobotOps](macos/README.md) on Apple silicon and press **⌘O** to inspect a file or folder. Choose **Workspace → Datasets** to save layouts and track releases.
+- **Mac** · [Install or open RobotOps](macos/README.md) on Apple silicon and press **⌘O** to inspect a file or folder. Choose **Datasets** in the sidebar to save layouts and track releases.
 - **Linux** · Follow [workstation setup](docs/agent-setup.md) to open the local browser viewer. Add a [GPU server](docs/machines.md) when needed.
 - **No recording handy?** Try the [CPU walkthrough](docs/quickstart.md) with the synthetic transfer shown above. It runs in an isolated queue without model weights.
 

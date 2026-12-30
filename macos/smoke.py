@@ -68,7 +68,7 @@ def check(app):
         lines = [
             line.split() for line in output.splitlines() if line.startswith("PASS ")
         ]
-        if [line[1] for line in lines] != ["workspace", "open"]:
+        if [line[1] for line in lines] != ["workspace", "open", "return"]:
             raise RuntimeError("Unexpected viewer modes")
         for _, mode, url in lines:
             endpoint = urlsplit(url)

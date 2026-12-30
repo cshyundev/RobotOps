@@ -8,7 +8,7 @@ private enum Mode: String {
 
 @MainActor
 private final class RobotOps: NSObject, NSApplicationDelegate, WKNavigationDelegate,
-  WKDownloadDelegate, NSToolbarDelegate
+  WKDownloadDelegate, NSToolbarDelegate, NSToolbarItemValidation, NSMenuItemValidation
 {
   private var window: NSWindow!
   private let operations = Operations()
@@ -45,9 +45,12 @@ private final class RobotOps: NSObject, NSApplicationDelegate, WKNavigationDeleg
   private var lifetime: Pipe?
   private var endpoint: URL?
   private var mode: Mode = .workspace
-  private var selected: URL?
+  private var returnRoute: (query: String?, fragment: String?)?
+  private var locationObservation: NSKeyValueObservation?
+  private lazy var retry = NSButton(title: "Return to Workspace", target: self, action: #selector(workspace))
   private let smoke = CommandLine.arguments.contains("--smoke-test")
   private var attempts = 0
+  private var smokeStep = 0
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     installMenu()
@@ -73,6 +76,10 @@ private final class RobotOps: NSObject, NSApplicationDelegate, WKNavigationDeleg
     web.navigationDelegate = self
     web.underPageBackgroundColor = NSColor(calibratedWhite: 0.08, alpha: 1)
     parent.addSubview(web)
+    locationObservation = web.observe(\.url) { [weak self] _, _ in
+      DispatchQueue.main.async { self?.window.toolbar?.validateVisibleItems() }
+    }
+    stack.addArrangedSubview(retry)
     progress.style = .spinning
     progress.isDisplayedWhenStopped = false
     status.alignment = .center
@@ -118,7 +125,7 @@ private final class RobotOps: NSObject, NSApplicationDelegate, WKNavigationDeleg
     ).target = self
     file.addItem(.separator())
     file.addItem(
-      withTitle: "Open Recording or Folder…", action: #selector(pick), keyEquivalent: "o"
+      withTitle: "Preview Recording or Folder…", action: #selector(pick), keyEquivalent: "o"
     ).target = self
     file.addItem(withTitle: "Show Workspace", action: #selector(workspace), keyEquivalent: "3")
       .target = self
@@ -127,7 +134,9 @@ private final class RobotOps: NSObject, NSApplicationDelegate, WKNavigationDeleg
     file.addItem(
       withTitle: "Open in Browser", action: #selector(openBrowser), keyEquivalent: "b"
     ).target = self
-    file.addItem(withTitle: "Reload", action: #selector(refresh), keyEquivalent: "r").target = self
+    let navigate = submenu("Navigate")
+    navigate.addItem(withTitle: "Back", action: #selector(back), keyEquivalent: "[").target = self
+    navigate.addItem(withTitle: "Forward", action: #selector(forward), keyEquivalent: "]").target = self
     file.addItem(.separator())
     file.addItem(
       withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
@@ -142,14 +151,12 @@ private final class RobotOps: NSObject, NSApplicationDelegate, WKNavigationDeleg
   }
 
   private let tools: [(String, String, Selector)] = [
-    ("Workspace", "square.grid.2x2", #selector(workspace)),
-    ("Operations", "slider.horizontal.3", #selector(showOperations)),
-    ("Open", "folder", #selector(pick)),
+    ("Back", "chevron.left", #selector(back)),
+    ("Forward", "chevron.right", #selector(forward)),
     ("Open in Browser", "safari", #selector(openBrowser)),
-    ("Reload", "arrow.clockwise", #selector(refresh)),
   ]
   func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-    [.flexibleSpace] + tools.map { NSToolbarItem.Identifier($0.0) }
+    [.init("Back"), .init("Forward"), .flexibleSpace, .init("Open in Browser")]
   }
   func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
     toolbarDefaultItemIdentifiers(toolbar)
@@ -163,7 +170,8 @@ private final class RobotOps: NSObject, NSApplicationDelegate, WKNavigationDeleg
     }
     let item = NSToolbarItem(itemIdentifier: id)
     item.label = name
-    item.toolTip = name == "Open" ? "Open a recording or dataset folder (⌘O)" : name
+    item.toolTip = name
+    item.isNavigational = action == #selector(back) || action == #selector(forward)
     item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: name)
     item.target = self
     item.action = action
@@ -174,21 +182,67 @@ private final class RobotOps: NSObject, NSApplicationDelegate, WKNavigationDeleg
     panel.canChooseFiles = true
     panel.canChooseDirectories = true
     panel.message =
-      "Choose an NPZ, HDF5, MP4 or Parquet recording, a Zarr store, or a dataset folder."
+      "Preview a recording or dataset folder without registering it. This ends the current browser session."
     panel.beginSheetModal(for: window) { [weak self] result in
       if result == .OK, let url = panel.url { self?.start(.open, url) }
     }
   }
-  @objc private func workspace() { start(.workspace) }
-  @objc private func library() { start(.library) }
-  // Restrict handoff to the active viewer. The app owns the session.
+  // History can span backend restarts. Never revisit an expired session.
+  private func inSession(_ url: URL) -> Bool {
+    guard let endpoint, !web.isHidden, backend?.isRunning == true else { return false }
+    return url.scheme == "http" && url.host == "127.0.0.1" && url.port == endpoint.port
+      && url.user == nil && url.password == nil
+      && [endpoint.path, endpoint.appendingPathComponent("workspace").path].contains(url.path)
+  }
   private var browserURL: URL? {
-    guard let endpoint, let current = web.url, !web.isHidden, backend?.isRunning == true,
-      current.scheme == "http", current.host == "127.0.0.1", current.port == endpoint.port,
-      current.user == nil, current.password == nil,
-      [endpoint.path, endpoint.appendingPathComponent("workspace").path].contains(current.path)
-    else { return nil }
+    guard let current = web.url, inSession(current) else { return nil }
     return current
+  }
+  private func historyItem(back: Bool) -> WKBackForwardListItem? {
+    let list = web.backForwardList
+    guard let item = back ? list.backItem : list.forwardItem, inSession(item.url) else { return nil }
+    return item
+  }
+  private func available(_ action: Selector?) -> Bool {
+    switch action {
+    case #selector(back):
+      return historyItem(back: true) != nil || (mode != .workspace && browserURL != nil)
+    case #selector(forward): return historyItem(back: false) != nil
+    case #selector(openBrowser): return browserURL != nil
+    default: return true
+    }
+  }
+  func validateToolbarItem(_ item: NSToolbarItem) -> Bool { available(item.action) }
+  func validateMenuItem(_ item: NSMenuItem) -> Bool { available(item.action) }
+  @objc private func back() {
+    if let item = historyItem(back: true) {
+      navigation = web.go(to: item)
+    } else if mode != .workspace { workspace() }
+  }
+  @objc private func forward() {
+    if let item = historyItem(back: false) { navigation = web.go(to: item) }
+  }
+  @objc private func workspace() {
+    showViewer()
+    guard let endpoint, mode != .open, let url = browserURL else {
+      start(.workspace)
+      return
+    }
+    if url.path == endpoint.path {
+      if historyItem(back: true)?.url.path == endpoint.appendingPathComponent("workspace").path {
+        back()
+      } else {
+        navigation = web.load(URLRequest(url: endpoint.appendingPathComponent("workspace")))
+      }
+    }
+  }
+  @objc private func library() {
+    showViewer()
+    if let endpoint, mode != .open, let url = browserURL {
+      if url.path != endpoint.path { navigation = web.load(URLRequest(url: endpoint)) }
+    } else {
+      start(.library)
+    }
   }
 
   @objc private func openBrowser() {
@@ -197,8 +251,6 @@ private final class RobotOps: NSObject, NSApplicationDelegate, WKNavigationDeleg
       return
     }
   }
-
-  @objc private func refresh() { start(mode, selected) }
 
   private func stop() {
     let process = backend
@@ -213,9 +265,15 @@ private final class RobotOps: NSObject, NSApplicationDelegate, WKNavigationDeleg
   }
 
   private func start(_ next: Mode, _ file: URL? = nil) {
+    if next == .open, let current = browserURL,
+      current.path == endpoint?.appendingPathComponent("workspace").path,
+      let parts = URLComponents(url: current, resolvingAgainstBaseURL: false) {
+      returnRoute = (parts.percentEncodedQuery, parts.percentEncodedFragment)
+    }
     stop()
     mode = next
-    selected = file
+    attempts = 0
+    retry.isHidden = true
     window.title = file?.lastPathComponent ?? "RobotOps"
     web.isHidden = true
     stack.isHidden = false
@@ -261,8 +319,17 @@ private final class RobotOps: NSObject, NSApplicationDelegate, WKNavigationDeleg
           return
         }
         self.endpoint = url
-        self.navigation = self.web.load(
-          URLRequest(url: next == .workspace ? url.appendingPathComponent("workspace") : url))
+        var target = url
+        if next == .workspace {
+          target = url.appendingPathComponent("workspace")
+          if let route = self.returnRoute,
+            var parts = URLComponents(url: target, resolvingAgainstBaseURL: false) {
+            parts.percentEncodedQuery = route.query
+            parts.percentEncodedFragment = route.fragment
+            target = parts.url ?? target
+          }
+        }
+        self.navigation = self.web.load(URLRequest(url: target))
       }
       process.waitUntilExit()
       DispatchQueue.main.async { [weak self] in
@@ -281,7 +348,8 @@ private final class RobotOps: NSObject, NSApplicationDelegate, WKNavigationDeleg
     progress.stopAnimation(nil)
     web.isHidden = true
     stack.isHidden = false
-    status.stringValue = message + "\n\nChoose Open or Workspace to continue."
+    status.stringValue = message
+    retry.isHidden = false
     if smoke {
       fputs(message + "\n", stderr)
       exit(1)
@@ -307,42 +375,67 @@ private final class RobotOps: NSObject, NSApplicationDelegate, WKNavigationDeleg
     progress.stopAnimation(nil)
     view.isHidden = false
     window.makeFirstResponder(view)
-    if !smoke && mode == .workspace { releaseAlerts.use(endpoint) }
+    window.toolbar?.validateVisibleItems()
+    if mode != .open {
+      mode = view.url?.path == endpoint?.path ? .library : .workspace
+      if mode == .workspace { returnRoute = nil }
+      if !smoke { releaseAlerts.use(mode == .workspace ? endpoint : nil) }
+    }
     view.evaluateJavaScript("document.documentElement.lang") { [weak self] code, _ in
       if let code = code as? String { self?.operations.korean = code == "ko" }
     }
-    if smoke {
-      attempts = 0
-      checkViewer()
-    }
+    if smoke && attempts == 0 { checkViewer() }
   }
 
   private func checkViewer() {
     attempts += 1
-    let check =
-      mode == .workspace
-      ? "!!document.querySelector('.ws-item[href*=puck]')"
-      : """
-      (()=>{ if(!e || !document.getElementById('photos').dataset.frame)return false;
-      return !!gl && gl.getContext().getError()===0 && photos.length>0 && photos.every(p=>p.im.naturalWidth>0)
-          && n > 0 })()
-      """
+    let check: String
+    switch smokeStep {
+    case 0, 2:
+      check = "!!document.querySelector('.ws-item[href*=puck]')"
+    case 1, 3, 5:
+      check = "!!document.querySelector('.ws-path a[href=\"#datasets\"]') && !!document.querySelector('#photos[data-frame]')"
+    default:
+      check = """
+        (()=>{ if(!e || !document.getElementById('photos').dataset.frame)return false;
+        return !!gl && gl.getContext().getError()===0 && photos.length>0 && photos.every(p=>p.im.naturalWidth>0)
+            && n > 0 })()
+        """
+    }
     web.evaluateJavaScript(check) { [weak self] value, error in
       guard let self else { return }
       if value as? Bool == true, self.browserURL != nil {
-        print("PASS", self.mode.rawValue, self.endpoint!.absoluteString)
-        if self.mode == .workspace,
-          let path = ProcessInfo.processInfo.environment["ROBOTOPS_TEST_RECORDING"]
-        {
-          self.start(.open, URL(fileURLWithPath: path))
-        } else {
+        let step = self.smokeStep
+        self.smokeStep += 1
+        self.attempts = 1
+        switch step {
+        case 0:
+          self.web.evaluateJavaScript("document.querySelector('.ws-item[href*=puck]').click()")
+        case 1:
+          guard self.available(#selector(self.back)) else { return self.fail("Missing Back") }
+          self.back()
+        case 2:
+          guard self.available(#selector(self.forward)) else { return self.fail("Missing Forward") }
+          self.forward()
+        case 3:
+          print("PASS", "workspace", self.endpoint!.absoluteString)
+          if let path = ProcessInfo.processInfo.environment["ROBOTOPS_TEST_RECORDING"] {
+            self.start(.open, URL(fileURLWithPath: path))
+          } else { NSApp.terminate(nil) }
+          return
+        case 4:
+          print("PASS", "open", self.endpoint!.absoluteString)
+          self.back()
+          return
+        default:
+          print("PASS", "return", self.endpoint!.absoluteString)
           NSApp.terminate(nil)
+          return
         }
       } else if self.attempts > 100 {
-        self.fail(error?.localizedDescription ?? "Missing frame or WebGL scene")
-      } else {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { self.checkViewer() }
+        return self.fail(error?.localizedDescription ?? "Viewer smoke step \(self.smokeStep) failed")
       }
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { self.checkViewer() }
     }
   }
 

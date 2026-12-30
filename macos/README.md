@@ -17,16 +17,16 @@ Keep one `RobotOps.app` at its current path. Quit and finish jobs using the bund
 
 | Action | Shortcut | What happens |
 | --- | --- | --- |
-| Workspace | ⌘3 | Search local and remote datasets and projects. Manage SSH connections in Settings → Machines. Reopen the last saved view within a release. |
+| Back / Forward | ⌘[ / ⌘] | Follow the current session's navigation history. Select a parent in the path to go up a level. |
+| Show Workspace | ⌘3 | Return from preview or the recording catalog. In the workspace this focuses the current page. |
 | Operations | ⌘2 | Manage models and access setup, data and analysis tools. |
 | Viewer | ⌘1 | Return to the recording without closing Operations. |
 | Open in Browser | ⌘B | Open the current local Viewer or Workspace URL in the default browser. |
-| Open | ⌘O | Choose an NPZ, HDF5, MP4 or Parquet file, a Zarr store, a supported LeRobot root, or a folder of recordings. |
+| Preview Recording or Folder | ⌘O | Temporarily inspect an NPZ, HDF5, MP4 or Parquet file, a Zarr store, a supported LeRobot root, or a folder of recordings. |
 | Browse Recordings | ⌘L | Return to the catalog and its registration diagnostics. |
-| Reload | ⌘R | Restart the local viewer and reopen the current source. This resets the playhead. |
 | Quit | ⌘Q | Close the window and stop its local server. Closing the last window also quits. |
 
-Keep the app running and the browser address private. Reloading the backend or changing source ends the session. Open selects files temporarily. Choose a LeRobot root or a folder with supported top-level files. Register catalog items under **Datasets** for persistent review. See [viewer controls](../docs/viewer.md).
+Keep the app running and the browser address private. **File → Preview Recording or Folder** starts a temporary session without registering the source. Back returns to the workspace in a fresh session. These transitions invalidate previous browser links. Use **Open in Browser** again for the new address. Register catalog items under **Datasets** for persistent review. See [viewer controls](../docs/viewer.md).
 
 ## Results
 
@@ -64,7 +64,7 @@ The app starts a private Python process on a random IPv4 loopback port. It uses 
 
 - In a workspace with a neighboring `RobotOps.html` and `../work/state`, the app uses that state directory and looks for reports alongside the app. Keep the app there to retain this workspace context.
 - Elsewhere it uses `~/.local/share/robotops` and its `reports` subdirectory by default. Existing supported layouts in `~/workspace` and `~/Dataset/SubtaskBench` may also appear. Moving the app leaves data in place.
-- Explicit `ROBOTOPS_ARTIFACTS`, `ROBOTOPS_HOME`, `ROBOTOPS_REPORTS`, `ROBOTOPS_WORKSPACE` and `ROBOTOPS_BENCH` environment settings take precedence. If a recording is missing, check its drive and file permissions, then use **Reload**.
+- Explicit `ROBOTOPS_ARTIFACTS`, `ROBOTOPS_HOME`, `ROBOTOPS_REPORTS`, `ROBOTOPS_WORKSPACE` and `ROBOTOPS_BENCH` environment settings take precedence. If a recording is missing, check its drive and file permissions, then reopen the recording.
 
 ## Build and verify
 
@@ -95,7 +95,7 @@ For distribution, package the verified app from its stable path. Set `app` to th
 )
 ```
 
-The tests use temporary data to check signatures, WebKit rendering, shutdown, forms, queue lifecycle, export, remote dry run and MCP. Use `--models` with pre-cached snapshots only. Also check Finder launch and toolbar. See [development](../docs/development.md).
+The tests use temporary data to check signatures, WebKit rendering, navigation, preview, shutdown, tool visibility, artifact verification and MCP. Use `--models` with pre-cached snapshots only. Also check Finder launch and toolbar. See [development](../docs/development.md).
 
 ## Release notifications
 
