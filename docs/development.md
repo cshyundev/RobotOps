@@ -21,6 +21,8 @@ See [video build and distribution checks](licensing.md) before installing from s
 | Data operations | `data_ops.py` estimates cost, binds approvals and runs owner-local workers. `progress.py` handles cooperative cancellation. `release_storage.py` caps ZIP output. |
 | SSH peer | `machine_schema.py` owns input contracts and allowlists, `ssh_transport.py` owns the connection, `machines.py` manages profiles and caches, `machine_api.py` implements peer requests |
 
+For the proposed in-app tool loop, folder permissions and approval boundaries, see the [agent runtime design](agent-runtime-design.md).
+
 These modules live in `robotops/`. Keep new actions out of browser and agent allowlists until their input validation, authority and side effects have been reviewed. See [security](security.md) before changing a boundary.
 
 ## Python
