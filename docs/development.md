@@ -66,7 +66,7 @@ See [macOS](../macos/README.md) for application packaging. Build a wheel with `u
 
 ## Display and language
 
-- `robotops/preferences.py` defines the local CLI and HTTP preference contract. Keep browser updates on the local authenticated session and out of SSH, layout revisions and dataset release payloads. Add constrained fields and defaults here before extending `frontend/src/preferences.ts`. Keep `DisplayPreferences` in sync.
+- Settings owns interface language. `robotops/preferences.py` retains local fallback defaults for existing CLI clients. Component overrides belong in `ComponentStyle` and `frontend/src/preferences.ts`, keyed by panel, kind, name and axis. Keep live previews reversible and persist workspace edits only in owner layout revisions. Never mutate a release for display.
 - `frontend/src/locale.ts` owns the English UI keys, Korean dictionary and presentation of generated diagnostics. Mark dynamic labels with `ui()`. Translate static markup before data loads. Never pass user text, paths, IDs, layout names, captions, signal names, report payloads or annotation drafts through UI lookup.
 - Offline templates select `⟦English‖한국어⟧` labels through `report_ui.template` before inserting data. Use `@localized` for a consistent locale during report rendering. Keep labels separate from the JSON evidence.
 - Exercise both languages, source immutability, session access checks and the optional accelerated renderer. A display preference must never modify the raw geometry, calibration or projected pixel positions.

@@ -14,8 +14,10 @@
 | Compare signals | **Compare & filter** → choose up to 8 channel/axis pairs → **Apply**. Shared scale for like units, separate scales for shapes. Toggle via legend. An agent can prepare separate graphs. |
 | Check calibration | Intrinsics and lens model define camera rays. World overlays need poses. Compare projected joints and paths against the displayed frame. [Rig example](../examples/rig.cameras.json) · [Lens comparison](../examples/frustum.html) |
 | Review annotations | Select a caption or subtask to seek to its start. Manage drafts through [workspace commands](workspace-writes.md). |
-| Change display | Choose language in **Settings → Appearance**. Viewer **Display** sets up axis, grid, axes, path and point colors, marker size and trace palette. Display changes preserve calibration, source text and annotations. |
+| Inspect a component | Click a panel title to open its properties on the right. Pick an object in 3D, a legend entry, camera label or trace swatch to jump to it. **Reset this component** clears only that selection. |
+| Compare geometry | Ask Chat to show two 3D scenes. Both follow one clock. Set the up axis, axes origin and grid per scene, then select a cloud, trajectory, skeleton or camera to edit its appearance. Image overlays have their own controls. |
+| Change language | **Settings → Appearance** changes UI language. Recorded text stays intact. |
 
-**Scope.** Direct views remember tab-local layouts and per-recording traces. Workspace saves named [layout revisions](workspace-writes.md) on the owner. [Playback state](workspace-activity.md) is separate. Client preferences apply locally even over SSH. `./robotctl preferences --help` lists overrides. **Restore display defaults** preserves language.
+**Scope.** Workspace saves edits in [layout revisions](workspace-writes.md) for that episode on its owner. Direct recordings and composed views keep manual style edits in the current tab. Agent previews are temporary until explicitly saved. [Playback state](workspace-activity.md) is separate. Existing `robotctl preferences` values supply local fallback defaults. Display edits preserve source coordinates, calibration and annotations.
 
 **Deep links.** Append `#data/RELEASE/EPISODE?row=57&view=Confidence%20QA&revision=1` or `#lineage/RELEASE` to the current private workspace address. Use zero-based rows and URL-encode names. Share the identifiers without the private address.

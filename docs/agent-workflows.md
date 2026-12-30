@@ -33,7 +33,7 @@ Discover across machines with `robotctl machine browse --json '{"kind":"dataset"
 
 | Goal | First read | Details |
 | --- | --- | --- |
-| Adjust an open Viewer | `viewer_control` or `robotctl viewer` → `list`, `inspect` | [Live Viewer](live-viewer.md) |
+| Adjust an open Viewer | `viewer_control` or `robotctl viewer` → `list`, `inspect`, `patch` with `styles` per component | [Live Viewer](live-viewer.md) |
 | Compare inputs and results | `view-check` → `robotctl view --spec view.json` → approved `view-save` | [ViewSpec](view-spec.md) |
 | New format | `loaders` | [Adapters](primitive-loaders.md) |
 | Project output | `artifact_query` → `search` with `project` and `limit` | [Artifacts](artifacts.md) |
