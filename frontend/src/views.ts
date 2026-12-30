@@ -523,10 +523,13 @@ namespace Views {
       throw Error($("error").textContent || "Missing view");
     $("region").hidden = true;
     const spec = info.spec;
-    const title = document.querySelector<HTMLElement>(".ws-top strong")!;
-    title.append(
-      document.createTextNode(" / " + (info.title || tr("Draft", "임시 뷰"))),
-    );
+    const title = document.querySelector<HTMLElement>(".ws-path strong")!;
+    title.textContent = title.title = info.title || tr("Draft", "임시 뷰");
+    const libraryLink = el("button", label);
+    libraryLink.onclick = () => void library().catch(ctx.fail);
+    const separator = el("span", "›");
+    separator.setAttribute("aria-hidden", "true");
+    title.before(libraryLink, separator);
     let tree = spec.tree || initial(info, episode);
     const cards: Partial<Record<Dock.Panel, HTMLElement>> = { ...panels };
     const labels: Partial<Record<Dock.Panel, string>> = { ...Dock.names };

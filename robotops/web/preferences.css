@@ -141,7 +141,7 @@
     grid-template-columns: 168px minmax(0, 1fr);
   }
   body.preferences-open .ws-top {
-    gap: 12px;
+    gap: 0 12px;
     padding: 0 12px;
   }
   body.preferences-open .ws-tools {
@@ -261,9 +261,8 @@ body.agent-open header {
   gap: 10px;
   padding-inline: 12px;
 }
-body.agent-open .ws-top strong {
-  min-width: 0;
-  flex: 1;
+body.agent-open .ws-top {
+  row-gap: 0;
 }
 body.agent-open .ws-tools {
   gap: 6px;

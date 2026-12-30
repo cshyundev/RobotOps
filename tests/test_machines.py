@@ -645,7 +645,8 @@ def check_browser(launcher):
             page.click("#confirm")
             page.wait_for_url("**?machine=desk#project/only_peer")
             page.wait_for_selector("#addRun")
-            page.click('.ws-side a[href="#projects"]')
+            page.click('.ws-path a[href="#projects"]')
+            page.wait_for_url("**?machine=desk#projects")
             expect(
                 page.locator('#directoryRows a[href="#project/only_peer"]')
             ).to_have_count(1)

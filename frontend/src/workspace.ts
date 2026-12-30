@@ -298,7 +298,26 @@ namespace Workspace {
     if (location.hash === "#" + path) void navigate();
     else location.hash = path;
   }
-  function shell(title: string, content: string, tabs = "", wide = false) {
+  type Crumb = [label: string, route: string];
+  const projectRoot: Crumb = [ui("Projects"), "projects"];
+  const datasetRoot: Crumb = [tr("Datasets", "데이터셋"), "datasets"];
+  function trail(title: string, parents: Crumb[]) {
+    const links = parents.map(
+      ([label, path]) =>
+        `<a href="#${html(path)}" title="${html(label)}">${html(label)}</a>`,
+    );
+    links.push(
+      `<strong aria-current="page" title="${html(title)}">${html(title)}</strong>`,
+    );
+    return links.join('<span aria-hidden="true">›</span>');
+  }
+  function shell(
+    title: string,
+    content: string,
+    tabs = "",
+    wide = false,
+    parents: Crumb[] = [],
+  ) {
     app.inert = false;
     const route = location.hash.slice(1).split(/[/?]/)[0];
     const settings = [
@@ -309,7 +328,13 @@ namespace Workspace {
       "usage",
     ].includes(route);
     if (settings) {
-      title = ui("Settings");
+      if (route === "settings") title = ui("Settings");
+      else {
+        parents = [[ui("Settings"), "settings"]];
+        if (route === "appearance") title = tr("Appearance", "화면 설정");
+        if (route === "storage") title = ui("Storage");
+        if (route === "machines") title = ui("Machines");
+      }
       const tab = (key: string, t: string) =>
         link(key, t, key === route ? "selected" : "");
       tabs =
@@ -319,7 +344,22 @@ namespace Workspace {
         tab("storage", ui("Storage")) +
         tab("usage", AIUsage.title);
     }
-    const context = wide && route !== "viewer" ? chip(release.release) : "";
+    const recording = route === "data" || route === "lineage";
+    if (recording) {
+      parents = [datasetRoot];
+      if (route === "lineage") {
+        parents.push([title, "data/" + release.release + "/" + eid]);
+        title = ui("Lineage");
+      }
+    }
+    if (route === "artifacts") parents = [projectRoot];
+    if (route === "sources") {
+      parents = [datasetRoot];
+      title = tr("Sources", "원본");
+    }
+    const context = recording
+      ? `<span class="ws-chip" title="${html(release.release)}">${html(release.release)}</span>`
+      : "";
     const section = settings
       ? "settings"
       : route === "tasks"
@@ -334,7 +374,10 @@ namespace Workspace {
     ${link("datasets", "▱　" + tr("Datasets", "데이터셋"), selected("datasets"))}
     <div class="ws-foot">${remoteMachine ? '<a href="workspace">←　Local workspace</a>' : ""}${link("settings", "⚙　" + ui("Settings"), selected("settings"))}
     <small id="machineStatus">${remoteMachine ? html(remoteMachine) : ui("Local")}</small></div></nav>
-    <div class="ws-body"><div class="ws-top"><strong>${remoteMachine ? chip("SSH · " + remoteMachine) + "　" : ""}${html(title)}</strong>${context}${tabs}<a id="taskLink" hidden href="#tasks">${WorkspaceTasks.title}</a>${btn("lifeAlerts", tr("Alerts", "알림"))}${Assistant.button}${wide ? Preferences.button : ""}</div><div class="${wide ? "ws-wide" : "ws-content"}">${content}</div></div>`;
+    <div class="ws-body"><div class="ws-top">
+    ${remoteMachine ? chip("SSH · " + remoteMachine) : ""}
+    <nav class="ws-path" aria-label="${tr("Breadcrumb", "현재 경로")}">${trail(title, parents)}</nav>
+    ${tabs ? `<div class="ws-tabs${recording ? " inline" : ""}">${context}${tabs}</div>` : ""}<a id="taskLink" hidden href="#tasks">${WorkspaceTasks.title}</a>${btn("lifeAlerts", tr("Alerts", "알림"))}${Assistant.button}${wide ? Preferences.button : ""}</div><div class="${wide ? "ws-wide" : "ws-content"}">${content}</div></div>`;
     if (!node("#directory") && route !== "machines") void connectionStatus();
     Lineage.attach(app, api);
     Releases.attach();
@@ -528,7 +571,7 @@ namespace Workspace {
         .map((x) => opt(x, x))
         .join("")}</select>`;
     shell(
-      "Artifacts",
+      ui("Artifacts"),
       `<h1>${ui("All artifacts")}</h1><div class="ws-box asset-usage">${[
         [ui("Artifacts"), items.length],
         [ui("Logical size"), bytes(usage.logical_bytes)],
@@ -656,18 +699,33 @@ namespace Workspace {
       draw();
     };
   }
+  const sections = new Map([
+    ["home", ui("Overview")],
+    ["runs", ui("Experiments & runs")],
+    ["artifacts", ui("Outputs")],
+    ["reports", tr("Reports", "보고서")],
+    ["inputs", ui("Releases")],
+  ]);
   function projectTabs(project: string, tab: string) {
-    return [
-      ["home", ui("Overview")],
-      ["runs", ui("Experiments & runs")],
-      ["artifacts", ui("Outputs")],
-      ["reports", tr("Reports", "보고서")],
-      ["inputs", ui("Releases")],
-    ]
-      .map(([k, s]) =>
-        link("project/" + project + "/" + k, s, tab === k ? "selected" : ""),
-      )
-      .join("");
+    return Array.from(sections, ([k, s]) =>
+      link("project/" + project + "/" + k, s, tab === k ? "selected" : ""),
+    ).join("");
+  }
+  function projectPath(
+    project: string,
+    tab: string,
+    focus?: string,
+  ): [string, Crumb[]] {
+    const parents: Crumb[] = [projectRoot];
+    const title =
+      index.project.find((p) => p.project === project)?.title || project;
+    const base = "project/" + project + "/";
+    const section = sections.get(tab);
+    if (!section || (tab === "home" && !focus)) return [title, parents];
+    parents.push([title, base + "home"]);
+    if (!focus) return [section, parents];
+    if (tab !== "home") parents.push([section, base + tab]);
+    return [focus, parents];
   }
   async function detail(id: string, context?: string) {
     const [a, trace, all] = await Promise.all([
@@ -678,8 +736,13 @@ namespace Workspace {
     const project =
       index.project.find((p) => p.project === context)?.project || a.project;
     const files = Object.entries(a.manifest);
+    const [title, parents] = projectPath(
+      project,
+      "artifacts",
+      a.name + " · v" + a.version,
+    );
     shell(
-      index.project.find((p) => p.project === project)?.title || project,
+      title,
       `<div class="ws-row"><h1>${html(a.name)} ${chip("v" + a.version)}</h1>${btn("shareAsset", ui("Share with project"))}${btn("artifactViewer", ui("Viewer"), "go")}${btn("checkAsset", ui("Verify integrity"))}</div>
     <p>${html(a.type)}　·　${bytes(a.bytes)}　·　${html(a.retention)}　·　${html(a.created)}　<span id="assetStatus"></span></p>
     <div class="ws-box"><div class="ws-row"><h2>${ui("Files")} ${a.files}${isKorean ? "개" : ""}</h2><select id="filePick">${files.map(([name, info]) => opt(name, name + " · " + bytes(info.size))).join("")}</select></div><div id="assetPreview"></div><code id="fileSha"></code></div>
@@ -689,6 +752,8 @@ namespace Workspace {
     <details class="ws-box"><summary>${ui("Metadata · Code · SHA-256")}</summary>${pre({ id, digest: a.digest, tags: a.tags, metadata: a.metadata, repositories: a.repositories, inputs: a.inputs, datasets: a.datasets })}</details>
     <div class="ws-box"><h2>${ui("Version history")}</h2>${badgeList(a.versions, all, project)}</div>`,
       projectTabs(project, "artifacts"),
+      false,
+      parents,
     );
     click("shareAsset", () => {
       const targets = index.project.filter(
@@ -883,7 +948,16 @@ namespace Workspace {
       if (home)
         content += `<details class="ws-box"><summary>${tr("Project details", "프로젝트 정보")}</summary><p>${html(p.goal)}</p>${repos.map(chip).join("")}${p.repositories?.map((r) => `<code>${html(r)}</code>`).join(" ") || ""}</details>`;
     }
-    shell(p.title, content, tabs);
+    const [title, parents] = projectPath(
+      project,
+      tab,
+      report
+        ? report.title
+        : home || tab === "runs"
+          ? rows.find((row) => row.run === focus)?.run
+          : undefined,
+    );
+    shell(title, content, tabs, false, parents);
     if (report) click("reportViewer", () => Views.report(id, report.report));
     if (report)
       click("showLineage", () =>
@@ -901,6 +975,13 @@ namespace Workspace {
         ) {
           history.replaceState(null, "", item.open ? dest : "#" + base + tab);
           routeKey = location.hash;
+          node(".ws-path").innerHTML = trail(
+            ...projectPath(
+              project,
+              tab,
+              item.open ? item.dataset.run : undefined,
+            ),
+          );
         }
       });
     }
@@ -2046,8 +2127,15 @@ namespace Workspace {
           ? tr("Review expired releases", "만료 릴리스 검토")
           : tr("Workspace releases", "워크스페이스 릴리스");
       shell(
-        "Datasets",
+        history
+          ? tr("Deleted", "삭제 기록")
+          : cleanup
+            ? tr("Cleanup", "정리")
+            : ui("Releases"),
         `<div class="ws-row"><h1>${heading}</h1>${history ? "" : btn("compose", ui("＋ Create release"), "go")}</div>${controls()}<div class="ws-row"><p>${html(host())}　·　${rows.length} ${tr("versions", "개 버전")} ${history ? "" : "　·　" + bytes(total) + " " + (cleanup ? tr("to review", "검토 대상") : tr("managed", "관리 중"))}</p>${btn("lifeSettings", tr("Retention defaults", "보관 기본값"))}</div><p>${history ? tr("Recipes are kept. Recreate from verified inputs when available.", "레시피를 보존합니다. 입력을 검증할 수 있으면 다시 생성할 수 있습니다.") : tr("Expiration prompts a review. Nothing is deleted automatically.", "만료 시 검토를 요청합니다. 자동으로 삭제하지 않습니다.")}</p>${rows.map((r, i) => `<div class="life-entry"><div>${history ? html(r.release) : link("data/" + r.release, r.title)} ${history ? "" : chip(r.release)}${times(r)}${r.blocked?.length ? `<small>${html(r.blocked.join(", "))}</small>` : ""}</div>${state(r)}<span>${bytes(r.removed_bytes ?? r.bytes)}</span>${btn("manage" + i, r.pending ? tr("Review", "검토") : history ? tr("Recreate", "다시 생성") : tr("Manage", "관리"))}</div>`).join("") || `<div class="ws-box">${ui("Nothing to display.")}</div>`}`,
+        "",
+        false,
+        [datasetRoot],
       );
       rows.forEach((r, i) => click("manage" + i, () => manage(r.release)));
       if (!history) click("compose", () => compose());
@@ -2127,7 +2215,12 @@ namespace Workspace {
   async function start() {
     if (!location.hash) {
       const saved = await optional(api<Resume>("viewer-state"));
-      if (!saved?.last) return datasets();
+      // Give the initial directory a stable address. Back must not re-run resume.
+      if (!saved?.last) {
+        history.replaceState(history.state, "", "#datasets");
+        routeKey = location.hash;
+        return datasets();
+      }
       index = await api<Index>("list");
       const v = saved?.viewer;
       const r = index.release.find((x) => x.release === v?.release);
@@ -2141,8 +2234,7 @@ namespace Workspace {
               Object.hasOwn(r.episodes, v.episode)
             ? "data/" + v.release + "/" + v.episode
             : "";
-      if (!target) return datasets();
-      history.replaceState(null, "", "#" + target);
+      history.replaceState(history.state, "", "#" + (target || "datasets"));
       routeKey = location.hash;
     }
     const [route, id, ep] = location.hash.slice(1).split("?")[0].split("/");
