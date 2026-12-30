@@ -5,7 +5,7 @@ RobotOps runs with the OS permissions of the person launching it. Use a dedicate
 ## Upgrade from 0.36
 
 1. Check the active home, running workers and queued jobs on each side. Let old workers finish with their recorded code. Keep that checkout available for pending jobs. Changing the source can invalidate a queued job's source fingerprint.
-2. Close old viewers and disconnect peers. Upgrade both the client and peer to 0.47.0 before reconnecting. Protocol 2 requires matching versions. Check both with `robotctl --version`. Keep the original home, profiles and evidence. Existing v1 receipt files can be verified in place.
+2. Close old viewers and disconnect peers. Upgrade both the client and peer to 0.48.0 before reconnecting. Protocol 2 requires matching versions. Check both with `robotctl --version`. Keep the original home, profiles and evidence. Existing v1 receipt files can be verified in place.
 3. Reopen the viewer with its newly printed URL. Old bookmarks and bare paths no longer work. If an address is disclosed, stop the owning viewer and start a new one. Do not forward the browser port, put it behind a public proxy or paste the session URL into chat, logs or tickets.
 4. For optional metadata publication, follow [job lineage](lineage.md). Supply the matching destination and token only to the publishing command. A token exposed outside that process should be revoked at the registry.
 
@@ -21,9 +21,11 @@ RobotOps runs with the OS permissions of the person launching it. Use a dedicate
 
 Multi-source drafts are process-local. Reports use the existing sandbox. Other HTML members stay text. Only the controller can change agent preferences. The selector reads local catalog metadata and Ollama loopback model information. Copied context can contain private source IDs and filenames. Review it before sharing.
 
-**Generate plan** or `assistant propose` sends text and selected IDs or display metadata to the chosen provider. The planner does not attach recordings. Prompts and identifiers may disclose sensitive data. Use only approved accounts, models and endpoints. Model calls may incur usage charges. Picking a model alone makes no generation request.
+**Send** or `assistant propose` sends text, supplied history (up to six turns) and selected IDs or display metadata including operator names to the chosen provider. The planner does not attach recordings. Prompts and identifiers may disclose sensitive data. Use only approved accounts, models and endpoints. Model calls may incur usage charges. Picking a model alone makes no generation request.
 
 Trust the installed Codex or Claude Code binary, its search path and its local sign-in. RobotOps uses fixed arguments, an empty temporary working directory and a restricted environment without API key overrides. These restrictions do not isolate a malicious executable. Ollama uses loopback. Provider output must match a scoped schema. The app requires review to apply it. No free-form code execution is exposed.
+
+The browser keeps recent turns in tab memory scoped to provider selection, owner, route and inputs. Provider policies still apply. Operator recipes are declarative. The owner CLI alone can register them or export NPY files. Derived previews can disclose recording content.
 
 Grant [data_operation](agent-plans.md) only to trusted writers. A client with submit access can approve its own plans. Digests bind inputs and budgets and do not authenticate a human. Only the owner's local CLI may plan a raw path. Protect activity storage, which can contain paths and plan contents.
 

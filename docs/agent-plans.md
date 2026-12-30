@@ -2,9 +2,11 @@
 
 ## In the app
 
-Open **Agent**, choose a model and effort if available, then **Plan a task**. Select the machine's inputs and describe one change. **Generate plan** sends the prompt and selected IDs or Viewer metadata to that provider. Review the proposed changes before applying. Check [provider access](security.md#viewer-and-agent-preferences) first.
+Open **Agent**, choose a model and effort if available, then **Start conversation**. **Send** shares the prompt, up to six recent messages and selected IDs or Viewer metadata with that provider. Answer clarifications in the thread. **New chat** clears this context. Reload to forget the in-memory threads. Review the proposed changes before applying. Check [provider access](security.md#viewer-and-agent-preferences) first.
 
 - **Viewer** can adjust the current view, timeline and playback. Use **Undo** to revert.
+- Ask about the recording to see a diagram of cameras, signals and paths. Ask for [relative depth, masks, motion or features](operators.md) in a registered episode. Check the plan, start the task, then select **Show in Viewer**. Change layers or reuse a result without another inference. Use the task list after closing the dialog.
+- A release requested from the Viewer targets the current episode. When the proposal omits storage, choose references or references followed by a separately reviewed ZIP. Use **Create release** for several parents.
 - **Register dataset** creates a source and its first release from catalog recordings.
 - **Create release** creates a new dataset ID from exact parents. Try “Keep seconds 14 to 16 as reach, with a 7 day idle limit.” The interval is relative to each episode and excludes the end. Keep the original data available.
 - **Store release ZIP** runs separately. Check output budget and free space. Select **Start in background** only for the reviewed operation. Use **View progress** for status and cancellation.
@@ -35,7 +37,7 @@ Only the owner's local CLI accepts `path` instead of `catalog_ids`. Use `workspa
 
 ## Resource limits
 
-One planned data worker runs per `ROBOTOPS_HOME`. Other homes and direct commands are independent. Workers request lower CPU priority and single-threaded numerical libraries. These are hints. Large reads, decoding and hashing can still consume substantial I/O and memory. There is no GPU job submission, CPU quota, RAM limit or cluster scheduler. Divide large requests before submitting.
+One planned data worker runs per `ROBOTOPS_HOME`. Other homes and direct commands are independent. Workers request lower CPU priority and single-threaded numerical libraries. These are hints. Large reads, decoding and hashing can still consume substantial I/O and memory. Operators can use an accelerator on the owner. There is no hard CPU or RAM quota or cluster scheduler. Divide large requests before submitting.
 
 Reference releases reuse media. ZIP creation decodes and compresses on the owner with a default output cap of 1 GiB. It checks for room for the budget plus 64 MiB and enforces the byte cap during writes. A failed budget check discards the partial archive. Free space can change during work.
 
@@ -47,4 +49,4 @@ Reference releases reuse media. ZIP creation decodes and compresses on the owner
 {"selection":{"provider":"codex","model":"MODEL_ID"},"scope":"derive","inputs":["raw@r1"],"prompt":"Use seconds 14 to 16 as reach"}
 ```
 
-Handle `clarify` by asking the user. Inspect `operation` and `request` before planning. A Viewer proposal is a display change, never a data operation. Use [live control](live-viewer.md) for external Viewer clients.
+Handle `clarify` with optional `choices` by asking the user. Pass up to six `history` entries with `role` (user or assistant) and `text`. Treat `answer` and optional `diagram` as read-only. Inspect `operation` and `request` before planning. A Viewer proposal is a display change, never a data operation. Use [live control](live-viewer.md) for external Viewer clients.

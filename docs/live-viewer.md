@@ -16,6 +16,7 @@ Control the mounted player on the **controller** (macOS or Linux). Run CLI or st
 | `patch` | Combine any fields below. A supplied tree replaces the layout. Chart entries and path styles merge by name. `ranges` replaces chart windows, use `{}` to reset. |
 | `apply` | Full [ViewSpec](view-spec.md) on the current workspace owner. Checks sources and opens a temporary comparison in this tab. Direct recordings require a workspace for source changes. |
 | `undo` | `{}` restores the previous snapshot, including frame and playback. The Viewer also exposes **Undo**. History retains the original and up to 19 recent steps. |
+| `derived` | Attach a verified [operator result](operators.md) to the matching recording with `{"result":"RESULT","display":"side"}` or `overlay`. |
 | `capture` | Only when requested. `{"panel":"board","width":1200}`. CLI additionally requires `--out new.jpg`. MCP returns metadata and a JPEG image. Pause first for a precise row. |
 
 Example patch with placeholder IDs

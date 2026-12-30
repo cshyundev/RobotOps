@@ -27,8 +27,9 @@ Use viewer + expected_revision for changes. Reinspect on conflict. Capture only 
 For multi-source views use view-check, then view-save with previous revision on request.
 Read revisions before editing drafts. Derive only from verified parents on one
 owner and volume. Pin training inputs. Expiry only prompts review.
-For register/derive/materialize prefer workspace op-plan or MCP data_operation.
-Review owner, source bytes and ZIP budget. Only op-submit after approval.
+For vision work inspect derived-list before operators. Reuse matching results via viewer derived.
+For compute/register/derive/materialize prefer workspace op-plan or MCP data_operation.
+Review owner, source bytes, device and output budget. Only op-submit after approval.
 Check tasks by ID before retrying. Request a ZIP separately.
 Stage approved outputs via artifact begin/commit. Require explicit approval
 for publication, jobs, transfers, profile changes, pushes or destructive actions.

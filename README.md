@@ -42,7 +42,9 @@ Start with MP4, NPZ, HDF5, Zarr, Parquet or supported LeRobot layouts. [External
 
 Codex, Claude Code, GitHub Copilot and Cursor can use the [same CLI or MCP tools](docs/agent-workflows.md). Ask your agent to [adjust the open Viewer](docs/live-viewer.md), loop a difficult segment or overlay two traces. Use **Undo** to return to the previous view.
 
-In **Agent → Plan a task**, ask Codex, Claude Code or Ollama to register recordings or prepare a release. [Review the inputs and cost](docs/agent-plans.md) before you start it in the background. A release can reference just the seconds you need without copying the videos. ZIP storage is a separate decision.
+Open a recording and choose **Agent → Start conversation**. Try “Show depth beside the head camera for frames 14–16,” then “Overlay it.” RobotOps can clarify the camera, show the compute plan and [reuse results](docs/operators.md) when you change the view.
+
+Ask Codex, Claude Code or Ollama to register recordings or prepare a release. [Review the inputs and cost](docs/agent-plans.md) before you start it in the background. A release can reference just the seconds you need without copying the videos. ZIP storage is a separate decision.
 
 **AI usage** shows which calls repeat and how much text they return. No AI account is required to use the viewer.
 
