@@ -178,18 +178,6 @@ struct ToolPage: View {
                 }
               }
             }
-            if f.name == "id"
-              && [
-                "worker", "wait", "logs", "status", "results", "verify", "export-job", "preview",
-                "retry", "resume", "cancel", "lineage",
-              ].contains(cmd)
-            {
-              Menu(ops.label("Select job", "작업 선택")) {
-                ForEach(ops.jobs) { j in
-                  Button(j.id + " · " + (j.title ?? "")) { b.wrappedValue = j.id }
-                }
-              }.fixedSize()
-            }
             if (f.name == "id" || f.name == "ids")
               && ["similar", "check", "audit", "index", "issues", "export"].contains(cmd)
             {
@@ -234,7 +222,7 @@ struct ToolPage: View {
   func defaultName(_ command: String, _ name: String) -> String {
     if name == "html" || ["report", "preview"].contains(command) { return command + ".html" }
     return [
-      "selftest": "RobotOps-fixture", "inspect": "index.json", "audit": "Validation",
+      "inspect": "index.json", "audit": "Validation",
       "index": "Search",
       "export-job": "result",
     ][command] ?? command
@@ -251,14 +239,6 @@ struct ToolPage: View {
       if ["delete", "delete-release"].contains(args.dropFirst().first ?? "") {
         notice = ops.label("Delete only the reviewed release and its managed file. Check the machine and project links.", "검토한 릴리스와 해당 관리 파일만 삭제합니다. 머신과 프로젝트 연결을 확인하세요.")
       }
-    case "submit", "retry", "resume", "worker":
-      notice =
-        args.contains("--queue-only") || args.contains("--id")
-        ? ops.label("An existing worker may run this job.", "기존 워커가 작업을 실행할 수 있습니다.")
-        : ops.label("Other queued jobs may also run.", "선택하지 않은 대기 작업도 실행될 수 있습니다.")
-      notice += ops.label(
-        " Review any external programs in the recipe before running it.",
-        " 외부 프로그램이 포함된 설정은 신뢰할 수 있는지 먼저 확인하세요.")
     case "loader":
       if args.contains("prepare") || args.contains("register") {
         notice = ops.label("Review this adapter. Python preparation runs code with your permissions.", "로더를 검토하세요. Python 준비 작업은 사용자 권한으로 코드를 실행합니다.")
@@ -271,14 +251,8 @@ struct ToolPage: View {
       if args.dropFirst().first == "serve" { return }
       if !["list", "schema", "cache", "inventory"].contains(args.dropFirst().first ?? "") {
         notice = ops.label(
-          "This may affect SSH settings or remote jobs. Check the target and request.",
-          "SSH 연결 설정 또는 원격 작업에 영향을 줄 수 있습니다. 대상 머신과 요청을 확인하세요.")
-      }
-    case "remote":
-      if !args.contains("--dry-run") {
-        notice = ops.label(
-          "This transfers settings and code over SSH and executes a remote job.",
-          "SSH로 설정과 코드를 전송하고 원격 작업을 실행합니다.")
+          "This may affect SSH settings. Check the target and request.",
+          "SSH 연결 설정에 영향을 줄 수 있습니다. 대상 머신과 요청을 확인하세요.")
       }
     case "lineage":
       if args.contains("--publish") {
@@ -292,8 +266,6 @@ struct ToolPage: View {
     case "download", "fetch":
       notice = ops.label(
         "This saves files and may use the network.", "선택한 파일을 저장합니다. 네트워크를 사용할 수 있습니다.")
-    case "cancel":
-      notice = ops.label("This requests cancellation of the selected job.", "선택한 작업에 취소를 요청합니다.")
     case "audit", "index", "watch":
       notice = ops.label(
         "This may process many files or update existing results.", "많은 파일을 처리하거나 기존 결과를 갱신할 수 있습니다."

@@ -55,8 +55,8 @@ def test_registration_and_reads(isolated):
     assert not execute("add", dict(**TARGET, host="box"), web=True)["enabled"]
     with pytest.raises(ValueError, match="Duplicate"):
         execute("add", dict(**TARGET, host="box"))
-    for action in ("serve", "query"):
-        with pytest.raises(ValueError):
+    for action in ("serve", "query", "jobs", "logs", "submit"):
+        with pytest.raises(ValueError, match="Unsupported machine action"):
             execute(action, {}, web=True)
     with pytest.raises(ValueError, match="Read operations"):
         execute("query", dict(**TARGET, group="workspace", action="draft"))
@@ -600,7 +600,8 @@ def check_browser(launcher):
             )
             page.click('.ws-side a[href="#settings"]')
             page.click('.ws-top a[href="workspace#machines"]')
-            page.wait_for_selector("#jobs1")
+            page.wait_for_selector("#off1")
+            expect(page.locator("#jobs1, #remoteSubmit")).to_have_count(0)
             expect(page.locator(".ws-side .chosen")).to_have_attribute(
                 "href", "#settings"
             )
@@ -653,11 +654,6 @@ def check_browser(launcher):
             }
             page.click('.ws-side a[href="#settings"]')
             page.click('.ws-top a[href="workspace#machines"]')
-            page.click("#jobs1")
-            page.click("#remoteSubmit")
-            page.click("#confirm")
-            expect(page.locator("#jobState")).to_contain_text("queued")
-            page.click("#dismiss")
             page.click("#off1")
             expect(page.locator("#sync1")).to_have_text("Connect")
             expect(page.locator('#machineRows a[href*="machine=desk"]')).to_have_count(
@@ -671,7 +667,8 @@ def check_browser(launcher):
             assert page.locator('#directoryRows a[data-machine="local"]').count() == 1
             page.click(".directory-note a")
             page.click("#sync1")
-            page.wait_for_selector("#jobs1")
+            page.wait_for_selector("#off1")
+            expect(page.locator("#jobs1, #remoteSubmit")).to_have_count(0)
             assert not errors
             browser.close()
     finally:

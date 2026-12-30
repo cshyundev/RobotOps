@@ -41,12 +41,43 @@ enum Runtime {
 struct CommandSchema: Decodable {
   let version, state: String
   let commands: [Command]
+
+  enum CodingKeys: String, CodingKey { case version, state, commands }
+  init(from decoder: Decoder) throws {
+    let data = try decoder.container(keyedBy: CodingKeys.self)
+    version = try data.decode(String.self, forKey: .version)
+    state = try data.decode(String.self, forKey: .state)
+    commands = try data.decode([Command].self, forKey: .commands).compactMap { $0.desktop }
+  }
 }
 struct Command: Decodable, Identifiable {
   var id: String { name }
-  let name, group, description, help: String
-  let fields: [Field]
+  let name, group: String
+  var description, help: String
+  var fields: [Field]
   let required_groups: [Int]
+  // CLI discovery also describes workers and job submission. Only offer review and setup here.
+  var desktop: Command? {
+    switch name {
+    case "doctor", "preferences", "usage", "artifact", "loader", "viewer", "assistant", "agent",
+      "release", "notifications", "workspace", "catalog", "sources", "add", "relocate", "remove",
+      "export", "check", "audit", "issues", "watch", "diff", "report", "verify", "results",
+      "preview", "export-job", "index", "similar", "gpu", "models", "download", "inspect",
+      "lookup", "mcp", "fetch", "lineage", "view":
+      return self
+    case "machine":
+      guard let index = fields.firstIndex(where: { $0.name == "action" }) else { return nil }
+      var tool = self
+      let actions = ["list", "add", "connect", "disconnect", "sync", "browse", "status", "cache",
+                     "inventory", "catalog", "query"]
+      tool.fields[index].choices = fields[index].choices.filter(actions.contains)
+      guard !tool.fields[index].choices.isEmpty else { return nil }
+      tool.description = "Manage SSH machines and browse their data"
+      tool.help = "robotctl machine <action> [--json JSON | --file FILE]"
+      return tool
+    default: return nil
+    }
+  }
   func arguments(_ values: [String: String]) -> [String]? {
     var args = [name]
     var groups = Set<Int>()
@@ -78,14 +109,9 @@ struct Field: Decodable, Identifiable {
   let name, hint: String
   let option: String?
   let required, flag, many, allow_empty: Bool
-  let choices: [String]
+  var choices: [String]
   let exclusive: Int?
   let `default`: String
-}
-struct QueueItem: Decodable, Identifiable {
-  let id, status: String
-  let title, created, error: String?
-  let step, total: Int?
 }
 struct Episode: Decodable, Identifiable { let id, title, family: String }
 struct Inventory: Decodable {
@@ -115,14 +141,8 @@ func preview(_ args: [String]) -> String {
   var text: String { (try? String(contentsOf: out, encoding: .utf8)) ?? "" }
   var ok: Bool { code == 0 }
   var interruptible: Bool {
-    ["view", "watch", "wait", "audit", "selftest", "download", "index", "mcp"].contains(
+    ["view", "watch", "audit", "download", "index", "mcp"].contains(
       args.first ?? "")
-  }
-  var recipeFile: URL? {
-    guard ["plan", "submit"].contains(args.first ?? ""), args.count > 1 else { return nil }
-    let file = URL(fileURLWithPath: args[1])
-    return file.deletingLastPathComponent().standardizedFileURL.path
-      == dir.deletingLastPathComponent().standardizedFileURL.path ? file : nil
   }
   var tail: String {
     [out, err].map { url -> String in
@@ -160,22 +180,16 @@ func preview(_ args: [String]) -> String {
 }
 
 enum Screen: String, CaseIterable {
-  case queue = "Job queue"
-  case experiment = "New experiment"
   case models = "Models"
-  case tools = "All tools"
+  case tools = "Tools"
   var korean: String {
     switch self {
-    case .queue: return "작업 큐"
-    case .experiment: return "새 실험"
     case .models: return "모델"
-    case .tools: return "전체 도구"
+    case .tools: return "도구"
     }
   }
   var icon: String {
     switch self {
-    case .queue: return "list.bullet.rectangle"
-    case .experiment: return "flask"
     case .models: return "cpu"
     case .tools: return "square.grid.2x2"
     }
@@ -189,28 +203,19 @@ enum Screen: String, CaseIterable {
   func label(_ english: String, _ translation: String) -> String {
     korean ? translation : english
   }
-  @Published var screen = Screen.queue
+  @Published var screen = Screen.models
   @Published var schema: CommandSchema?
-  @Published var jobs = [QueueItem]()
-  @Published var selected: String?
   @Published var episodes = [Episode]()
   @Published var models: Inventory?
   @Published var failure = ""
-  @Published var draft = ""
-  @Published var origin: URL?
-  @Published var approvedDraft: String?
   @Published var command = "add"
   @Published var values = [String: String]()
   @Published var history = [Invocation]()
   @Published var current: UUID?
   @Published var expanded = false
   @Published var output = ""
-  @Published var busy = false
   var currentRun: Invocation? { history.first { $0.id == current } }
   var cwd = FileManager.default.temporaryDirectory
-  var refreshing = false
-  var refreshAgain = false
-  var workerActive: Bool { history.contains { $0.code == nil && $0.args.first == "worker" } }
   func select(_ run: Invocation) {
     current = run.id
     output = run.tail
@@ -228,7 +233,6 @@ enum Screen: String, CaseIterable {
       history.insert(run, at: 0)
       if history.count > 30, let old = history.last(where: { $0.code != nil }) {
         history.removeAll { $0.id == old.id }
-        if let file = old.recipeFile { try? FileManager.default.removeItem(at: file) }
         try? FileManager.default.removeItem(at: old.dir)
       }
       select(run)
@@ -250,7 +254,6 @@ enum Screen: String, CaseIterable {
     if visible {
       if current == run.id { output = run.tail }
       objectWillChange.send()
-      if ["worker", "cancel", "submit", "resume", "retry"].contains(args[0]) { await refresh() }
       if args[0] == "download" { await loadModels() }
       if ["add", "remove", "relocate"].contains(args[0]) && run.ok { await loadEpisodes() }
     }
@@ -277,66 +280,12 @@ enum Screen: String, CaseIterable {
       return
     }
     schema = result
-    await refresh()
-  }
-  func refresh() async {
-    if refreshing {
-      refreshAgain = true
-      return
-    }
-    refreshing = true
-    defer {
-      refreshing = false
-      if refreshAgain {
-        refreshAgain = false
-        Task { await refresh() }
-      }
-    }
-    if let list = await read(["status"], [QueueItem].self) {
-      jobs = list
-      if !jobs.contains(where: { $0.id == selected }) { selected = jobs.first?.id }
-    }
   }
   func loadEpisodes() async {
     if let list = await read(["catalog"], [Episode].self) { episodes = list }
   }
   func loadModels() async {
     models = await read(["models", "--json"], Inventory.self)
-  }
-  func recipe(_ text: String, from url: URL? = nil) {
-    draft = text
-    origin = url
-    approvedDraft = nil
-  }
-  func experiment(submit: Bool, runNow: Bool = false) async {
-    guard !busy, !draft.isEmpty, !submit || approvedDraft == draft else { return }
-    busy = true
-    defer { busy = false }
-    let text = draft
-    let base = origin?.deletingLastPathComponent() ?? cwd
-    let file = tmp.appendingPathComponent(UUID().uuidString + ".yaml")
-    do { try text.write(to: file, atomically: true, encoding: .utf8) } catch {
-      failure = error.localizedDescription
-      return
-    }
-    // Preserve the exact submitted input for command replay during this session.
-    let invocation = await call(
-      [submit ? "submit" : "plan", file.path, "--base-dir", base.path]
-        + (submit ? ["--queue-only"] : []))
-    guard invocation.ok else {
-      approvedDraft = nil
-      return
-    }
-    if !submit {
-      approvedDraft =
-        text == draft && base == (origin?.deletingLastPathComponent() ?? cwd) ? text : nil
-      return
-    }
-    let key = invocation.text.trimmingCharacters(in: .whitespacesAndNewlines)
-    selected = key
-    screen = .queue
-    approvedDraft = nil
-    if runNow { perform(["worker", "--id", key]) }
   }
   func confirm(_ title: String, _ message: String) -> Bool {
     let alert = NSAlert()

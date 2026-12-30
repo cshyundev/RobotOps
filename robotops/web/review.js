@@ -323,7 +323,7 @@ function jobTools(obj) {
 }
 function renderJobs(obj) {
     if (!obj.total) {
-        block(ui("No jobs yet."), ui("Start a job with robotctl submit."));
+        block(ui("No jobs yet."), "");
         return;
     }
     jobTools(obj);

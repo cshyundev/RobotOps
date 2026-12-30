@@ -8,7 +8,7 @@ struct Integration {
     await ops.reload()
     guard let schema = ops.schema, ops.failure.isEmpty else { fatalError(ops.failure) }
     precondition(
-      schema.state == ProcessInfo.processInfo.environment["ROBOTOPS_HOME"] && ops.jobs.isEmpty)
+      schema.state == ProcessInfo.processInfo.environment["ROBOTOPS_HOME"])
     let commands = Dictionary(uniqueKeysWithValues: schema.commands.map { ($0.name, $0) })
     precondition(commands["_step"] == nil)
     for command in commands.values {
@@ -34,7 +34,15 @@ struct Integration {
         "audit", "x", "--ids", "a", "b",
       ])
     precondition(commands["verify"]!.arguments(["id": "a", "folder": "b"]) == nil)
-    precondition(commands["worker"]!.arguments(["id": "--help"]) == nil)
+    precondition(commands["verify"]!.arguments(["id": "--help"]) == nil)
+    precondition(ops.screen == .models)
+    for key in ["plan", "submit", "worker", "status", "wait", "logs", "cancel", "resume", "retry", "remote"] {
+      precondition(commands[key] == nil, key)
+    }
+    for action in ["jobs", "logs", "submit", "serve"] {
+      precondition(commands["machine"]!.arguments(["action": action]) == nil)
+    }
+    precondition(commands["machine"]!.arguments(["action": "add"]) != nil)
     print("PASS forms", commands.count, schema.commands.flatMap(\.fields).count)
     @MainActor func run(_ args: [String]) async -> String {
       let r = await ops.call(args)
@@ -74,38 +82,12 @@ struct Integration {
     let checkResult = await run(artifact.arguments(["action":"verify","json":ref])!)
     precondition(checkResult.contains("match"))
     print("PASS artifact begin, commit and verify")
-    let recipe = clip.appendingPathComponent("job.yaml")
-    ops.recipe(try String(contentsOf: recipe, encoding: .utf8), from: recipe)
-    await ops.experiment(submit: false)
-    precondition(ops.approvedDraft == ops.draft, ops.output)
-    ops.draft += "\n"
-    await ops.experiment(submit: true)
-    precondition(ops.jobs.isEmpty)
-    await ops.experiment(submit: false)
-    await ops.experiment(submit: true)
-    guard let key = ops.selected, ops.jobs.first?.status == "queued" else {
-      fatalError(ops.failure + ops.output)
-    }
-    _ = await run(["cancel", key])
-    precondition(ops.jobs.first?.status == "cancelled")
-    _ = await run(["resume", key, "--queue-only"])
-    _ = await run(["worker", "--id", key])
-    precondition(ops.jobs.first?.status == "completed")
-    _ = await run(["logs", key])
-    _ = await run(["results", key])
-    _ = await run(["verify", key, "--sources", "--inputs"])
-    _ = await run(["export-job", key, ops.cwd.appendingPathComponent("export").path])
-    let retry = await run(["retry", key, "--queue-only"])
-    precondition(retry != key && ops.jobs.count == 2)
-    _ = await run(["cancel", retry])
-    print("PASS queue", key, retry)
     await ops.loadModels()
     guard let models = ops.models, models.missing.isEmpty else { fatalError(ops.failure) }
-    _ = await run(["remote", "example", recipe.path, "--dry-run"])
     _ = await run(["mcp", "--probe"])
-    let bad = await ops.call(["worker", "--id", "missing"])
-    precondition(!bad.ok && bad.tail.contains("Invalid job id"))
-    print("PASS models, remote dry run, MCP and error output")
+    let bad = await ops.call(["verify", "missing"])
+    precondition(!bad.ok && !bad.tail.isEmpty)
+    print("PASS models, MCP and error output")
     if CommandLine.arguments.contains("--models") {
       for item in models.models {
         _ = await run(["download", item.task, item.tested, "--activate", "--offline"])

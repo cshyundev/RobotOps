@@ -394,8 +394,8 @@ private final class RobotOps: NSObject, NSApplicationDelegate, WKNavigationDeleg
     if operations.history.contains(where: { $0.process.isRunning && !$0.interruptible }) {
       showOperations()
       operations.failure = operations.label(
-        "Wait for running commands to finish or cancel them in the queue.",
-        "실행 중인 명령이 있습니다. 완료 후 종료하거나 작업 큐에서 취소하세요.")
+        "Wait for running commands to finish.",
+        "실행 중인 명령이 있습니다. 완료 후 종료하세요.")
       return .terminateCancel
     }
     return .terminateNow

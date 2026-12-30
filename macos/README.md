@@ -18,7 +18,7 @@ Keep one `RobotOps.app` at its current path. Quit and finish jobs using the bund
 | Action | Shortcut | What happens |
 | --- | --- | --- |
 | Workspace | ⌘3 | Search local and remote datasets and projects. Manage SSH connections in Settings → Machines. Reopen the last saved view within a release. |
-| Operations | ⌘2 | Plan experiments, manage models, run jobs and use any public tool. |
+| Operations | ⌘2 | Manage models and access setup, data and analysis tools. |
 | Viewer | ⌘1 | Return to the recording without closing Operations. |
 | Open in Browser | ⌘B | Open the current local Viewer or Workspace URL in the default browser. |
 | Open | ⌘O | Choose an NPZ, HDF5, MP4 or Parquet file, a Zarr store, a supported LeRobot root, or a folder of recordings. |
@@ -34,21 +34,11 @@ Open **Projects → select project → Outputs**. Verify before **Share with pro
 
 ## Operations
 
-**⌘2** opens the bundled CLI forms. They share the viewer's state. Relative paths resolve from the displayed working directory.
+Use **File → Show Operations** (⌘2) for **Models** and **Tools**. Relative paths resolve from the displayed working directory. Closing Operations preserves running commands.
 
-### First experiment without Terminal
+### Review existing work
 
-1. **All tools → selftest → --export-project → New path…**. Export to a fresh folder.
-2. **add** registers the generated `puck.npz` as `puck`. For another ID update both recipe steps.
-3. **New experiment → Open…** loads `job.yaml`. Alternatively choose frames, models and regions and use **Update recipe** to replace editor contents.
-4. **Check plan** verifies inputs, disk estimates and models. Run trusted recipes only. A `command` step can execute programs with your permissions.
-5. **Queue only** allows existing workers to claim the job. **Run this job** targets this ID. In **Job queue** inspect Logs, Results and Verify. Export to a new folder for `index.html`.
-
-### Manage work
-
-- Refresh every four seconds while active. Filter by state, name or ID. Resume retains the ID and checks saved evidence. Retry creates a new ID. Finish older jobs with matching code.
-- **Run all pending jobs** can process the entire queue including new submissions. CLI submit, retry and resume can launch detached workers unless `--queue-only` is set.
-- Closing Operations preserves commands. Quit waits for foreground workers. Detached workers can outlive the app.
+**Projects → Experiments & runs** records existing results and their inputs. Use the [CLI or MCP](../docs/agent-workflows.md) for experiment execution and queue management, including remote jobs. Prior jobs and their evidence are unchanged. The workspace still shows progress for data operations.
 
 ### Install models
 
@@ -60,14 +50,13 @@ CPU flow, tracking and segmentation are bundled. For depth, DINOv2 or SigLIP, ch
 ./robotctl doctor --weights depth
 ```
 
-### All tools and output
+### Tools and output
 
-**Help** shows the selected command. **Browse…** selects existing inputs. **New path…** chooses a destination. Separate IDs with spaces or commas. Inspect exit code and output. **Copy and save** preserves full output and recipes. History holds 30 completed entries until quit. Treat exports as private.
+**Help** shows the selected command. **Browse…** selects existing inputs. **New path…** chooses a destination. Separate IDs with spaces or commas. Inspect exit code and output. **Copy and save** preserves full output. History holds 30 completed entries until quit. Treat exports as private.
 
 - `mcp` uses standard input and output. Copy or save the client configuration, then import it in your MCP client so it can launch RobotOps. Check `--probe` to test a real local handshake and list tools. Recreate the configuration if you move the app.
-- `remote` needs an SSH alias, keys, known host and compatible remote environment. Use `--dry-run` to inspect the transfer before connecting.
 - `lineage ID` verifies local evidence and records a receipt. Optional [publication](../docs/lineage.md) requires a URL and `--publish`.
-- `view` and `watch` in All tools follow the CLI's browser behavior. Use **Interrupt** to stop a command that supports interruption. The separate viewer window remains available.
+- `view` and `watch` in Tools follow the CLI's browser behavior. Use **Interrupt** to stop a command that supports interruption. The separate viewer window remains available.
 
 ## Where the data lives
 

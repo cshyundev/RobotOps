@@ -72,7 +72,7 @@ robotctl status --summary --machine gpu
 ```
 
 - Only submit requested work. `submit` attempts a detached worker for this ID. `--queue-only` leaves execution to a worker. A busy worker or missing runtime can leave the job queued.
-- Mac, `machine submit` and MCP `machine_submit` default to queue only. MCP example `{"machine":"gpu","queue_only":true,"spec":{"steps":[{"task":"audit","ids":["cup-252"]}]}}`.
+- `machine submit` and MCP `machine_submit` default to queue only. MCP example `{"machine":"gpu","queue_only":true,"spec":{"steps":[{"task":"audit","ids":["cup-252"]}]}}`.
 - Observe with `machine_query` action `jobs` or `logs`, `machine` and `request` containing `id`. Bound logs with `lines`. Check the queue before retry. Disconnect never cancels jobs.
 - The legacy `remote` command transfers files. Obtain separate authorization.
 

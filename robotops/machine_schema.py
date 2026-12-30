@@ -129,9 +129,6 @@ WEB_ACTIONS = frozenset(
         "browse",
         "status",
         "catalog",
-        "jobs",
-        "logs",
-        "submit",
     }
 )
 REMOTE_READ = {

@@ -1661,70 +1661,6 @@ namespace Workspace {
       .join("<br>");
     return `<div class="machine-stats"><div>CPU<b>${m.cpu_percent}% · ${m.cores} cores</b></div><div>${ui("Free RAM")}<b>${bytes(m.ram.available)} / ${bytes(m.ram.total)}</b></div><div>${ui("Free artifact space")}<b>${bytes(m.disk.artifacts.free)}</b></div><div>GPU<b>${gpu || ui("Unavailable details")}</b></div></div>`;
   }
-  async function machineJobs(machine: string, focus = "") {
-    type Job = { id: string; status: string; title?: string };
-    const read = () =>
-      api<Job[]>("machine/jobs", { machine, request: { limit: 50 } });
-    const jobs = await read();
-    modal(
-      machine + ui(" · Job queue"),
-      `<div class="ws-row"><select id="remoteJob">${jobs.map((j) => opt(j.id, [j.status, j.title === j.id ? "" : j.title, j.id].filter(Boolean).join(" · "), j.id === focus)).join("") || opt("", ui("No jobs"))}</select>${btn("remoteSubmit", ui("＋ Submit job"), "go")}</div><p id="jobState"></p><pre id="jobTail"></pre>`,
-    );
-    const select = node<HTMLSelectElement>("#remoteJob"),
-      output = node("#jobTail"),
-      state = node("#jobState");
-    let rev = 0;
-    async function refresh(seq: number) {
-      if (seq !== rev || !dialog.open || !select.isConnected || !select.value)
-        return;
-      try {
-        const log = await api<{ status: string; text: string }>(
-          "machine/logs",
-          { machine, request: { id: select.value, lines: 80 } },
-        );
-        if (seq !== rev) return;
-        state.textContent = log.status + ui(" · Last 80 lines");
-        output.textContent = log.text;
-        if (["queued", "running"].includes(log.status))
-          window.setTimeout(() => void refresh(seq), 1800);
-      } catch (e) {
-        state.textContent = String(e);
-      }
-    }
-    select.onchange = () => void refresh(++rev);
-    void refresh(++rev);
-    click("remoteSubmit", async () => {
-      const items = await api<{ id: string; title: string }[]>(
-        "machine/catalog",
-        { machine },
-      );
-      if (!items.length)
-        throw Error(ui("No recordings registered on this machine."));
-      modal(
-        machine + ui(" · Submit remote job"),
-        `<label>${ui("Recording")}<select id="jobSource">${items.map((x) => opt(x.id, x.title + " / " + x.id)).join("")}</select></label><label>${ui("Job")}<select id="jobKind">${opt("audit", ui("Data audit"))}${opt("flow", ui("Optical flow · Frames 0 and 1"))}</select></label><label>${ui("Execution")}<select id="jobMode">${opt("queue", ui("Queue only"))}${opt("launch", ui("Queue and try to start now"))}</select></label><p>${html(machine)}${ui(" will receive one job. Disconnecting does not cancel it.")}</p>`,
-        async () => {
-          const id = value("jobSource"),
-            step =
-              value("jobKind") === "audit"
-                ? { task: "audit", ids: [id] }
-                : { task: "infer", id, models: ["flow"], frames: [0, 1] };
-          const result = await api<{ id: string; warning?: string }>(
-            "machine/submit",
-            {
-              machine,
-              spec: { steps: [step] },
-              queue_only: value("jobMode") === "queue",
-            },
-          );
-          dialog.close();
-          toast(result.warning || ui("Submitted · ") + result.id);
-          await machineJobs(machine, result.id);
-        },
-        ui("Submit"),
-      );
-    });
-  }
   async function machines() {
     const [{ items: profiles }, { items: scopes }] = await Promise.all([
       api<{ items: Machine[] }>("machine/list"),
@@ -1751,7 +1687,7 @@ namespace Workspace {
       <small>${html(host)}${d ? "　·　" + html(d.metrics.system) + "　·　v" + html(d.metrics.version) : ""}</small>
       ${d ? resources(d) : `<p>${ui("Connect to fetch metadata.")}</p>`}
       <small>${d ? (i ? ui("Cached · ") : ui("Fetched · ")) + html(new Date(d.synced).toLocaleString()) : ui("Not synced")}</small>
-      <div class="ws-row">${enabled ? `<a href="${base(name)}">${ui("Open workspace ↗")}</a>` : "<span></span>"}${i && enabled ? btn("jobs" + i, ui("Job queue")) + btn("off" + i, ui("Disconnect")) : ""}${btn("sync" + i, enabled ? ui("Refresh status") : ui("Connect"), enabled ? "" : "go")}</div></div>`;
+      <div class="ws-row">${enabled ? `<a href="${base(name)}">${ui("Open workspace ↗")}</a>` : "<span></span>"}${i && enabled ? btn("off" + i, ui("Disconnect")) : ""}${btn("sync" + i, enabled ? ui("Refresh status") : ui("Connect"), enabled ? "" : "go")}</div></div>`;
       })
       .join("")}</div>
     <div class="ws-row"><h2>${ui("Search across machines")}</h2><select id="machineFilter">${opt("", ui("All types"))}${["Project", "Release", "Run", "Artifact"].map((t) => opt(t, t)).join("")}</select><input type="search" id="machineSearch" placeholder="${ui("Machine, ID, name or tag")}" aria-label="${ui("Search across machines")}"></div>
@@ -1786,7 +1722,6 @@ namespace Workspace {
       click("sync" + i, () => act(enabled ? "sync" : "connect"));
       if (i && enabled) {
         click("off" + i, () => act("disconnect"));
-        click("jobs" + i, () => machineJobs(machine));
       }
     });
     function draw() {

@@ -1,4 +1,4 @@
-"""Compile the Swift controller test outside the signed app and use a disposable queue."""
+"""Compile the Swift controller test outside the signed app and use disposable state."""
 
 import argparse
 import os
@@ -63,7 +63,7 @@ def main():
         )
 
     subprocess.run(verify, check=True)
-    print("PASS signature after queue execution")
+    print("PASS signature after Operations")
 
 
 if __name__ == "__main__":
