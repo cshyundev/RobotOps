@@ -29,7 +29,11 @@ namespace Preferences {
       { once: true },
     );
   }
+  export function collapse() {
+    if (panel.parentElement === document.body && !panel.hidden) show(false);
+  }
   function show(open: boolean) {
+    if (open) Assistant.collapse();
     panel.hidden = !open;
     document.body.classList.toggle("preferences-open", open);
     document

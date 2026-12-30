@@ -29,7 +29,14 @@ var Preferences;
         }, { once: true });
     }
     Preferences.embed = embed;
+    function collapse() {
+        if (panel.parentElement === document.body && !panel.hidden)
+            show(false);
+    }
+    Preferences.collapse = collapse;
     function show(open) {
+        if (open)
+            Assistant.collapse();
         panel.hidden = !open;
         document.body.classList.toggle("preferences-open", open);
         document

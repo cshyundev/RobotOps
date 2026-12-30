@@ -1415,7 +1415,7 @@ window.onresize = () => {
 };
 document.onkeydown = (ev) => {
     if (document.querySelector("dialog[open]") ||
-        ev.target.closest("#displayPanel") ||
+        ev.target.closest("#displayPanel, #agentPanel") ||
         ["INPUT", "SELECT"].includes(ev.target.tagName))
         return;
     let b = { Space: "play", ArrowLeft: "prev", ArrowRight: "next" }[ev.code];

@@ -2,10 +2,12 @@
 
 ## In the app
 
-Open **Agent**, choose a model and effort if available, then **Start conversation**. **Send** shares the prompt, up to six recent messages and selected IDs or Viewer metadata with that provider. Answer clarifications in the thread. **New chat** clears this context. Reload to forget the in-memory threads. Review the proposed changes before applying. Check [provider access](security.md#viewer-and-agent-preferences) first.
+Open **Agent**, choose a model and effort if available, then **Start conversation**. The Viewer stays interactive. Toggle **Agent** to hide the panel and keep your draft. Switching recordings clears the pending review.
+
+**Send** shares the prompt, up to six recent messages and selected IDs or Viewer metadata with that provider. Answer clarifications in the thread. **New chat** clears this context. Reload to forget the in-memory threads. Review the proposed changes before applying. Check [provider access](security.md#viewer-and-agent-preferences) first.
 
 - **Viewer** can adjust the current view, timeline and playback. Use **Undo** to revert.
-- Ask about the recording to see a diagram of cameras, signals and paths. Ask for [relative depth, masks, motion or features](operators.md) in a registered episode. Check the plan, start the task, then select **Show in Viewer**. Change layers or reuse a result without another inference. Use the task list after closing the dialog.
+- Ask about the recording to see a diagram of cameras, signals and paths. Ask for [relative depth, masks, motion or features](operators.md) in a registered episode. Check the plan, start the task, then select **Show in Viewer**. Change layers or reuse a result without another inference. Use the task list after closing the panel.
 - A release requested from the Viewer targets the current episode. When the proposal omits storage, choose references or references followed by a separately reviewed ZIP. Use **Create release** for several parents.
 - **Register dataset** creates a source and its first release from catalog recordings.
 - **Create release** creates a new dataset ID from exact parents. Try “Keep seconds 14 to 16 as reach, with a 7 day idle limit.” The interval is relative to each episode and excludes the end. Keep the original data available.

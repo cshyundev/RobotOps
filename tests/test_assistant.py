@@ -192,7 +192,7 @@ def test_agent_picker(prefs):
             page.select_option("#agentModel", "model-a")
             page.select_option("#agentEffort", "high")
             page.click("#agentSave")
-            page.wait_for_selector("dialog.agent-dialog", state="detached")
+            page.wait_for_selector("#agentPanel", state="hidden")
             assert execute("list", {})["status"] == "ready"
             prefs(level="low")
             page.click(".ws-top .agent-button")
@@ -208,7 +208,7 @@ def test_agent_picker(prefs):
             page.select_option("#agentModel", "new")
             page.select_option("#agentEffort", "high")
             page.click("#agentSave")
-            page.wait_for_selector("dialog.agent-dialog", state="detached")
+            page.wait_for_selector("#agentPanel", state="hidden")
             assert execute("list", {})["selection"]["provider"] == "claude"
             assert not errors
             browser.close()
@@ -397,9 +397,39 @@ print(json.dumps(result))
             assert page.evaluate("Signals.settings().signal.series.length") == 2
             page.click("#liveUndo")
             assert page.evaluate("i") == 0
+            assert page.is_visible("#agentPrompt")
+            assert (
+                page.locator(".ws-top .agent-button").get_attribute("aria-expanded")
+                == "true"
+            )
+            assert not page.locator("dialog[open]").count()
+            assert page.evaluate("""()=>{
+              const view=document.querySelector(".ws").getBoundingClientRect(), panel=document.querySelector("#agentPanel").getBoundingClientRect();
+              return view.right<=panel.left+1 && panel.right===innerWidth && panel.height===innerHeight;
+            }""")
+            page.set_viewport_size({"width": 820, "height": 760})
+            assert page.evaluate("""()=>{
+              const view=document.querySelector(".ws").getBoundingClientRect(), panel=document.querySelector("#agentPanel").getBoundingClientRect();
+              return view.bottom<=panel.top+1 && panel.bottom===innerHeight;
+            }""")
+            page.set_viewport_size({"width": 1280, "height": 800})
+            page.fill("#agentPrompt", "keep")
+            page.keyboard.press("Space")
+            page.keyboard.press("ArrowRight")
+            assert page.evaluate("i===0 && !anim")
             page.click(".ws-top .agent-button")
-            page.select_option("#agentModel", "model-a")
-            page.click("#agentPlan")
+            assert page.is_hidden("#agentPanel")
+            page.click(".ws-top .agent-button")
+            assert page.input_value("#agentPrompt") == "keep "
+            page.click(".ws-top .display-toggle")
+            assert page.is_visible("#displayPanel") and page.is_hidden("#agentPanel")
+            page.click(".ws-top .agent-button")
+            assert (
+                page.is_hidden("#displayPanel")
+                and page.input_value("#agentPrompt") == "keep "
+            )
+            page.click("#next")
+            assert page.evaluate("i") == 1
             page.fill("#agentPrompt", "describe it")
             page.click("#agentGenerate")
             page.wait_for_selector(".agent-graph")
@@ -424,9 +454,7 @@ print(json.dumps(result))
             }""")
             page.click("#liveUndo")
             page.wait_for_selector("#derivedImage", state="detached")
-            page.click(".ws-top .agent-button")
-            page.select_option("#agentModel", "model-a")
-            page.click("#agentPlan")
+            assert page.is_visible("#agentPrompt")
             page.fill("#agentPrompt", "current subset")
             page.click("#agentGenerate")
             page.click(".agent-choices button:first-child")
@@ -434,7 +462,10 @@ print(json.dumps(result))
             assert (
                 "short@r1" in page.locator("#agentRequest .plan-summary").inner_text()
             )
-            page.keyboard.press("Escape")
+            page.goto(url + "#datasets")
+            page.wait_for_selector("#agentRequest", state="detached")
+            assert page.is_hidden("#agentPanel")
+            assert len(ws("list", {})["release"]) == 2
             assert not errors
             browser.close()
     finally:

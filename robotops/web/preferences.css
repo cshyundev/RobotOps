@@ -176,18 +176,159 @@
 .agent-button svg {
   color: var(--mint);
 }
-dialog.agent-dialog {
-  width: min(470px, 94vw);
-  padding: 22px 24px;
+.agent-button[aria-expanded="true"] {
+  background: #203931;
+  border-color: #477c69;
+  color: var(--mint);
+}
+body.agent-open {
+  --agent-width: clamp(342px, 28vw, 440px);
+  padding-right: var(--agent-width);
+}
+#agentPanel {
+  position: fixed;
+  inset: 0 0 0 auto;
+  width: var(--agent-width);
+  z-index: 100;
+  border-left: 1px solid #35414a;
+  background: #161c21;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+#agentPanel[hidden] {
+  display: none;
+}
+.agent-content {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  padding: 0 18px;
   font-size: 14px;
   line-height: 1.45;
-  overflow: auto;
+  overflow-wrap: anywhere;
 }
-.agent-dialog .space {
+.agent-title {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  flex: none;
+  height: 60px;
+  margin: 0 -18px 16px;
+  padding: 0 18px;
+  border-bottom: 1px solid var(--line);
+  background: #161c21;
+}
+.agent-title button:last-child {
+  font-size: 20px;
+  color: var(--muted);
+}
+.agent-content .agent-actions {
+  position: sticky;
+  bottom: 0;
+  background: #161c21;
+  margin: 0 -18px;
+  padding: 14px 18px;
+}
+.agent-picker .agent-actions {
+  margin-top: auto;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+.agent-picker .agent-actions .space {
+  display: none;
+}
+#agentPlan,
+#agentReset {
+  grid-column: 1/-1;
+}
+#agentReset {
+  border: 0;
+  color: var(--muted);
+  background: transparent;
+  justify-self: start;
+  padding-left: 0;
+}
+#agentPlan {
+  padding: 10px;
+}
+.agent-content .agent-actions button {
+  white-space: normal;
+}
+body.agent-open .ws-top,
+body.agent-open header {
+  overflow-x: auto;
+  gap: 10px;
+  padding-inline: 12px;
+}
+body.agent-open .ws-top strong {
+  min-width: 0;
+  flex: 1;
+}
+body.agent-open .ws-tools {
+  gap: 6px;
+  flex-wrap: wrap;
+}
+@media (min-width: 901px) and (max-width: 1470px) {
+  body.agent-open .ws,
+  body.agent-open .frame {
+    grid-template-columns: 152px minmax(0, 1fr);
+  }
+  body.agent-open .ws-side {
+    padding-inline: 6px;
+  }
+  body.agent-open .ws-side .ws-brand {
+    font-size: 18px;
+  }
+  body.agent-open .ws-wide {
+    padding-inline: 9px;
+  }
+  body.agent-open .ws-tools button {
+    font-size: 12px;
+    padding: 6px;
+  }
+  body.agent-open #saved {
+    display: none;
+  }
+  body.agent-open .ws-item {
+    flex-wrap: wrap;
+  }
+}
+@media (max-width: 900px) {
+  body.agent-open {
+    padding-right: 0;
+    --agent-height: 42dvh;
+  }
+  body.agent-open .ws {
+    height: calc(100dvh - var(--agent-height));
+  }
+  body.agent-open .ws-wide {
+    height: auto;
+  }
+  body.agent-open:not(:has(.ws)) {
+    padding-bottom: var(--agent-height);
+  }
+  #agentPanel {
+    inset: auto 0 0 0;
+    width: auto;
+    height: var(--agent-height);
+    border-left: none;
+    border-top: 1px solid #35414a;
+  }
+  .agent-content .agent-title {
+    height: 44px;
+    margin-bottom: 6px;
+  }
+  .agent-content .agent-actions {
+    position: static;
+  }
+}
+
+.agent-content .space {
   flex: 1;
 }
 .agent-title strong {
-  font-size: 21px;
+  font-size: 17px;
   letter-spacing: -0.03em;
 }
 .agent-title button,
@@ -195,18 +336,18 @@ dialog.agent-dialog {
   background: transparent;
   border: none;
 }
-.agent-dialog p {
+.agent-content p {
   color: var(--muted);
   font-size: 13px;
   margin: 4px 0 18px;
 }
-.agent-dialog label {
+.agent-content label {
   display: grid;
   gap: 6px;
   margin: 16px 0 0;
   font-weight: 550;
 }
-.agent-dialog select {
+.agent-content select {
   width: 100%;
   font-size: 14px;
   min-width: 0;
@@ -243,15 +384,15 @@ dialog.agent-dialog {
   color: var(--mint);
   font-size: 12px;
 }
-.agent-dialog .agent-status {
+.agent-content .agent-status {
   font-size: 12px;
   min-height: 18px;
   overflow-wrap: anywhere;
 }
-.agent-dialog .attention {
+.agent-content .attention {
   color: var(--amber);
 }
-.agent-dialog .agent-save:not(:disabled) {
+.agent-content .agent-save:not(:disabled) {
   background: var(--mint);
   color: #102820;
   font-weight: 650;
@@ -261,16 +402,106 @@ dialog.agent-dialog {
   padding-top: 16px;
   flex-wrap: wrap;
 }
-.agent-dialog button:disabled {
+.agent-content button:disabled {
   opacity: 0.48;
 }
-.agent-dialog [hidden] {
+.agent-content [hidden] {
   display: none;
 }
 
-.agent-dialog.proposal {
-  max-height: 90vh;
-  width: min(520px, 94vw);
+.agent-composer {
+  margin-top: auto;
+}
+.agent-content .agent-composer p {
+  font-size: 12px;
+  margin: 6px 0;
+}
+.agent-content .agent-inputs label:first-child {
+  margin-top: 0;
+}
+.agent-inputs {
+  margin: 16px 0;
+}
+.agent-content .agent-model {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  text-align: left;
+  justify-content: space-between;
+  background: #10161a;
+  border-color: var(--line);
+  white-space: normal;
+}
+.agent-model::after {
+  content: "⌄";
+  color: var(--mint);
+}
+.agent-content .conversation:empty {
+  flex: 1;
+}
+.proposal:has(.agent-composer:not([hidden])) .conversation:not(:empty) {
+  flex: 1 0 110px;
+  max-height: max(110px, calc(100dvh - 458px));
+}
+.proposal .agent-status {
+  margin: 0 0 10px;
+}
+.proposal .agent-status:empty {
+  margin: 0;
+}
+.proposal .agent-actions {
+  margin-top: 10px;
+}
+.proposal .agent-composer textarea {
+  min-height: 88px;
+}
+.proposal .agent-composer textarea:focus {
+  outline: 1px solid var(--mint);
+}
+.proposal .agent-actions .agent-save {
+  margin-left: auto;
+}
+.proposal .agent-actions #agentGenerate {
+  min-width: 90px;
+}
+@media (max-width: 900px) {
+  .agent-content .conversation:empty {
+    flex: 0;
+  }
+  .agent-content .agent-actions {
+    margin-top: 0;
+    padding-block: 6px;
+  }
+  .proposal .agent-composer textarea {
+    min-height: 48px;
+    padding: 6px;
+  }
+}
+@media (min-width: 650px) and (max-width: 900px) {
+  .proposal:has(.agent-composer:not([hidden])) {
+    display: grid;
+    grid-template-columns: 32% minmax(0, 1fr);
+    column-gap: 16px;
+    grid-template-rows: auto minmax(0, 1fr) auto auto auto auto;
+  }
+  .proposal .agent-title {
+    grid-column: 1 / -1;
+  }
+  .proposal:has(.agent-composer:not([hidden])) .agent-settings {
+    grid-column: 1;
+    grid-row: 2 / -1;
+    min-width: 0;
+  }
+  .proposal:has(.agent-composer:not([hidden])) .conversation:not(:empty) {
+    max-height: max(90px, calc(var(--agent-height) - 208px));
+    margin-bottom: 4px;
+  }
+  .proposal:has(.agent-composer:not([hidden])) .agent-actions {
+    margin-inline: 0;
+    padding-inline: 0;
+  }
 }
 .proposal textarea,
 .proposal input:not([type="checkbox"]) {
@@ -310,14 +541,11 @@ dialog.agent-dialog {
 .proposal section p {
   margin: 10px 0;
 }
-.proposal .agent-title {
-  margin-bottom: 8px;
-}
 
 .proposal .plan-summary {
   display: grid;
-  gap: 12px 16px;
-  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px 12px;
+  grid-template-columns: minmax(0, max-content) minmax(44%, 1fr);
   background: #10161a;
   border: 1px solid var(--line);
   border-radius: 10px;
@@ -356,7 +584,7 @@ dialog.agent-dialog {
   display: flex;
   flex-flow: column;
   gap: 12px;
-  max-height: 28vh;
+  max-height: 25vh;
   overflow: auto;
   padding: 10px 4px 12px 0;
   margin-bottom: 10px;

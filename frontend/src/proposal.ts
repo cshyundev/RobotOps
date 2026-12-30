@@ -57,19 +57,19 @@ namespace Proposal {
     samples: number;
   };
   export function open(selection: Selection) {
-    const modal = el("dialog", undefined, "agent-dialog proposal");
-    modal.id = "agentRequest";
+    const pane = el("div", undefined, "agent-content proposal");
+    pane.id = "agentRequest";
     const top = el("div", undefined, "agent-title"),
       close = el("button", "×");
     close.ariaLabel = ui("Close");
-    close.onclick = () => modal.close();
+    close.onclick = () => Assistant.dismiss();
     top.append(
       el("strong", tr("Agent", "에이전트")),
       el("span", undefined, "space"),
       close,
     );
     const model = el(
-      "p",
+      "button",
       [selection.provider, selection.model, selection.effort]
         .filter(Boolean)
         .join(" · "),
@@ -132,7 +132,7 @@ namespace Proposal {
     function bubble(turn: Turn) {
       const row = el("div", turn.text, "turn " + turn.role);
       conversation.append(row);
-      row.scrollIntoView({ block: "nearest" });
+      conversation.scrollTop = conversation.scrollHeight;
     }
     function say(role: Turn["role"], text: string) {
       const item = { role, text: text.slice(0, 3000) };
@@ -173,7 +173,7 @@ namespace Proposal {
             ),
           ),
         );
-        if (!modal.open || key !== session()) return;
+        if (!pane.isConnected || key !== session()) return;
         line.append(el("strong", tr("Release lineage", "릴리즈 계보")));
         for (const ref of refs)
           line.append(
@@ -217,7 +217,7 @@ namespace Proposal {
           line.append(el("div", ref));
       }
       conversation.append(line);
-      line.scrollIntoView({ block: "nearest" });
+      conversation.scrollTop = conversation.scrollHeight;
     }
     function option(
       label: string,
@@ -235,12 +235,17 @@ namespace Proposal {
         send.click();
       }
     };
-    async function show(result: string, display: "side" | "overlay" = "side") {
-      const target = Live.binding();
+    async function show(
+      result: string,
+      display: "side" | "overlay" = "side",
+      target = Live.binding(),
+    ) {
       if (!target || target.viewer !== binding?.viewer)
         throw Error("Viewer changed");
-      modal.close();
       await Live.showResult({ result, display }, target);
+      if (!pane.isConnected) return;
+      say("assistant", tr("Showing result", "결과 표시 중") + " · " + display);
+      resume();
     }
     if (binding) scope.add(new Option(ui("Viewer"), "viewer"));
     if (location.pathname.endsWith("/workspace")) {
@@ -254,42 +259,49 @@ namespace Proposal {
       if (!binding && location.hash.startsWith("#data/"))
         scope.value = "derive";
     }
-    form.append(
+    const inputs = el("section", undefined, "agent-inputs");
+    inputs.append(
       field(tr("Task", "작업") + " · " + (remoteMachine || ui("Local")), scope),
       box,
       cap,
-      field(tr("Request", "요청"), question),
-      note,
     );
+    form.className = "agent-composer";
+    question.ariaLabel = tr("Request", "요청");
+    form.append(question, note);
     actions.append(edit, el("span", undefined, "space"), send, approve);
-    modal.append(
+    const settings = el("div", undefined, "agent-settings");
+    settings.append(model, inputs);
+    pane.append(
       top,
-      model,
+      settings,
       conversation,
       quick,
-      form,
       review,
       status,
+      form,
       actions,
     );
     model.className = "agent-model";
+    model.title = tr("Change model", "모델 변경");
+    model.onclick = () => Assistant.picker();
     conversation.setAttribute("role", "log");
     question.rows = 2;
-    document.body.append(modal);
-    modal.onclose = () => modal.remove();
-    modal.showModal();
+    Assistant.mount(pane);
     let seq = 0;
     const selected = new Set<string>();
     function fail(error: unknown) {
-      if (!modal.open) {
-        $("error").textContent = String(error);
-        return;
-      }
+      if (!pane.isConnected) return;
       status.textContent = String(error);
       status.classList.add("attention");
     }
     function stage(ready: boolean) {
-      reset.hidden = quick.hidden = form.hidden = send.hidden = ready;
+      inputs.hidden =
+        reset.hidden =
+        quick.hidden =
+        form.hidden =
+        send.hidden =
+          ready;
+      model.disabled = ready;
       review.hidden = edit.hidden = approve.hidden = !ready;
       status.textContent = "";
       status.classList.remove("attention");
@@ -353,7 +365,7 @@ namespace Proposal {
               }),
               post<Saved[]>("derived-list", source),
             ]);
-            if (!modal.open || seq !== id) return;
+            if (!pane.isConnected || seq !== id) return;
             operators = available.filter((o) => o.ready).map((o) => o.name);
             if (saved.length) {
               const details = el("details");
@@ -377,7 +389,8 @@ namespace Proposal {
             if (seq === id) send.disabled = false;
           }
         }
-        question.focus();
+        if (seq === id && pane.contains(document.activeElement))
+          question.focus();
         return;
       }
       send.disabled = true;
@@ -404,7 +417,7 @@ namespace Proposal {
                   (r) => action !== "materialize" || (!r.source && !r.bytes),
                 )
                 .map((r) => ({ id: r.release, title: r.title }));
-        if (id !== seq || !modal.open) return;
+        if (id !== seq || !pane.isConnected) return;
         if (!choices.length)
           throw Error(
             tr(
@@ -480,7 +493,7 @@ namespace Proposal {
       review.append(progress);
       const link = el("a", tr("View progress", "진행 상황 보기"));
       link.href = "#tasks";
-      link.onclick = () => modal.close();
+      link.onclick = () => Assistant.dismiss();
       const cancel = el("button", tr("Cancel task", "작업 취소"));
       actions.replaceChildren(link, el("span", undefined, "space"), cancel);
       cancel.onclick = async () => {
@@ -492,9 +505,9 @@ namespace Proposal {
         }
       };
       let task: Task;
-      while (modal.open) {
+      while (pane.isConnected) {
         task = (await post<{ items: Task[] }>("tasks", { id })).items[0];
-        if (!modal.open) return;
+        if (!pane.isConnected) return;
         if (!["running", "finalizing", "cancelling"].includes(task.status))
           break;
         if (!task.cancellable) cancel.disabled = true;
@@ -504,7 +517,7 @@ namespace Proposal {
         if (task.frames) progress.value = (task.frame ?? 0) / task.frames;
         await new Promise<void>((ok) => setTimeout(ok, 400));
       }
-      if (!modal.open) return;
+      if (!pane.isConnected) return;
       progress.value = 1;
       cancel.remove();
       WorkspaceTasks.refresh();
@@ -549,7 +562,7 @@ namespace Proposal {
           result,
           frame: plan.estimate.first,
         });
-        if (modal.open) img.src = "data:image/png;base64," + data.image;
+        if (pane.isConnected) img.src = "data:image/png;base64," + data.image;
       } else if (t.release) {
         const ref = t.release;
         if (archive) {
@@ -586,7 +599,7 @@ namespace Proposal {
         } else {
           const a = el("a", tr("Open release", "릴리즈 열기"));
           a.href = "#data/" + ref;
-          a.onclick = () => modal.close();
+          a.onclick = () => Assistant.dismiss();
           actions.append(a);
         }
       }
@@ -603,13 +616,18 @@ namespace Proposal {
       buttons();
       stage(false);
       quick.replaceChildren();
+      conversation.scrollTop = conversation.scrollHeight;
       question.focus();
     }
-    function present(plan?: Review, result?: Reply, archive = false) {
+    function present(
+      plan?: Review,
+      result?: Reply,
+      archive = false,
+      target = Live.binding(),
+    ) {
       buttons();
       stage(true);
       const previous = location.hash;
-      const target = Live.binding();
       edit.disabled = false;
       if (archive)
         review.append(
@@ -627,19 +645,23 @@ namespace Proposal {
       approve.onclick = async () => {
         edit.disabled = approve.disabled = true;
         try {
-          if (location.hash !== previous)
+          if (
+            !pane.isConnected ||
+            (location.pathname.endsWith("/workspace") &&
+              location.hash !== previous)
+          )
             throw Error("View changed. Reopen Agent.");
           if (!plan) {
             if (!target || !result) throw Error("No active viewer");
             if (result.operation === "layer") {
               const layer = Derived.layer();
               if (!layer) throw Error("No result attached");
-              await show(layer.result, result.request.display!);
+              await show(layer.result, result.request.display!, target);
             } else {
-              modal.close();
               await Live.adjust(result.request, target);
+              if (!pane.isConnected) return;
               say("assistant", tr("Applied to Viewer", "뷰어에 적용됨"));
-              modal.close();
+              resume();
             }
             return;
           }
@@ -648,7 +670,7 @@ namespace Proposal {
             confirm: plan.confirm,
           });
           WorkspaceTasks.refresh();
-          if (!modal.open) return;
+          if (!pane.isConnected) return;
           try {
             await watch(task.id, plan, result?.display ?? "side", archive);
           } catch (err) {
@@ -698,12 +720,13 @@ namespace Proposal {
       }
       if (!cap.hidden && !budget.reportValidity()) return;
       const action = scope.value;
+      const requestedView = Live.binding();
       const history = turns.slice(-6);
       say("user", prompt);
       quick.replaceChildren();
       question.value = "";
-      reset.disabled = send.disabled = true;
-      form.inert = true;
+      model.disabled = reset.disabled = send.disabled = true;
+      inputs.inert = form.inert = true;
       status.classList.remove("attention");
       status.textContent = tr("Thinking…", "생각 중…");
       try {
@@ -729,7 +752,7 @@ namespace Proposal {
               }
             : { inputs: [...selected] }),
         });
-        if (!modal.open) return;
+        if (!pane.isConnected) return;
         status.textContent = "";
         if (result.answer || result.clarify) {
           say("assistant", result.answer || result.clarify!);
@@ -759,7 +782,7 @@ namespace Proposal {
             ),
           );
           AgentReview.details(review, request);
-          present(undefined, result);
+          present(undefined, result, false, requestedView);
           return;
         }
         status.textContent = tr(
@@ -785,7 +808,7 @@ namespace Proposal {
             ? {}
             : { max_output_bytes: budget.valueAsNumber * 1024 ** 2 }),
         });
-        if (!modal.open) return;
+        if (!pane.isConnected) return;
         status.textContent = "";
         if (operation === "derive" && !result.format) {
           askFormat(plan, result);
@@ -797,9 +820,16 @@ namespace Proposal {
         fail(error);
         question.value = prompt;
       } finally {
-        form.inert = false;
+        inputs.inert = form.inert = false;
+        model.disabled = !review.hidden;
         send.disabled = reset.disabled = false;
-        if (!form.hidden) question.focus();
+        if (
+          pane.isConnected &&
+          !form.hidden &&
+          (pane.contains(document.activeElement) ||
+            document.activeElement === document.body)
+        )
+          question.focus();
       }
     };
   }

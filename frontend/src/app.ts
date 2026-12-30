@@ -1542,7 +1542,7 @@ window.onresize = () => {
 document.onkeydown = (ev) => {
   if (
     document.querySelector("dialog[open]") ||
-    (ev.target as HTMLElement).closest("#displayPanel") ||
+    (ev.target as HTMLElement).closest("#displayPanel, #agentPanel") ||
     ["INPUT", "SELECT"].includes((ev.target as HTMLElement).tagName)
   )
     return;

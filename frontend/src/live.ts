@@ -596,6 +596,8 @@ namespace Live {
     viewer = tab = "";
   }
   export function detach() {
+    // Invalidate pending proposals before another episode can take its place.
+    if (typeof Assistant !== "undefined") Assistant.dismiss(false);
     Derived.set();
     if (!moving || moving !== location.hash) {
       reset();

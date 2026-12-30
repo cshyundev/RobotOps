@@ -11,7 +11,7 @@ namespace Assistant {
     source: string;
     models: { id: string; name: string; efforts: string[] }[];
   }
-  export const button = `<button class="agent-button" aria-haspopup="dialog"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linejoin="round" aria-hidden="true"><path d="M8 3Q9 10 15 11Q9 12 8 18Q7 12 1 11Q7 10 8 3Z"/><path d="M15 1v6 M12 4h6"/></svg>${tr("Agent", "에이전트")}</button>`;
+  export const button = `<button class="agent-button" aria-controls="agentPanel" aria-expanded="false"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linejoin="round" aria-hidden="true"><path d="M8 3Q9 10 15 11Q9 12 8 18Q7 12 1 11Q7 10 8 3Z"/><path d="M15 1v6 M12 4h6"/></svg>${tr("Agent", "에이전트")}</button>`;
   if (!location.pathname.endsWith("/workspace"))
     document.querySelector("header")!.insertAdjacentHTML("beforeend", button);
   const names = [
@@ -37,22 +37,52 @@ namespace Assistant {
       );
     return response.json();
   }
-  function open() {
-    stop();
-    const dialog = el("dialog", undefined, "agent-dialog");
-    dialog.setAttribute("aria-labelledby", "agentTitle");
+  // Keep one nonmodal rail outside the recording and its saved layout.
+  const rail = el("section");
+  rail.id = "agentPanel";
+  rail.setAttribute("aria-label", tr("Agent", "에이전트"));
+  rail.hidden = true;
+  document.body.append(rail);
+  let opener: HTMLElement | undefined;
+  function visible(open: boolean) {
+    if (open) Preferences.collapse();
+    if (open === !rail.hidden) return;
+    rail.hidden = !open;
+    document.body.classList.toggle("agent-open", open);
+    opener?.setAttribute("aria-expanded", String(open));
+    window.dispatchEvent(new Event("resize"));
+  }
+  export function mount(content: HTMLElement) {
+    rail.replaceChildren(content);
+    visible(true);
+    rail.scrollTop = 0;
+    content
+      .querySelector<HTMLElement>(".agent-title button:last-child")
+      ?.focus({ preventScroll: true });
+  }
+  export function collapse() {
+    visible(false);
+  }
+  export function dismiss(restoreFocus = true) {
+    collapse();
+    rail.replaceChildren();
+    if (restoreFocus) opener?.focus({ preventScroll: true });
+  }
+  export function picker() {
+    const content = el("div", undefined, "agent-content agent-picker");
+    content.setAttribute("aria-labelledby", "agentTitle");
     const bar = el("div", undefined, "agent-title"),
       title = el("strong", tr("Agent", "에이전트")),
       close = el("button", "×");
     title.id = "agentTitle";
     close.ariaLabel = ui("Close");
-    close.onclick = () => dialog.close();
+    close.onclick = () => dismiss();
     bar.append(title, el("span", undefined, "space"), close);
     const note = el(
       "p",
       tr(
-        "Choose a model for one task or copy context to your agent.",
-        "작업에 사용할 모델을 선택하거나 에이전트에 전달할 맥락을 복사하세요.",
+        "Choose a model to start a conversation or copy context for another agent.",
+        "대화할 모델을 선택하거나 다른 에이전트에 전달할 맥락을 복사하세요.",
       ),
     );
     const tabs = el("div", undefined, "agent-providers");
@@ -94,8 +124,8 @@ namespace Assistant {
     const detail = el("div", undefined, "agent-detail"),
       source = el("small");
     detail.append(source, refresh);
-    dialog.append(bar, note, tabs, m.box, f.box, detail, status, actions);
-    document.body.append(dialog);
+    content.append(bar, note, tabs, m.box, f.box, detail, status, actions);
+    mount(content);
     let provider = "",
       seq = 0,
       rows: Catalog["models"] = [],
@@ -145,7 +175,7 @@ namespace Assistant {
           provider: key,
           model: preferred || undefined,
         });
-        if (seq !== id || !dialog.open) return;
+        if (seq !== id || !content.isConnected) return;
         provider = data.provider;
         for (const tab of tabs.children)
           tab.setAttribute(
@@ -222,7 +252,7 @@ namespace Assistant {
               .filter(Boolean)
               .join(" / ");
       } catch (err) {
-        if (id === seq) {
+        if (id === seq && content.isConnected) {
           warn(String(err));
           refresh.disabled = false;
         }
@@ -252,7 +282,6 @@ namespace Assistant {
     });
     plan.onclick = () => {
       const selected = choice();
-      dialog.close();
       Proposal.open(selected);
     };
     reset.onclick = async () => {
@@ -269,7 +298,7 @@ namespace Assistant {
       try {
         disabled(true);
         await api("select", choice());
-        dialog.close();
+        if (content.isConnected) dismiss();
       } catch (err) {
         warn(String(err));
         refresh.disabled = false;
@@ -306,24 +335,37 @@ namespace Assistant {
         if (payload.live)
           window.setTimeout(() => {
             if (
-              dialog.open &&
+              content.isConnected &&
               status.textContent === tr("Context copied", "맥락 복사 완료")
             )
-              dialog.close();
+              dismiss();
           }, 750);
       } catch {
         warn(tr("Clipboard unavailable.", "클립보드를 사용할 수 없습니다."));
       }
     };
-    dialog.onclose = () => {
-      seq++;
-      dialog.remove();
-    };
-    dialog.showModal();
+
     void load();
   }
   document.addEventListener("click", (ev) => {
-    if (ev.target instanceof Element && ev.target.closest(".agent-button"))
-      open();
+    if (!(ev.target instanceof Element)) return;
+    const button = ev.target.closest<HTMLElement>(".agent-button");
+    if (!button) return;
+    opener = button;
+    if (!rail.hidden) collapse();
+    else if (rail.childElementCount) visible(true);
+    else picker();
+  });
+  document.addEventListener("keydown", (ev) => {
+    if (
+      !rail.hidden &&
+      ev.key === "Escape" &&
+      !ev.isComposing &&
+      !ev.defaultPrevented &&
+      !document.querySelector("dialog[open]")
+    ) {
+      ev.preventDefault();
+      dismiss();
+    }
   });
 }
