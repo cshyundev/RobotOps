@@ -108,6 +108,10 @@ def execute(action, body):
         return _activate(body)
     if body:
         raise ValueError("Unexpected settings parameters")
+    if action == "folder":
+        from . import folder_picker
+
+        return folder_picker.register()
     read = {
         "models": hub.inventory,
         "hardware": hub.hardware,

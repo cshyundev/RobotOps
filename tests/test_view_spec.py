@@ -212,7 +212,7 @@ def test_result_viewer(sources, tmp_path, monkeypatch):
             page.set_default_timeout(6000)
             errors = []
             page.on("pageerror", lambda e: errors.append(str(e)))
-            page.goto(url + "#datasets")
+            page.goto(url + "#data/trial@r1")
             page.click("#viewLibrary")
             page.click('#savedViews a[href="#viewer/motion/1"]')
             page.wait_for_selector('#board [data-panel="scene"] canvas')

@@ -277,11 +277,17 @@ def test_workspace_browser(tmp_path, monkeypatch):
                 assert after["draft"] == original["draft"]
                 assert after["layouts"] == original["layouts"]
             page.keyboard.press("Escape")
-            assert page.locator("#publish, #derive").count() == 1
-            page.click("#publish")
-            page.fill("#ds", "train")
-            page.fill("#name", "Training")
-            page.click("#confirm")
+            assert page.locator("#publish, #derive, #compose").count() == 0
+            execute(
+                "derive",
+                dict(
+                    dataset="train",
+                    title="Training",
+                    parents=["trial@r1"],
+                    drafts={sel["episode"]: original["draft"]["revision"]},
+                ),
+            )
+            page.goto(url + "#data/train@r1")
             page.wait_for_url("**#data/train@r1")
             page.wait_for_selector("#jump1")
             assert execute("search", dict(release="train@r1"))["total"] == 2
@@ -446,7 +452,8 @@ def test_workspace_browser(tmp_path, monkeypatch):
             page.fill("#lifeConfirm", "scratch@r1")
             page.click("#confirm")
             page.wait_for_url(url + "#history")
-            page.wait_for_selector("#manage0")
+            page.wait_for_selector(".life-entry")
+            assert not page.locator("#manage0,#compose,#lifeSettings").count()
             assert not os.path.exists(item["path"]) and util.sha(src) == original
             assert execute("verify", dict(release="train@r1"))["status"] == "match"
             page.goto(url + "#project/review")

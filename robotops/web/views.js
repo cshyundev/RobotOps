@@ -5,7 +5,7 @@
 var Views;
 (function (Views) {
     const tr = (en, ko) => (isKorean ? ko : en);
-    Views.label = tr("Views", "저장한 뷰");
+    Views.label = tr("Saved views", "저장한 뷰");
     let ctx;
     function connect(actions) {
         ctx = actions;

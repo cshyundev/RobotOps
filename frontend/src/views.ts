@@ -68,7 +68,7 @@ namespace Views {
     artifactTrail: (asset: Asset, file: string) => void;
   };
   const tr = (en: string, ko: string) => (isKorean ? ko : en);
-  export const label = tr("Views", "저장한 뷰");
+  export const label = tr("Saved views", "저장한 뷰");
   let ctx: Actions;
   export function connect(actions: Actions) {
     ctx = actions;

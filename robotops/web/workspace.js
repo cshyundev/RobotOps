@@ -244,7 +244,7 @@ var Workspace;
     <div class="ws-body"><div class="ws-top">
     ${remoteMachine ? chip("SSH · " + remoteMachine) : ""}
     <nav class="ws-path" aria-label="${tr("Breadcrumb", "현재 경로")}">${trail(title, parents)}</nav>
-    ${tabs ? `<div class="ws-tabs${recording ? " inline" : ""}">${context}${tabs}</div>` : ""}<a id="taskLink" hidden href="#tasks">${WorkspaceTasks.title}</a>${btn("lifeAlerts", tr("Alerts", "알림"))}${Assistant.button}${wide ? Preferences.button : ""}</div><div class="${wide ? "ws-wide" : "ws-content"}">${content}</div></div>`;
+    ${tabs ? `<div class="ws-tabs${recording ? " inline" : ""}">${context}${tabs}</div>` : ""}<a id="taskLink" hidden href="#tasks">${WorkspaceTasks.title}</a><button id="lifeAlerts" aria-label="${tr("Alerts", "알림")}" title="${tr("Alerts", "알림")}"><svg viewBox="0 0 24 24" width="19" height="19" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 5-2.5 6-2.5 8h17C20.5 15 18 14 18 9ZM10 20a2.5 2.5 0 0 0 4 0M12 2v1"/></svg></button>${Assistant.button}${wide ? Preferences.button : ""}</div><div class="${wide ? "ws-wide" : "ws-content"}">${content}</div></div>`;
         if (!node("#directory") && route !== "machines")
             void connectionStatus();
         Lineage.attach(app, api);
@@ -277,33 +277,23 @@ var Workspace;
     }
     async function datasets() {
         const directory = await Directory.open("dataset", api, routeController.signal, fail);
-        shell(ui("Datasets"), `<div class="ws-row directory-actions" id="ownerActions">${btn("viewLibrary", Views.label + directory.suffix)}${btn("catalogAdd", ui("Register from catalog") + directory.suffix)}${btn("compose", ui("＋ Create release") + directory.suffix, "go")}</div>
+        shell(ui("Datasets"), `<div class="ws-row directory-actions" id="ownerActions">${remoteMachine ? "" : btn("addFolder", tr("Add folder…", "폴더 추가…"), "go")}</div>
       ${Releases.controls(true)}<section id="directory"></section>`);
-        click("viewLibrary", async () => {
-            index = await api("list");
-            await Views.library();
-        });
-        directory.mount(node("#directory"), `<div class="ws-box"><h2>${ui("Register your first dataset")}</h2><p>${tr("Choose recordings from the catalog. Originals stay unchanged.", "목록에서 녹화를 선택하세요. 원본은 변경되지 않습니다.")}</p></div>`, node("#ownerActions"));
-        click("catalogAdd", async () => {
-            const { episodes } = await get(ownerPath("catalog?details=1"), routeController.signal);
-            if (!episodes.length) {
-                modal(ui("No recordings available"), `<p>${tr("Register recordings on this machine before publishing a release.", "릴리스를 발행하려면 이 머신에 먼저 녹화를 등록하세요.")}</p>`);
-                return;
-            }
-            modal(ui("Publish first release from catalog"), input("ds", ui("Dataset ID (letters, numbers, _ or -)")) +
-                input("name", ui("Name")) +
-                `<label>${ui("Select one or more recordings")}<select multiple id="sources">${episodes.map((d) => opt(d.id, d.title + " / " + d.id)).join("")}</select></label><p>${ui("Calculates full hashes for the selection and calibration files. Register new files with add on their host.")}</p>`, async () => {
-                const r = await api("register", {
-                    dataset: value("ds"),
-                    title: value("name"),
-                    catalog_ids: [
-                        ...node("#sources").selectedOptions,
-                    ].map((o) => o.value),
-                });
-                go("data/" + r.release);
-            }, ui("Register and publish"));
-        });
-        click("compose", () => compose());
+        directory.mount(node("#directory"), `<div class="ws-box">${remoteMachine ? tr("No datasets on this machine.", "이 머신에 데이터셋이 없습니다.") : tr("Choose a dataset folder to get started. Originals stay unchanged.", "데이터셋 폴더를 선택하세요. 원본은 변경되지 않습니다.")}</div>`, node("#ownerActions"));
+        if (!remoteMachine)
+            click("addFolder", async () => {
+                const button = node("#addFolder");
+                button.disabled = true;
+                try {
+                    const result = await api("local/folder");
+                    if (result)
+                        go("data/" + result.release);
+                }
+                finally {
+                    button.disabled = false;
+                    WorkspaceTasks.refresh();
+                }
+            });
     }
     const assetApi = (action, body = {}) => api("artifact/" + action, body);
     async function assets(project) {
@@ -534,11 +524,7 @@ var Workspace;
     }
     async function projects() {
         const directory = await Directory.open("project", api, routeController.signal, fail);
-        shell(ui("Projects"), `<div class="ws-row directory-actions" id="ownerActions"><span>${link("artifacts", tr("All artifacts", "전체 아티팩트") + directory.suffix)}</span>${btn("viewLibrary", Views.label + directory.suffix)}${btn("create", ui("＋ Project") + directory.suffix, "go")}</div><section id="directory"></section>`);
-        click("viewLibrary", async () => {
-            index = await api("list");
-            await Views.library();
-        });
+        shell(ui("Projects"), `<div class="ws-row directory-actions" id="ownerActions"><span>${link("artifacts", tr("All artifacts", "전체 아티팩트") + directory.suffix)}</span>${btn("create", ui("＋ Project") + directory.suffix, "go")}</div><section id="directory"></section>`);
         directory.mount(node("#directory"), `<p>${ui("Start with a name and a research goal.")}</p>`, node("#ownerActions"));
         click("create", () => modal(ui("Create project"), input("pid", "ID") +
             input("name", ui("Name")) +
@@ -743,7 +729,7 @@ var Workspace;
         const refs = (rows) => rows
             .map((x) => link("lineage/" + x.release, x.release, "ws-chip"))
             .join(" ") || "—";
-        shell(r.title, `<div class="ws-row"><h1>${ref}</h1>${btn("compose", ui("＋ Combine or annotate"), "go")}${m.spec ? btn("refresh", ui("Publish new source version")) : ""}</div>
+        shell(r.title, `<div class="ws-row"><h1>${ref}</h1></div>
  <div class="ws-box">${Lineage.slot("release", ref)}
  ${linked.length ? `<p>${tr("Default input releases", "기본 입력 릴리스")}　${linked.map((l) => link("project/" + l.project + "/inputs", l.project)).join(" · ")}</p>` : ""}
  ${siblings.length > 1 ? `<p>${ui("All versions")}　${refs(siblings)}</p>` : ""}</div>
@@ -778,58 +764,15 @@ var Workspace;
                 node("#more").hidden = offset >= m.total;
             });
         }
-        if (m.spec)
-            click("refresh", () => modal(ui("Recheck all sources"), `<p>${ui("Publish a new version. Project links stay unchanged.")}</p>`, async () => {
-                const next = await api("refresh", {
-                    dataset: r.dataset,
-                    previous: Math.max(...siblings.map((x) => x.version)),
-                });
-                go("lineage/" + next.release);
-            }, ui("Publish")));
-        click("compose", () => compose(r));
     }
-    async function compose(from) {
-        const fresh = await api("list");
-        const available = await assets();
-        const derived = from && Object.keys(from.parents).length > 0;
-        modal(ui("Create release"), input("ds", ui("Target dataset ID"), derived ? from.dataset : "") +
-            input("name", ui("Title"), derived ? from.title : "") +
-            (await Releases.fields()) +
-            `<label>${ui("Referenced artifacts (optional)")}<select multiple id="releaseAssets">${assetOptions(available)}</select></label><p>${ui("Select input versions. Publishing closes selected drafts in the original view. Sources and previous versions stay intact.")}</p>${fresh.release
-                .map((r) => {
-                const drafts = Object.keys(r.episodes).filter((id) => fresh.drafts[r.release + "/" + id]);
-                return `<div class="ws-box"><label class="inline"><input type="checkbox" name="parent" value="${r.release}" ${from?.release === r.release ? "checked" : ""}>${html(r.title)} · ${r.release}</label>
- ${drafts.map((id) => `<label class="inline"><input type="checkbox" name="draft" value="${r.release}/${id}" ${from?.release === r.release ? "checked" : ""}>${ui("Draft v")}${fresh.drafts[r.release + "/" + id]} · ${html(r.episodes[id].title)}</label>`).join("")}</div>`;
-            })
-                .join("")}`, async () => {
-            const checked = (name) => Array.from(dialog.querySelectorAll(`[name=${name}]:checked`), (x) => x.value);
-            const parents = checked("parent"), dataset = value("ds");
-            if (!parents.length)
-                throw Error(ui("Select an input."));
-            const drafts = {};
-            for (const chosen of checked("draft")) {
-                const [ref, id] = chosen.split("/");
-                if (!parents.includes(ref))
-                    throw Error(ui("Select the input version for this draft."));
-                drafts[id] = fresh.drafts[chosen];
-            }
-            const old = fresh.dataset.find((d) => d.dataset === dataset);
-            if (old && old.dataset !== from?.dataset)
-                throw Error(ui("Publish another version from the original combined dataset."));
-            const result = await api("derive", {
-                dataset,
-                title: value("name"),
-                parents,
-                ...Releases.options(),
-                drafts,
-                artifacts: [
-                    ...node("#releaseAssets").selectedOptions,
-                ].map((o) => o.value),
-                previous: old?.version ?? 0,
-            });
-            go("data/" + result.release);
-        }, ui("Publish release"));
+    function currentDraft(source) {
+        if (source.release === release?.release &&
+            source.episode === eid &&
+            info?.draft.notes)
+            return info.draft.revision;
+        return undefined;
     }
+    Workspace.currentDraft = currentDraft;
     function notes() {
         return info.draft.notes ?? info.annotations;
     }
@@ -1103,14 +1046,15 @@ var Workspace;
             .join("")}</select>
  <select id="layoutPick" ${Object.keys(info.layouts).length === 1 ? "hidden" : ""} aria-label="${ui("View layout")}">${Object.keys(info.layouts)
             .map((k) => opt(k, info.layouts[k].at(-1)?.revision === 0 ? ui("Default view") : k, k === active.name))
-            .join("")}</select>${btn("viewSourcesOpen", tr("Sources", "소스"))}${btn("clone", ui("＋ New layout"))}${active.revision ? btn("past", ui("History v") + active.revision) : ""}
- <span id="saved">${active.revision ? ui("✓ Saved") : ui("Auto layout")}</span><span class="space"></span>${empty ? btn("annotate", ui("Add annotation")) : ""}${empty && info.draft.notes ? btn("discardEmpty", ui("Discard")) : ""}${info.draft.notes ? btn("publish", ui("Create release")) : ""}`;
+            .join("")}</select>${btn("viewLibrary", Views.label)}${btn("viewSourcesOpen", tr("Sources", "소스"))}${btn("clone", ui("＋ New layout"))}${active.revision ? btn("past", ui("History v") + active.revision) : ""}
+ <span id="saved">${active.revision ? ui("✓ Saved") : ui("Auto layout")}</span><span class="space"></span>${empty ? btn("annotate", ui("Add annotation")) : ""}${empty && info.draft.notes ? btn("discardEmpty", ui("Discard")) : ""}`;
         if (empty)
             click("annotate", () => editNote());
         if (empty && info.draft.notes)
             click("discardEmpty", confirmDiscard);
         node("#episodePick").onchange = () => go("data/" + release.release + "/" + value("episodePick"));
         node("#layoutPick").onchange = () => use(info.layouts[value("layoutPick")].at(-1));
+        click("viewLibrary", Views.library);
         click("viewSourcesOpen", () => Views.edit([Views.recording(release.release, eid)]));
         click("clone", () => modal(ui("New layout"), input("viewName", ui("Name")), () => commit(active.tree, value("viewName"), currentLayout())));
         if (active.revision)
@@ -1123,8 +1067,6 @@ var Workspace;
                     .join("") + pre(active));
                 versions.forEach((l) => click("restore" + l.revision, () => commit(l.tree, active.name, l)));
             });
-        if (info.draft.notes)
-            click("publish", () => compose(release));
         Dock.panelButton(toolbar, () => active.tree, availablePanels(), (tree) => void commit(tree));
     }
     function paint() {
@@ -1401,33 +1343,9 @@ var Workspace;
                 location.hash);
         }
         Releases.machines = machines;
-        async function fields() {
-            const p = await optional(policy());
-            if (!p)
-                return "";
-            return (input("lifeTTL", tr("Keep for idle days (7d), until YYYY-MM-DD, or forever", "미사용 기한(7d), 만료일(YYYY-MM-DD) 또는 forever"), p.days + "d") +
-                `<details><summary>${tr("Optional time window", "시간 구간 선택")}</summary><div class="ws-row">${input("lifeFrom", tr("Start (s)", "시작(초)"), "0") + input("lifeTo", tr("End (s, exclusive)", "끝(초, 미포함)"))}</div></details>`);
-        }
-        Releases.fields = fields;
-        function options() {
-            if (!node("#lifeTTL"))
-                return {};
-            return {
-                ttl: value("lifeTTL"),
-                ...(value("lifeTo")
-                    ? {
-                        window: {
-                            start_s: Number(value("lifeFrom")),
-                            end_s: Number(value("lifeTo")),
-                        },
-                    }
-                    : {}),
-            };
-        }
-        Releases.options = options;
         async function defaults() {
             const p = await policy();
-            modal(tr("Release defaults", "릴리스 기본 설정"), input("humanDays", tr("Idle days", "미사용 일수"), String(p.days)) +
+            modal(tr("Retention defaults", "보관 기본값"), input("humanDays", tr("Idle days", "미사용 일수"), String(p.days)) +
                 input("agentDays", tr("MCP idle days", "MCP 미사용 일수"), String(p.agent_days)) +
                 `<p>${tr("Applies to new releases on this machine. Expiration only creates a reminder.", "이 머신의 새 릴리스에 적용합니다. 만료 시 알림만 보냅니다.")}</p>`, async () => {
                 await api("set-defaults", {
@@ -1465,16 +1383,8 @@ var Workspace;
             const r = await api("release-info", { release: ref });
             if (r.pending)
                 return review(r);
-            if (r.status === "deleted") {
-                modal(tr("Recreate as a new version", "새 버전으로 다시 생성"), `<p>${html(ref)} · ${html(r.parents.join(", "))}</p><p>${tr("All pinned inputs must pass verification. The old release stays deleted.", "고정한 입력을 모두 검증한 후 새 버전으로 생성합니다. 이전 버전은 삭제 상태로 유지됩니다.")}</p>`, async () => {
-                    const next = await api("recreate", {
-                        ...body(r),
-                        previous: r.previous,
-                    });
-                    go("data/" + next.release);
-                }, tr("Recreate", "다시 생성"));
+            if (r.status === "deleted")
                 return;
-            }
             modal(ref, `<div class="ws-row">${state(r)} ${chip(host())} ${chip(stored(r))}</div>${times(r)}<p>${tr("Inputs", "입력")} · ${html(r.parents.join(", "))}</p><div class="ws-row">${btn("lifePolicy", tr("Change retention", "기한 변경"))}${r.pinned ? "" : btn("lifePin", tr("Pin", "보호")) + btn("lifeExtend", tr("Extend 30 days", "30일 연장")) + btn("lifeExpire", tr("Expire now", "지금 만료"))}</div><hr><p>${tr("Keep a private ZIP beside the first source, or export an independent copy on this machine. Decoded frames can use more space than video.", "첫 원본 옆에 전용 ZIP을 보관하거나 이 머신에 독립된 사본을 내보냅니다. 프레임은 동영상보다 용량이 커질 수 있습니다.")}</p><div class="ws-row">${btn("lifePack", r.bytes ? tr("Check ZIP", "ZIP 확인") : tr("Store ZIP", "ZIP 보관"))}${btn("lifeCopy", tr("Export ZIP", "ZIP 내보내기"))}${btn("lifeRecipe", tr("Recipe", "레시피"))}</div>${r.pinned ? "" : btn("lifeDelete", tr("Review deletion…", "삭제 검토…"), "life-danger")}`);
             const change = async (operation, options = {}) => {
                 await api("retention", { ...body(r), operation, ...options });
@@ -1523,11 +1433,9 @@ var Workspace;
                 ? tr("Deleted", "삭제 기록")
                 : cleanup
                     ? tr("Cleanup", "정리")
-                    : ui("Releases"), `<div class="ws-row"><h1>${heading}</h1>${history || cleanup ? "" : btn("compose", ui("＋ Create release"), "go")}</div>${controls()}<div class="ws-row"><p>${html(host())}　·　${rows.length} ${tr("versions", "개 버전")} ${history ? "" : "　·　" + bytes(total) + " " + (cleanup ? tr("to review", "검토 대상") : tr("in managed ZIPs", "관리 ZIP 용량"))}</p>${btn("lifeSettings", tr("Retention defaults", "보관 기본값"))}</div><p>${history ? tr("Recipes are kept. Recreate from verified inputs when available.", "레시피를 보존합니다. 입력을 검증할 수 있으면 다시 생성할 수 있습니다.") : tr("Expiration prompts a review. Nothing is deleted automatically.", "만료 시 검토를 요청합니다. 자동으로 삭제하지 않습니다.")}</p>${rows.map((r, i) => `<div class="life-entry"><div>${history ? html(r.release) : link("data/" + r.release, r.title)} ${history ? "" : chip(r.release)}${times(r)}${r.blocked?.length ? `<small>${html(r.blocked.join(", "))}</small>` : ""}</div>${state(r)}<span>${history ? bytes(r.removed_bytes ?? r.bytes) : stored(r)}</span>${btn("manage" + i, r.pending ? tr("Review", "검토") : history ? tr("Recreate", "다시 생성") : tr("Manage", "관리"))}</div>`).join("") || `<div class="ws-box">${ui("Nothing to display.")}</div>`}`, "", false, [datasetRoot]);
-            rows.forEach((r, i) => click("manage" + i, () => manage(r.release)));
-            if (!history && !cleanup)
-                click("compose", () => compose());
-            click("lifeSettings", defaults);
+                    : ui("Releases"), `<div class="ws-row"><h1>${heading}</h1></div>${controls()}<div class="ws-row"><p>${html(host())}　·　${rows.length} ${tr("versions", "개 버전")} ${history ? "" : "　·　" + bytes(total) + " " + (cleanup ? tr("to review", "검토 대상") : tr("in managed ZIPs", "관리 ZIP 용량"))}</p></div><p>${history ? tr("Recipes are kept. Recreate from verified inputs when available.", "레시피를 보존합니다. 입력을 검증할 수 있으면 다시 생성할 수 있습니다.") : tr("Expiration prompts a review. Nothing is deleted automatically.", "만료 시 검토를 요청합니다. 자동으로 삭제하지 않습니다.")}</p>${rows.map((r, i) => `<div class="life-entry"><div>${history ? html(r.release) : link("data/" + r.release, r.title)} ${history ? "" : chip(r.release)}${times(r)}${r.blocked?.length ? `<small>${html(r.blocked.join(", "))}</small>` : ""}</div>${state(r)}<span>${history ? bytes(r.removed_bytes ?? r.bytes) : stored(r)}</span>${history ? "" : btn("manage" + i, r.pending ? tr("Review", "검토") : tr("Manage", "관리"))}</div>`).join("") || `<div class="ws-box">${ui("Nothing to display.")}</div>`}`, "", false, [datasetRoot]);
+            if (!history)
+                rows.forEach((r, i) => click("manage" + i, () => manage(r.release)));
             await machines();
         }
         Releases.page = page;
@@ -1557,7 +1465,7 @@ var Workspace;
             const result = await api("notifications");
             if (!b?.isConnected)
                 return;
-            b.textContent =
+            b.title = b.ariaLabel =
                 tr("Alerts", "알림") + (result.unread ? " · " + result.unread : "");
             b.classList.toggle("life-unread", !!result.unread);
         }
@@ -1656,7 +1564,7 @@ var Workspace;
                 api("settings"),
                 optional(api("loaders")),
             ]);
-            shell(ui("Settings"), `<div class="ws-row"><h1>${ui("Storage")}</h1>${btn("lifeSettings", tr("Release defaults", "릴리스 보관 설정"))}</div>
+            shell(ui("Settings"), `<div class="ws-row"><h1>${ui("Storage")}</h1>${btn("lifeSettings", tr("Retention defaults", "보관 기본값"))}</div>
         <section id="storageUsage"></section>
         <details class="ws-box"><summary>${tr("Storage paths", "저장 경로")}</summary>${pre(paths)}</details>
         ${loaders?.loaders.length ? `<details class="ws-box"><summary>${ui("Dataset loaders")} · ${loaders.loaders.length}</summary>${pre(loaders)}</details>` : ""}`);

@@ -124,7 +124,8 @@ def test_settings_ui(tmp_path):
                 == 422
             )
             page.goto(url + "#datasets")
-            page.wait_for_selector("#catalogAdd")
+            page.wait_for_selector("#addFolder")
+            assert not page.locator("#catalogAdd,#compose,#viewLibrary").count()
             assert not page.locator('#ownerActions a[href="./"]').count()
             page.click('.ws-side a[href="#settings"]')
             page.click('.ws-tabs a[href="#models"]')
@@ -169,3 +170,33 @@ def test_settings_ui(tmp_path):
     finally:
         proc.terminate()
         proc.wait(timeout=10)
+
+
+def test_register_from_desktop_folder(tmp_path, monkeypatch):
+    import numpy as np
+
+    from robotops import folder_picker, local_settings, util, workspace
+
+    monkeypatch.setattr(util, "STATE", tmp_path / "state")
+    monkeypatch.setenv("ROBOTOPS_HOME", str(util.STATE))
+    folder = tmp_path / "실험 1"
+    folder.mkdir()
+    for i in range(2):
+        np.savez(folder / f"{i}.npz", t=np.arange(8) / 2, grip=np.arange(8))
+    original = {p.name: util.sha(p) for p in folder.iterdir()}
+    monkeypatch.setattr(folder_picker, "_choose", lambda: None)
+    assert local_settings.execute("folder", {}) is None
+    with pytest.raises(ValueError):
+        local_settings.execute("folder", dict(path=str(folder)))
+    link = tmp_path / "linked"
+    link.symlink_to(folder)
+    monkeypatch.setattr(folder_picker, "_choose", lambda: link)
+    with pytest.raises(ValueError):
+        local_settings.execute("folder", {})
+    monkeypatch.setattr(folder_picker, "_choose", lambda: folder)
+    item = local_settings.execute("folder", {})
+    assert item["title"] == folder.name and len(item["episodes"]) == 2
+    assert (
+        workspace.execute("verify", dict(release=item["release"]))["status"] == "match"
+    )
+    assert original == {p.name: util.sha(p) for p in folder.iterdir()}

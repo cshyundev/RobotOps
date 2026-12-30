@@ -180,9 +180,8 @@ var Directory;
                         !!active.error ||
                         (!!selected && selected !== Directory.current) ||
                         failed.has(Directory.current);
-                const compose = actions.querySelector("#compose");
-                if (compose)
-                    compose.hidden = !active?.count;
+                if (!actions.childElementCount)
+                    actions.hidden = true;
                 list.replaceChildren(...data.items.map((item) => row(item, scopes.get(item.machine))));
                 if (!data.total) {
                     if (!query && !unavailable.length && path !== "sources")

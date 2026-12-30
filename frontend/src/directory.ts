@@ -269,8 +269,7 @@ namespace Directory {
           !!active.error ||
           (!!selected && selected !== current) ||
           failed.has(current);
-        const compose = actions.querySelector<HTMLButtonElement>("#compose");
-        if (compose) compose.hidden = !active?.count;
+        if (!actions.childElementCount) actions.hidden = true;
         list.replaceChildren(
           ...data.items.map((item) => row(item, scopes.get(item.machine)!)),
         );

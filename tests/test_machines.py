@@ -631,7 +631,7 @@ def check_browser(launcher):
             page.select_option("#directoryMachine", "desk")
             page.wait_for_url("**?machine=desk#datasets?scope=desk")
             expect(page.locator("#directoryRows a")).to_have_count(1)
-            expect(page.locator("#catalogAdd")).to_contain_text("desk")
+            expect(page.locator("#catalogAdd,#addFolder,#compose")).to_have_count(0)
             with page.expect_response("**/workspace/machine/sync") as response:
                 page.click("#directorySync")
             assert set(response.value.json()) == {"machine", "owner", "synced"}
