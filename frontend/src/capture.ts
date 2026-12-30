@@ -87,6 +87,17 @@ namespace Capture {
           if (!photo.canvas.hidden) draw(photo.canvas, true);
         }
         label = photos.map((p) => p.name).join(" · ");
+        const layer = Derived.layer();
+        const prediction =
+          pane.querySelector<HTMLImageElement>("#derivedImage");
+        if (layer && prediction?.dataset.frame === String(i)) {
+          ctx.save();
+          ctx.globalAlpha =
+            layer.display === "overlay" ? Number(prediction.style.opacity) : 1;
+          if (draw(prediction, true))
+            label += " · " + layer.info.operator.title;
+          ctx.restore();
+        }
       } else if (key === "scene" && scene) {
         drawn = draw(gl.domElement);
         label =

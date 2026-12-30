@@ -413,6 +413,15 @@ print(json.dumps(result))
             page.wait_for_selector(".agent-preview[src]", timeout=20000)
             page.click("#agentRequest .agent-actions button.agent-save")
             page.wait_for_selector('#derivedImage[data-frame="1"]')
+            assert page.evaluate("""async()=>{
+              const args={width:900,panel:'image'}, check=()=>{};
+              const result=await Capture.take(args,check);
+              const img=document.getElementById("derivedImage");
+              img.dataset.frame='0';
+              const absent=await Capture.take(args,check);
+              img.dataset.frame='1';
+              return result.jpeg!==absent.jpeg
+            }""")
             page.click("#liveUndo")
             page.wait_for_selector("#derivedImage", state="detached")
             page.click(".ws-top .agent-button")
