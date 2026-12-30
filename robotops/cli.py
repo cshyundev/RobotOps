@@ -169,7 +169,19 @@ def _dispatch(a, parser, commands):
                 if a.file
                 else json.loads(a.json)
             )
-            show(execute(a.action, body))
+            if (
+                isinstance(body, dict)
+                and body.get("scope") == "auto"
+                and "candidates" not in body
+                and isinstance(body.get("selection"), dict)
+                and body["selection"].get("provider") == "codex"
+            ):
+                from .agent_planner import propose
+                from .chat_tools import Tools
+
+                show(propose(body, tools=Tools(lambda event: None)))
+            else:
+                show(execute(a.action, body))
             return
         if a.file or a.json:
             raise ValueError("Use --file or --json only with propose")

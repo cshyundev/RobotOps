@@ -36,7 +36,7 @@ GROUPS = {
         "artifact": "Manage central artifacts and provenance",
         "loader": "Register and validate versioned dataset adapters",
         "viewer": "Inspect and temporarily control an open local Viewer",
-        "assistant": "Choose a local agent or request a scoped proposal",
+        "assistant": "Select an agent or request a proposal. Codex auto without candidates searches workspace metadata",
         "agent": "Set up project instructions for AI assistants",
         "release": "Manage retention, export and safe cleanup",
         "notifications": "Review release and storage alerts",

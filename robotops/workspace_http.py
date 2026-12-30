@@ -17,6 +17,7 @@ def handle_post(handler, dynamic):
         "/assistant/select",
         "/assistant/reset",
         "/assistant/propose",
+        "/assistant/chat",
     )
     origin = "http://" + handler.headers.get("Host", "")
     local = {
@@ -50,6 +51,10 @@ def handle_post(handler, dynamic):
         if assistant:
             if "X-RobotOps-Machine" in handler.headers:
                 return handler.send({}, code=403)
+            if handler.path == "/assistant/chat":
+                if not dynamic:
+                    return handler.send({}, code=403)
+                return _chat(handler, body)
             from .assistant import execute as assistant_command
 
             return handler.send(assistant_command(handler.path.split("/")[-1], body))
@@ -68,6 +73,8 @@ def handle_post(handler, dynamic):
         if action.startswith("local/"):
             if machine is not None:
                 return handler.send({}, code=403)
+            if action == "local/folder-submit":
+                return handler.send(handler.server.folder_reviews.submit(body))
             from .local_settings import execute
 
             return handler.send(execute(action[6:], body))
@@ -89,6 +96,38 @@ def handle_post(handler, dynamic):
         return
     except Exception as ex:
         return handler.send(dict(error=str(ex)), code=422)
+
+
+def _chat(handler, body):
+    from .agent_planner import propose
+    from .chat_tools import Tools
+    from .workspace_inputs import encode
+
+    handler.send_response(200)
+    handler.send_header("Content-Type", "application/x-ndjson")
+    handler.send_header("Cache-Control", "no-store")
+    handler.send_header("X-Content-Type-Options", "nosniff")
+    handler.send_header("Connection", "close")
+    handler.close_connection = True
+    handler.end_headers()
+
+    def emit(event):
+        handler.wfile.write((encode(event) + "\n").encode())
+
+    try:
+        emit(dict(step="connecting"))
+        result = propose(body, tools=Tools(emit, handler.server.folder_reviews))
+        emit(dict(result=result))
+    except (BrokenPipeError, ConnectionResetError):
+        return
+    except Exception as exc:
+        emit(
+            dict(
+                error=str(exc)
+                if type(exc) is ValueError
+                else "Chat failed. Check the local service and try again."
+            )
+        )
 
 
 def report(handler, params):
