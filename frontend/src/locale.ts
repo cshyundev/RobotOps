@@ -364,12 +364,7 @@ const korean = {
   "Mismatch · ": "불일치 · ",
   "No preview": "미리보기 없음",
   Projects: "프로젝트",
-  "＋ Project": "＋ 프로젝트",
-  "Start with a name and a research goal.": "이름과 연구 목표로 시작하세요.",
   "Create project": "프로젝트 만들기",
-  "Research goal": "연구 목표",
-  "Repository paths or URLs (comma-separated)":
-    "저장소 경로 또는 URL (쉼표로 구분)",
   Lineage: "리니지",
   "Verified at registration ·": "등록 시 확인 ·",
   "Verify job history · ": "작업 이력 검증 · ",

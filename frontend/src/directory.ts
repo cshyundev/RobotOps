@@ -32,6 +32,7 @@ namespace Directory {
     total: number;
     machines: Scope[];
     items: Row[];
+    has_archived?: boolean;
   }
   export function href(machine: string, path: string) {
     if (machine === current) return "#" + path;
@@ -84,12 +85,14 @@ namespace Directory {
     const path = route || (kind === "project" ? "projects" : "datasets");
     const params = new URLSearchParams(args);
     const selected = params.get("scope") || "";
+    let archived = kind === "project" && !!history.state?.directory?.archived;
     let query = history.state?.directory?.query || "",
       offset = history.state?.directory?.offset || 0;
     const read = () =>
       api<Page>("machine/browse", {
         kind,
         sources: path === "sources",
+        archived: archived || undefined,
         machine: selected || undefined,
         query,
         offset,
@@ -151,7 +154,14 @@ namespace Directory {
         next = el("button", tr("Next", "다음")),
         count = el("span");
       pages.append(prev, count, next);
-      header.append(search, picker, sync);
+      const toggle = el("button");
+      toggle.id = "toggleArchived";
+      toggle.onclick = () => {
+        archived = !archived;
+        offset = 0;
+        void reload();
+      };
+      header.append(search, picker, toggle, sync);
       root.append(header, note, list, pages);
       const failed = new Set<string>();
       let busy = false,
@@ -173,7 +183,7 @@ namespace Directory {
         const body = el("div");
         const desc =
           kind === "project"
-            ? [item.id, item.goal]
+            ? [archived ? tr("Archived", "보관됨") : "", item.goal]
             : [
                 item.source === undefined
                   ? ""
@@ -187,10 +197,9 @@ namespace Directory {
                     "개 녹화",
                   ),
               ];
-        body.append(
-          el("b", item.title),
-          el("small", desc.filter(Boolean).join(" · ")),
-        );
+        body.append(el("b", item.title));
+        if (desc.some(Boolean))
+          body.append(el("small", desc.filter(Boolean).join(" · ")));
         const host = el("span", name(item.machine), "directory-host");
         host.classList.toggle("on-demand", !offline && !scope.connected);
         if (scope.synced) {
@@ -237,6 +246,10 @@ namespace Directory {
         );
       }
       function draw() {
+        toggle.hidden = !archived && !data.has_archived;
+        toggle.textContent = archived
+          ? tr("Active projects", "진행 중인 프로젝트")
+          : tr("Archived", "보관함");
         options();
         status(data.machines);
         const scopes = new Map(data.machines.map((m) => [m.machine, m]));
@@ -275,7 +288,9 @@ namespace Directory {
         );
         if (!data.total) {
           if (!query && !unavailable.length && path !== "sources")
-            list.innerHTML = empty;
+            list.innerHTML = archived
+              ? tr("No archived projects.", "보관된 프로젝트가 없습니다.")
+              : empty;
           else if (query) {
             const clear = el("button", tr("Clear search", "검색 지우기"));
             clear.onclick = () => {
@@ -307,7 +322,7 @@ namespace Directory {
           }
           data = result;
           history.replaceState(
-            { ...history.state, directory: { offset, query } },
+            { ...history.state, directory: { offset, query, archived } },
             "",
           );
           draw();

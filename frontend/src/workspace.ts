@@ -92,6 +92,7 @@ namespace Workspace {
       project: string;
       title: string;
       goal: string;
+      archived?: boolean;
       repositories?: string[];
     }[];
     link: { release: string; project: string; dataset: string }[];
@@ -223,6 +224,7 @@ namespace Workspace {
           "cleanup",
           "machine/list",
           "machine/browse",
+          "project-list",
           "machine/inventory",
           "artifact/search",
           "artifact/preview",
@@ -260,6 +262,7 @@ namespace Workspace {
           "delete-release",
           "run",
           "project",
+          "project-update",
         ].includes(action)
       )
         Directory.changed();
@@ -385,7 +388,7 @@ namespace Workspace {
     <nav class="ws-path" aria-label="${tr("Breadcrumb", "현재 경로")}">${trail(title, parents)}</nav>
     ${tabs ? `<div class="ws-tabs${recording ? " inline" : ""}">${context}${tabs}</div>` : ""}<a id="taskLink" hidden href="#tasks">${WorkspaceTasks.title}</a><button id="lifeAlerts" aria-label="${tr("Alerts", "알림")}" title="${tr("Alerts", "알림")}"><svg viewBox="0 0 24 24" width="19" height="19" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 5-2.5 6-2.5 8h17C20.5 15 18 14 18 9ZM10 20a2.5 2.5 0 0 0 4 0M12 2v1"/></svg></button>${Assistant.button}</div><div class="${wide ? "ws-wide" : "ws-content"}">${content}</div></div>`;
     if (!node("#directory") && route !== "machines") void connectionStatus();
-    Lineage.attach(app, api);
+    Lineage.attach(app, api, projectName);
     Releases.attach();
     WorkspaceTasks.attach(routeController.signal, api, bytes, fail);
   }
@@ -513,18 +516,21 @@ namespace Workspace {
       ["B", "KiB", "MiB", "GiB", "TiB"][idx]
     );
   }
-  function assetRows(items: Asset[], project?: string) {
+  function assetRows(items: Asset[], project?: string, label = projectName) {
     return items
       .map(
         (a) =>
-          `<a class="ws-item asset-row" href="#project/${project || a.project}/artifacts/${a.artifact}"><div><b>${html(a.name)}</b> ${chip("v" + a.version)}<small>${html([a.project, a.experiment, a.run].filter(Boolean).join("  /  "))}　·　${html(a.created.slice(0, 10))}</small></div><div class="asset-type">${html(a.type)}<small>${html(a.tags.map((t) => "#" + t).join(" "))}</small></div><div class="asset-size">${bytes(a.bytes)}<small>${a.files} files</small></div><span>›</span></a>`,
+          `<a class="ws-item asset-row" href="#project/${project || a.project}/artifacts/${a.artifact}"><div><b>${html(a.name)}</b> ${chip("v" + a.version)}<small>${html([label(a.project), a.experiment, a.run].filter(Boolean).join("  /  "))}　·　${html(a.created.slice(0, 10))}</small></div><div class="asset-type">${html(a.type)}<small>${html(a.tags.map((t) => "#" + t).join(" "))}</small></div><div class="asset-size">${bytes(a.bytes)}<small>${a.files} files</small></div><span>›</span></a>`,
       )
       .join("");
   }
   const assetOptions = (items: Asset[]) =>
     items
       .map((a) =>
-        opt(a.artifact, a.project + " / " + a.name + " v" + a.version),
+        opt(
+          a.artifact,
+          projectName(a.project) + " / " + a.name + " v" + a.version,
+        ),
       )
       .join("");
   function badgeList(ids: string[], items: Asset[], project?: string) {
@@ -547,13 +553,18 @@ namespace Workspace {
     );
   }
   async function globalResults() {
-    const items = await assets();
-    const filter = (id: string, label: string, values: string[]) =>
-      `<select id="${id}" aria-label="${label}">${opt("", label)}${[
+    const [items, projects] = await Promise.all([
+      assets(),
+      api<{ project: string; title: string }[]>("project-list"),
+    ]);
+    const names = new Map(projects.map((p) => [p.project, p.title]));
+    const label = (key: string) => names.get(key) || ui("Projects");
+    const filter = (id: string, title: string, values: string[]) =>
+      `<select id="${id}" aria-label="${title}">${opt("", title)}${[
         ...new Set(values),
       ]
         .sort()
-        .map((x) => opt(x, x))
+        .map((x) => opt(x, id === "assetProject" ? label(x) : x))
         .join("")}</select>`;
     shell(
       ui("Artifacts"),
@@ -587,12 +598,14 @@ namespace Workspace {
           (!project || a.projects.includes(project)) &&
           (!type || a.type === type) &&
           (!repo || Object.hasOwn(a.repositories, repo)) &&
-          JSON.stringify(a).toLowerCase().includes(q),
+          (label(a.project) + " " + JSON.stringify(a))
+            .toLowerCase()
+            .includes(q),
       );
       node("#assetCount").textContent =
         ui("Results · ") + selected.length + (isKorean ? "개" : "");
       node("#results").innerHTML =
-        assetRows(selected, project) ||
+        assetRows(selected, project, label) ||
         `<p>${tr("No matching artifacts.", "일치하는 아티팩트가 없습니다.")}</p>`;
     };
     for (const key of [
@@ -728,8 +741,8 @@ namespace Workspace {
     <p>${html(a.type)}　·　${bytes(a.bytes)}　·　${html(a.retention)}　·　${timestamp(a.created)}　<span id="assetStatus"></span></p>
     <div class="ws-box"><div class="ws-row"><h2>${ui("Files")} ${a.files}${isKorean ? "개" : ""}</h2>${files.length === 1 ? html(files[0][0]) : ""}<select id="filePick" ${files.length === 1 ? "hidden" : ""}>${files.map(([name, info]) => opt(name, name + " · " + bytes(info.size))).join("")}</select></div><div id="assetPreview"></div></div>
     <div class="ws-box">${Lineage.slot("artifact", a.artifact)}
-    <p>${ui("Origin")}　${link("project/" + a.project + "/artifacts", a.project)}　${html(trace.producer?.summary || "")}</p>
-    ${trace.shared.length ? `<p>${ui("Shared with")}　${trace.shared.map((p) => link("project/" + p + "/artifacts", p)).join(" · ")}</p>` : ""}</div>
+    <p>${ui("Origin")}　${link("project/" + a.project + "/artifacts", projectName(a.project))}　${html(trace.producer?.summary || "")}</p>
+    ${trace.shared.length ? `<p>${ui("Shared with")}　${trace.shared.map((p) => link("project/" + p + "/artifacts", projectName(p))).join(" · ")}</p>` : ""}</div>
     <details class="ws-box"><summary>${ui("Metadata · Code · SHA-256")}</summary>${btn("checkAsset", ui("Verify integrity"))}<code id="fileSha"></code>${pre({ id, digest: a.digest, tags: a.tags, metadata: a.metadata, repositories: a.repositories, inputs: a.inputs, datasets: a.datasets })}</details>
     ${a.versions.length > 1 ? `<div class="ws-box"><h2>${ui("Version history")}</h2>${badgeList(a.versions, all, project)}</div>` : ""}`,
       projectTabs(project, "artifacts"),
@@ -776,6 +789,159 @@ namespace Workspace {
     await preview();
   }
 
+  function projectName(key: string) {
+    return (
+      index?.project.find((p) => p.project === key)?.title || ui("Projects")
+    );
+  }
+
+  function nameField() {
+    const field = node<HTMLInputElement>("#name");
+    field.maxLength = 160;
+    field.onkeydown = (e) => {
+      if (e.key === "Enter" && !e.isComposing)
+        node<HTMLButtonElement>("#confirm").click();
+    };
+    field.focus();
+    return field;
+  }
+
+  function newProject() {
+    type Selection = { selection: string; title: string; path: string };
+    let choice: Selection | null = null;
+    const choose = tr("Choose folder", "폴더 선택");
+    const create = tr("Create", "만들기");
+    modal(
+      ui("Create project"),
+      input("name", ui("Name")) +
+        (remoteMachine
+          ? ""
+          : `<div class="project-folders"><div class="ws-row"><span id="folderLabel">${tr("Working folder (optional)", "작업 폴더 (선택)")}</span>${btn("chooseProjectFolder", choose)}<button id="clearProjectFolder" hidden>${tr("Remove", "제외")}</button></div></div>`),
+      async () => {
+        const title = value("name");
+        if (!title) {
+          field.focus();
+          throw Error(
+            tr("Enter a project name.", "프로젝트 이름을 입력하세요."),
+          );
+        }
+        const result = await api<{ project: string }>(
+          choice ? "local/project-create" : "project",
+          choice ? { title, selection: choice.selection } : { title },
+        );
+        go("project/" + result.project);
+      },
+      create,
+    );
+    const field = nameField();
+    if (remoteMachine) return;
+    const label = node("#folderLabel");
+    const empty = label.textContent;
+    const pick = node<HTMLButtonElement>("#chooseProjectFolder");
+    const clear = node<HTMLButtonElement>("#clearProjectFolder");
+    const submit = node<HTMLButtonElement>("#confirm");
+    click("chooseProjectFolder", async () => {
+      submit.disabled = clear.disabled = true;
+      try {
+        const result = await api<Selection | null>("local/project-pick");
+        if (!result || !field.isConnected || !dialog.open) return;
+        if (!field.value.trim() || field.value === choice?.title)
+          field.value = result.title;
+        choice = result;
+        label.textContent = choice.path;
+        pick.textContent = tr("Change", "변경");
+        clear.hidden = false;
+        node(".ws-problem").textContent = "";
+        field.focus();
+      } finally {
+        submit.disabled = clear.disabled = false;
+      }
+    });
+    click("clearProjectFolder", () => {
+      choice = null;
+      clear.hidden = true;
+      label.textContent = empty;
+      pick.textContent = choose;
+    });
+  }
+
+  async function manageProject(p: Index["project"][number]) {
+    const project = p.project;
+    const name = ui("Name");
+    type Folder = { folder: string; path: string; git: boolean };
+    const folders = remoteMachine
+      ? []
+      : await api<Folder[]>("local/project-folders", { project });
+    const archive = p.archived
+      ? tr("Restore project", "프로젝트 복원")
+      : tr("Archive project", "프로젝트 보관");
+    const update = async (action: string, title?: string) => {
+      await api("project-update", { project, action, title });
+      if (action === "archive") go("projects");
+      else await navigate();
+    };
+    const replace = tr("Change", "변경");
+    const detach = tr("Disconnect", "연결 해제");
+    const connect = tr("Link folder", "폴더 연결");
+    const controls = !remoteMachine && !p.archived;
+    modal(
+      tr("Project settings", "프로젝트 설정"),
+      `<div class="ws-row"><strong>${html(p.title)}</strong>${btn("renameProject", tr("Rename", "이름 변경"))}</div>` +
+        (controls
+          ? `<div class="project-folders">${folders.map((f, i) => `<div class="ws-row"><span>${html(f.path)}${f.git ? chip("Git") : ""}</span>${btn("moveFolder" + i, replace)}${btn("unlinkFolder" + i, detach)}</div>`).join("")}${btn("attachFolder", connect)}</div>`
+          : "") +
+        `<hr>${btn("archiveProject", archive)}`,
+    );
+    click("renameProject", () => {
+      modal(
+        tr("Rename project", "프로젝트 이름 변경"),
+        input("name", name, p.title),
+        async () => {
+          if (!value("name"))
+            throw Error(
+              tr("Enter a project name.", "프로젝트 이름을 입력하세요."),
+            );
+          await update("rename", value("name"));
+        },
+      );
+      nameField().select();
+    });
+    click("archiveProject", () => {
+      if (p.archived) return update("restore");
+      return modal(
+        archive,
+        `<p>${tr("Hide this project from the list? All folders, runs and results will be kept.", "목록에서 이 프로젝트를 숨길까요? 폴더와 실험, 결과는 그대로 유지됩니다.")}</p>`,
+        () => update("archive"),
+        archive,
+      );
+    });
+    if (!controls) return;
+    const attach = async (previous?: string) => {
+      const control = node("#attachFolder");
+      if (
+        (await api("local/project-attach", { project, previous })) &&
+        control.isConnected &&
+        dialog.open
+      )
+        await manageProject(p);
+    };
+    click("attachFolder", () => attach());
+    folders.forEach((f, i) => {
+      click("moveFolder" + i, () => attach(f.folder));
+      click("unlinkFolder" + i, () => {
+        modal(
+          detach,
+          `<p>${html(f.path)}</p><p>${tr("Only the link will be removed. Files and project history will stay in place.", "연결만 해제합니다. 파일과 프로젝트 기록은 유지됩니다.")}</p>`,
+          async () => {
+            await api("local/project-detach", { project, folder: f.folder });
+            await manageProject(p);
+          },
+          detach,
+        );
+      });
+    });
+  }
+
   async function projects() {
     const directory = await Directory.open(
       "project",
@@ -785,35 +951,14 @@ namespace Workspace {
     );
     shell(
       ui("Projects"),
-      `<div class="ws-row directory-actions" id="ownerActions"><span>${link("artifacts", tr("All artifacts", "전체 아티팩트") + directory.suffix)}</span>${btn("create", ui("＋ Project") + directory.suffix, "go")}</div><section id="directory"></section>`,
+      `<div class="ws-row directory-actions" id="ownerActions"><span>${link("artifacts", tr("All artifacts", "전체 아티팩트") + directory.suffix)}</span>${btn("create", tr("＋ New project", "＋ 새 프로젝트") + directory.suffix, "go")}</div><section id="directory"></section>`,
     );
     directory.mount(
       node("#directory"),
-      `<p>${ui("Start with a name and a research goal.")}</p>`,
+      `<p>${tr("Create a project to keep runs, reports and artifacts together.", "프로젝트에 실험과 보고서, 아티팩트를 모아 보세요.")}</p>`,
       node("#ownerActions"),
     );
-    click("create", () =>
-      modal(
-        ui("Create project"),
-        input("pid", "ID") +
-          input("name", ui("Name")) +
-          input("goal", ui("Research goal")) +
-          input("repos", ui("Repository paths or URLs (comma-separated)")),
-        async () => {
-          let project = value("pid");
-          await api("project", {
-            project,
-            title: value("name"),
-            goal: value("goal"),
-            repositories: value("repos")
-              .split(",")
-              .map((v) => v.trim())
-              .filter(Boolean),
-          });
-          go("project/" + project);
-        },
-      ),
-    );
+    click("create", newProject);
   }
   async function projectPage(id: string, tab = "home", focus?: string) {
     const p = index.project.find((x) => x.project === id);
@@ -825,7 +970,7 @@ namespace Workspace {
         ),
       );
     if (tab === "artifacts" && focus) return detail(focus, p.project);
-    if (canRemember)
+    if (canRemember && !p.archived)
       void api("remember-view", { project: p.project }).catch(saveError);
     const project = p.project,
       links = index.link.filter((x) => x.project === project),
@@ -847,7 +992,10 @@ namespace Workspace {
     const snapshots = index.snapshots.filter((s) =>
       repos.includes(s.repository),
     );
-    const tabs = projectTabs(project, tab);
+    const settings = tr("Project settings", "프로젝트 설정");
+    const tabs =
+      projectTabs(project, tab) +
+      `<button id="projectSettings" title="${settings}" aria-label="${settings}">⋯</button>`;
     const home = tab === "home";
     const rows = home ? runs.slice(0, 3) : runs;
     const base = "project/" + project + "/";
@@ -926,6 +1074,7 @@ namespace Workspace {
       !links.length
     )
       content += `<p>${tr("Results will appear here when a run is recorded.", "실험이 기록되면 여기에 결과가 표시됩니다.")}</p>`;
+    if (p.archived) content = chip(tr("Archived", "보관됨")) + content;
     const [title, parents] = projectPath(
       project,
       tab,
@@ -936,6 +1085,7 @@ namespace Workspace {
           : undefined,
     );
     shell(title, content, tabs, false, parents);
+    click("projectSettings", () => manageProject(p));
     if (report)
       click("showLineage", () =>
         node(".report-view .flow").scrollIntoView({ block: "center" }),
@@ -1078,7 +1228,7 @@ namespace Workspace {
       r.title,
       `<div class="ws-row"><h1>${ref}</h1></div>
  <div class="ws-box">${Lineage.slot("release", ref)}
- ${linked.length ? `<p>${tr("Default input releases", "기본 입력 릴리스")}　${linked.map((l) => link("project/" + l.project + "/inputs", l.project)).join(" · ")}</p>` : ""}
+ ${linked.length ? `<p>${tr("Default input releases", "기본 입력 릴리스")}　${linked.map((l) => link("project/" + l.project + "/inputs", projectName(l.project))).join(" · ")}</p>` : ""}
  ${siblings.length > 1 ? `<p>${ui("All versions")}　${refs(siblings)}</p>` : ""}</div>
  <div class="ws-box"><h2 id="sourceCheck" role="status">${ui("Checking file hashes…")}</h2><div id="sourceDiff"></div>
  <details><summary>${ui("Metadata · Code · SHA-256")}</summary><p>${html(m.spec?.path || m.spec?.catalog_ids.join(", ") || ui("Derived release"))}</p><code>SHA-256　${r.digest}</code>
@@ -1669,15 +1819,16 @@ namespace Workspace {
               .includes(query)
           )
             return;
-          const body = `${chip(s.machine)}<div><b>${html(title)}</b><small>${kind}　·　${html(desc)}</small></div>`;
+          const body = `${chip(s.machine)}<div><b>${html(title)}</b><small>${kind}${desc ? "　·　" + html(desc) : ""}</small></div>`;
           rows.push(
             live
               ? `<a class="ws-item" href="${html(base(s.machine) + "#" + path)}">${body}<span>${ui("Open　›")}</span></a>`
               : `<div class="ws-box ws-item">${body}<span>${ui("Cache")}</span></div>`,
           );
         };
+        const names = new Map(s.project.map((p) => [p.project, p.title]));
         s.project.forEach((p) =>
-          add("Project", p.title, p.project, "project/" + p.project),
+          add("Project", p.title, "", "project/" + p.project),
         );
         s.release.forEach((r) =>
           add("Release", r.title, r.release, "data/" + r.release),
@@ -1686,7 +1837,7 @@ namespace Workspace {
           add(
             "Run",
             r.run,
-            r.project + " / " + r.experiment,
+            (names.get(r.project) || "") + " / " + r.experiment,
             "project/" + r.project + "/runs/" + r.run,
           ),
         );
@@ -1694,7 +1845,7 @@ namespace Workspace {
           add(
             "Artifact",
             a.name + " · v" + a.version,
-            [a.project, a.run, bytes(a.bytes), ...a.tags]
+            [names.get(a.project), a.run, bytes(a.bytes), ...a.tags]
               .filter(Boolean)
               .join(" / "),
             "project/" + a.project + "/artifacts/" + a.artifact,
@@ -2035,7 +2186,7 @@ namespace Workspace {
       const r = index.release.find((x) => x.release === v?.release);
       const target =
         saved?.last === "project" &&
-        index.project.some((p) => p.project === saved.project)
+        index.project.some((p) => p.project === saved.project && !p.archived)
           ? "project/" + saved.project
           : saved?.last === "viewer" &&
               v &&

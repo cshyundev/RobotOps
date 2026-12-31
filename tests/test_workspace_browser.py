@@ -311,17 +311,22 @@ def test_workspace_browser(tmp_path, monkeypatch):
             playwright.expect(current).to_have_text("Training")
             page.click('a[href="#projects"]')
             page.click("#create")
-            page.fill("#pid", "review")
+            assert page.locator("dialog input").count() == 1
+            assert not page.locator("#repos, #pid, #goal").count()
             page.fill("#name", "Review")
             page.click("#confirm")
-            page.wait_for_url("**#project/review")
+            page.wait_for_url("**#project/*")
+            project = page.url.split("#project/")[1]
+            assert project and project != "Review"
+            playwright.expect(current).to_have_text("Review")
+            assert project not in page.locator(".ws-body").inner_text()
             assert not page.locator("#link, #addRun").count()
-            page.click('.ws-tabs a[href="#project/review/inputs"]')
+            page.click(f'.ws-tabs a[href="#project/{project}/inputs"]')
             page.click("#link")
             page.select_option("#pick", "train@r1")
             page.click("#confirm")
             page.wait_for_selector(".ws-item")
-            page.click('.ws-tabs a[href="#project/review/runs"]')
+            page.click(f'.ws-tabs a[href="#project/{project}/runs"]')
             page.click("#addRun")
             page.fill("#study", "signals")
             page.fill("#runJob", key)
@@ -331,7 +336,7 @@ def test_workspace_browser(tmp_path, monkeypatch):
             page.locator("summary").filter(has_text="signals").wait_for()
             staged = artifacts.execute(
                 "begin",
-                dict(project="review", run="first", name="Score", type="metrics"),
+                dict(project=project, run="first", name="Score", type="metrics"),
             )
             from pathlib import Path
 
@@ -354,7 +359,7 @@ def test_workspace_browser(tmp_path, monkeypatch):
             page.click(".run-evidence .flow a.artifact")
             playwright.expect(page.locator("#assetPreview")).to_contain_text("0.985")
             playwright.expect(current).to_contain_text("Score")
-            path.locator('a[href="#project/review/artifacts"]').click()
+            path.locator(f'a[href="#project/{project}/artifacts"]').click()
             page.wait_for_selector(".asset-row")
             page.go_back()
             page.wait_for_selector("#assetPreview table")
@@ -370,9 +375,9 @@ def test_workspace_browser(tmp_path, monkeypatch):
             playwright.expect(page.locator("#assetCount")).to_have_text("결과 0개")
             page.fill("#artifactQuery", "Score")
             page.click("#results .asset-row")
-            page.click('.ws-box a[href="#project/review/runs/first"]')
+            page.click(f'.ws-box a[href="#project/{project}/runs/first"]')
             page.wait_for_selector(".run-evidence[open] .flow a.artifact")
-            page.click('.ws-top a[href="#project/review/home"]')
+            page.click(f'.ws-top a[href="#project/{project}/home"]')
             page.wait_for_selector(".run-evidence")
             execute("project", dict(project="compare", title="Compare"))
             page.click(".ws-content > .asset-row")
@@ -386,9 +391,9 @@ def test_workspace_browser(tmp_path, monkeypatch):
             )
             page.goto(url + "#project/compare/artifacts/" + staged["artifact"])
             page.wait_for_selector("#checkAsset", state="attached")
-            page.click('.ws-box a[href="#project/review/runs/first"]')
+            page.click(f'.ws-box a[href="#project/{project}/runs/first"]')
             page.wait_for_selector("#run-first")
-            page.click('.ws-top a[href="#project/review/home"]')
+            page.click(f'.ws-top a[href="#project/{project}/home"]')
             page.wait_for_selector(".run-evidence")
             report = tmp_path / "qa.html"
             report.write_text("""<b>QA result</b><script>
@@ -397,7 +402,7 @@ def test_workspace_browser(tmp_path, monkeypatch):
             execute(
                 "report",
                 dict(
-                    project="review",
+                    project=project,
                     report="qa",
                     title="Results",
                     runs=["first"],
@@ -405,11 +410,16 @@ def test_workspace_browser(tmp_path, monkeypatch):
                     path=str(report),
                 ),
             )
+            context = execute("project-context", dict(project="Review"))
+            assert context["reports"][0]["report"] == "qa"
+            assert context["runs"][0]["inputs"] == ["train@r1"]
+            assert context["artifacts"][0]["name"] == "Score"
+            assert context["releases"] == ["train@r1"]
             page.reload()
             page.locator(".report-card").wait_for()
             assert (
                 page.locator(".ws-content > a").first.get_attribute("href")
-                == "#project/review/reports/qa"
+                == f"#project/{project}/reports/qa"
             )
             assert page.locator(".run-summary").inner_text() == "Reviewed"
             assert not page.locator("iframe").count()
@@ -422,13 +432,15 @@ def test_workspace_browser(tmp_path, monkeypatch):
             ).count()
             playwright.expect(current).to_have_text("Results")
             playwright.expect(path.locator("a")).to_have_count(3)
-            path.locator('a[href="#project/review/reports"]').click()
+            path.locator(f'a[href="#project/{project}/reports"]').click()
             page.wait_for_selector(".report-card")
             page.go_back()
-            page.click('.flow a[href="#project/review/runs/first"]')
+            page.click(f'.flow a[href="#project/{project}/runs/first"]')
             page.click('.run-evidence[open] .flow a[href="#lineage/train@r1"]')
-            page.click('.flow a[href="#project/review/runs/first"]')
-            page.click('.run-evidence[open] .flow a[href="#project/review/reports/qa"]')
+            page.click(f'.flow a[href="#project/{project}/runs/first"]')
+            page.click(
+                f'.run-evidence[open] .flow a[href="#project/{project}/reports/qa"]'
+            )
             page.wait_for_selector('iframe[title="Report"]')
             page.go_back()
             page.wait_for_selector("#run-first[open] .flow a.artifact")
@@ -465,7 +477,7 @@ def test_workspace_browser(tmp_path, monkeypatch):
             assert not page.locator("#manage0,#compose,#lifeSettings").count()
             assert not os.path.exists(item["path"]) and util.sha(src) == original
             assert execute("verify", dict(release="train@r1"))["status"] == "match"
-            page.goto(url + "#project/review")
+            page.goto(url + f"#project/{project}")
             assert not problems, problems
             src.write_bytes(b"changed")
             page.click('.ws-item[href="#data/train@r1"]')

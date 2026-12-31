@@ -1438,3 +1438,23 @@ body {
 .view-content:has(.result-table) {
   display: block;
 }
+
+.ws-tabs #projectSettings {
+  margin-left: auto;
+  padding: 2px 12px;
+  font-size: 18px;
+}
+.ws-dialog .project-folders {
+  margin: 16px 0;
+}
+.ws-dialog .project-folders .ws-row > span {
+  flex: 1 1 160px;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+}
+.ws-dialog .project-folders .ws-chip {
+  margin-left: 6px;
+}
+.ws-dialog .ws-row strong {
+  overflow-wrap: anywhere;
+}

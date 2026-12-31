@@ -17,7 +17,7 @@ var Lineage;
         return region.outerHTML;
     }
     Lineage.slot = slot;
-    function card(v, current = false) {
+    function card(v, name, current = false) {
         const path = v.kind === "release"
             ? "lineage/" + v.id
             : "project/" + v.project + "/" + v.kind + "s/" + v.id;
@@ -25,15 +25,16 @@ var Lineage;
         if (item instanceof HTMLAnchorElement)
             item.href = "#" + path;
         item.className = "flow-node " + v.kind + (current ? " current" : "");
+        const project = v.project ? name(v.project) : "";
         const desc = v.kind === "artifact" || (v.kind !== "release" && v.id.length > 24)
-            ? v.project
-            : [v.project, v.id].filter(Boolean).join(" / ");
+            ? project
+            : [project, v.id].filter(Boolean).join(" / ");
         item.append(el("small", labels[v.kind] + (v.deleted ? tr(" · Deleted", " · 삭제됨") : "")), el("b", v.label));
         if (desc)
             item.append(el("span", desc));
         return item;
     }
-    function attach(root, api) {
+    function attach(root, api, projectName) {
         for (const box of root.querySelectorAll(".flow")) {
             const { kind, id, project } = box.dataset;
             const key = [kind, project, id].join("/");
@@ -70,7 +71,7 @@ var Lineage;
                     }
                 }
                 if (page.total)
-                    col.append(...page.items.map((v) => card(v)));
+                    col.append(...page.items.map((v) => card(v, projectName)));
                 else
                     col.append(el("p", tr("None recorded", "기록 없음")));
                 return col;
@@ -92,7 +93,7 @@ var Lineage;
                     if (!box.isConnected)
                         return;
                     const map = el("div", undefined, "flow-map");
-                    map.append(side(data.upstream, true), card(data.center, true), side(data.downstream, false));
+                    map.append(side(data.upstream, true), card(data.center, projectName, true), side(data.downstream, false));
                     box.replaceChildren(el("h2", ui("Lineage")), map);
                 }
                 catch (error) {

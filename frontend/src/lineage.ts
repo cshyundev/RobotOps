@@ -30,7 +30,7 @@ namespace Lineage {
     Object.assign(region.dataset, { kind, id, project });
     return region.outerHTML;
   }
-  function card(v: Vertex, current = false) {
+  function card(v: Vertex, name: (key: string) => string, current = false) {
     const path =
       v.kind === "release"
         ? "lineage/" + v.id
@@ -38,10 +38,11 @@ namespace Lineage {
     const item = current || v.deleted ? el("div") : el("a");
     if (item instanceof HTMLAnchorElement) item.href = "#" + path;
     item.className = "flow-node " + v.kind + (current ? " current" : "");
+    const project = v.project ? name(v.project) : "";
     const desc =
       v.kind === "artifact" || (v.kind !== "release" && v.id.length > 24)
-        ? v.project
-        : [v.project, v.id].filter(Boolean).join(" / ");
+        ? project
+        : [project, v.id].filter(Boolean).join(" / ");
     item.append(
       el(
         "small",
@@ -55,6 +56,7 @@ namespace Lineage {
   export function attach(
     root: HTMLElement,
     api: <T>(action: string, body: unknown) => Promise<T>,
+    projectName: (key: string) => string,
   ) {
     for (const box of root.querySelectorAll<HTMLElement>(".flow")) {
       const { kind, id, project } = box.dataset;
@@ -95,7 +97,8 @@ namespace Lineage {
             header.append(b);
           }
         }
-        if (page.total) col.append(...page.items.map((v) => card(v)));
+        if (page.total)
+          col.append(...page.items.map((v) => card(v, projectName)));
         else col.append(el("p", tr("None recorded", "기록 없음")));
         return col;
       }
@@ -116,7 +119,7 @@ namespace Lineage {
           const map = el("div", undefined, "flow-map");
           map.append(
             side(data.upstream, true),
-            card(data.center, true),
+            card(data.center, projectName, true),
             side(data.downstream, false),
           );
           box.replaceChildren(el("h2", ui("Lineage")), map);

@@ -591,7 +591,15 @@ def check_browser(launcher):
             page.click('.ws-side a[href="#settings"]')
             page.click('.ws-top a[href="workspace#machines"]')
             page.fill("#machineSearch", "remote")
-            expect(page.locator("#machineRows .ws-item")).to_have_count(2)
+            # The run is searchable by its project title as well as its own name.
+            expect(page.locator("#machineRows .ws-item")).to_have_count(3)
+            expect(
+                page.locator('#machineRows a[href$="/runs/scope-check"]')
+            ).to_contain_text("Remote")
+            expect(page.locator('#machineRows a[href$="#project/p"]')).to_have_count(1)
+            expect(page.locator('#machineRows a[href$="#data/demo@r1"]')).to_have_count(
+                1
+            )
             page.fill("#machineSearch", "scope-check")
             page.click(
                 '#machineRows a[href="workspace?machine=desk#project/p/runs/scope-check"]'
@@ -641,18 +649,20 @@ def check_browser(launcher):
             page.select_option("#directoryMachine", "desk")
             page.wait_for_url("**?machine=desk#projects?scope=desk")
             page.click("#create")
-            page.fill("#pid", "only_peer")
+            assert not page.locator("#pid,#repos,#chooseProjectFolder").count()
             page.fill("#name", "Scope test")
             page.click("#confirm")
-            page.wait_for_url("**?machine=desk#project/only_peer")
-            page.wait_for_selector('.ws-tabs a[href="#project/only_peer/runs"]')
+            page.wait_for_url("**?machine=desk#project/*")
+            peer_project = page.url.split("#project/")[1]
+            assert peer_project
+            page.wait_for_selector(f'.ws-tabs a[href="#project/{peer_project}/runs"]')
             assert not page.locator("#addRun").count()
             page.click('.ws-path a[href="#projects"]')
             page.wait_for_url("**?machine=desk#projects")
             expect(
-                page.locator('#directoryRows a[href="#project/only_peer"]')
+                page.locator(f'#directoryRows a[href="#project/{peer_project}"]')
             ).to_have_count(1)
-            assert "only_peer" not in {
+            assert peer_project not in {
                 p["project"] for p in workspace.execute("list", {})["project"]
             }
             page.click('.ws-side a[href="#settings"]')

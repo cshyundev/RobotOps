@@ -54,10 +54,12 @@ var Directory;
         const path = route || (kind === "project" ? "projects" : "datasets");
         const params = new URLSearchParams(args);
         const selected = params.get("scope") || "";
+        let archived = kind === "project" && !!history.state?.directory?.archived;
         let query = history.state?.directory?.query || "", offset = history.state?.directory?.offset || 0;
         const read = () => api("machine/browse", {
             kind,
             sources: path === "sources",
+            archived: archived || undefined,
             machine: selected || undefined,
             query,
             offset,
@@ -104,7 +106,14 @@ var Directory;
             const pages = el("div", undefined, "directory-pages");
             const prev = el("button", tr("Previous", "이전")), next = el("button", tr("Next", "다음")), count = el("span");
             pages.append(prev, count, next);
-            header.append(search, picker, sync);
+            const toggle = el("button");
+            toggle.id = "toggleArchived";
+            toggle.onclick = () => {
+                archived = !archived;
+                offset = 0;
+                void reload();
+            };
+            header.append(search, picker, toggle, sync);
             root.append(header, note, list, pages);
             const failed = new Set();
             let busy = false, seq = 0, timer = 0;
@@ -119,7 +128,7 @@ var Directory;
                         : "data/" + item.release);
                 const body = el("div");
                 const desc = kind === "project"
-                    ? [item.id, item.goal]
+                    ? [archived ? tr("Archived", "보관됨") : "", item.goal]
                     : [
                         item.source === undefined
                             ? ""
@@ -130,7 +139,9 @@ var Directory;
                         item.episodes +
                             tr(item.episodes === 1 ? " recording" : " recordings", "개 녹화"),
                     ];
-                body.append(el("b", item.title), el("small", desc.filter(Boolean).join(" · ")));
+                body.append(el("b", item.title));
+                if (desc.some(Boolean))
+                    body.append(el("small", desc.filter(Boolean).join(" · ")));
                 const host = el("span", name(item.machine), "directory-host");
                 host.classList.toggle("on-demand", !offline && !scope.connected);
                 if (scope.synced) {
@@ -162,6 +173,10 @@ var Directory;
                 return data.machines.filter((m) => m.machine !== "local" && (!selected || m.machine === selected));
             }
             function draw() {
+                toggle.hidden = !archived && !data.has_archived;
+                toggle.textContent = archived
+                    ? tr("Active projects", "진행 중인 프로젝트")
+                    : tr("Archived", "보관함");
                 options();
                 status(data.machines);
                 const scopes = new Map(data.machines.map((m) => [m.machine, m]));
@@ -185,7 +200,9 @@ var Directory;
                 list.replaceChildren(...data.items.map((item) => row(item, scopes.get(item.machine))));
                 if (!data.total) {
                     if (!query && !unavailable.length && path !== "sources")
-                        list.innerHTML = empty;
+                        list.innerHTML = archived
+                            ? tr("No archived projects.", "보관된 프로젝트가 없습니다.")
+                            : empty;
                     else if (query) {
                         const clear = el("button", tr("Clear search", "검색 지우기"));
                         clear.onclick = () => {
@@ -216,7 +233,7 @@ var Directory;
                         return;
                     }
                     data = result;
-                    history.replaceState({ ...history.state, directory: { offset, query } }, "");
+                    history.replaceState({ ...history.state, directory: { offset, query, archived } }, "");
                     draw();
                 }
                 catch (e) {

@@ -1,6 +1,8 @@
 import json
+import os
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -161,3 +163,109 @@ def test_title_only_and_scoped_tools(run):
     assert p2["project"] != p["project"]
     with pytest.raises(ValueError, match="Several"):
         tools.workspace_query("project-context", dict(project="Walking"))
+
+
+def test_desktop_project_lifecycle(tmp_path, run):
+    """Use the real loopback transport and replace only the OS folder dialog."""
+    from urllib.parse import urlsplit
+
+    playwright = pytest.importorskip("playwright.sync_api")
+    folder = tmp_path / "robot_vision"
+    extra = tmp_path / "other"
+    moved = tmp_path / "new"
+    for path in (folder, extra, moved):
+        path.mkdir()
+    script = """
+import sys
+from pathlib import Path
+from robotops import folder_picker, viewer
+choices = iter(Path(arg) for arg in sys.argv[1:])
+folder_picker._choose = lambda *,project: next(choices) if project else None
+viewer.serve(port=0, launch=False, workspace=True)
+"""
+    env = dict(
+        os.environ,
+        ROBOTOPS_HOME=str(util.STATE),
+        ROBOTOPS_WORKSPACE=str(tmp_path / "empty"),
+        ROBOTOPS_BENCH=str(tmp_path / "empty"),
+        ROBOTOPS_REPORTS=str(tmp_path / "reports"),
+    )
+    env["PYTHONPATH"] = str(Path(workspace.__file__).resolve().parents[1])
+    server = subprocess.Popen(
+        [sys.executable, "-c", script, folder, extra, moved],
+        text=True,
+        stdout=subprocess.PIPE,
+        env=env,
+    )
+    try:
+        url = server.stdout.readline().strip()
+        assert url.endswith("/workspace")
+        with playwright.sync_playwright() as pw:
+            browser = pw.chromium.launch()
+            page = browser.new_page()
+            page.set_default_timeout(5000)
+            errors = []
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.goto(url + "#projects")
+            headers = {
+                "Origin": "http://" + urlsplit(url).netloc,
+                "X-RobotOps-Workspace": "1",
+            }
+            endpoint = url + "/local/project-pick"
+            assert (
+                page.request.post(
+                    endpoint, headers=headers, data=dict(path=str(folder))
+                ).status
+                == 422
+            )
+            assert (
+                page.request.post(
+                    endpoint,
+                    headers={**headers, "X-RobotOps-Machine": "remote"},
+                    data={},
+                ).status
+                == 403
+            )
+            click = page.click
+            expect = playwright.expect
+            click("#create")
+            click("#chooseProjectFolder")
+            expect(page.locator("#name")).to_have_value("Robot Vision")
+            assert not run("list")
+            page.fill("#name", "Vision Lab")
+            page.press("#name", "Enter")
+            click("#projectSettings")
+            key = run("context", "--path", folder)["project"]
+            click("#attachFolder")
+            expect(page.locator(".project-folders")).to_contain_text(str(extra))
+            click("#moveFolder1")
+            expect(page.locator(".project-folders")).to_contain_text(str(moved))
+            click("#unlinkFolder1")
+            click("#confirm")
+            expect(page.locator("#renameProject")).to_be_visible()
+            assert run("context", "--project", "Vision Lab")["folders"] == [str(folder)]
+            click("#renameProject")
+            page.fill("#name", "Tracking")
+            click("#confirm")
+            expect(page.locator(".ws-path strong")).to_have_text("Tracking")
+            click("#projectSettings")
+            click("#archiveProject")
+            click("#confirm")
+            expect(page.locator("#toggleArchived")).to_be_visible()
+            assert not run("list")
+            click("#toggleArchived")
+            click("#directoryRows a")
+            click("#projectSettings")
+            click("#archiveProject")
+            expect(page.locator(".ws-dialog")).not_to_be_visible()
+            assert run("list") == [dict(title="Tracking", project=key, archived=False)]
+            click('.ws-path a[href="#projects"]')
+            expect(page.locator("#directoryRows")).to_contain_text("Tracking")
+            assert key not in page.locator(".ws-body").inner_text()
+            assert not errors
+            browser.close()
+    finally:
+        server.terminate()
+        server.wait(timeout=10)
+    for path in (folder, extra, moved):
+        assert not list(path.iterdir())
