@@ -32,11 +32,29 @@ Example patch with placeholder IDs
 }
 ```
 
-Use exact names from inspect. Up to eight traces per chart with optional `axis` (default 0) and `hidden`. Use `independent` for incomparable scales. Set `color` to `auto` to clear an override. Path changes affect 3D and calibrated reprojection. `space` uses a returned space value, `mode` accepts `image`, `wire` or `off`, `depth` uses cm (5–100, step 5), `trail` accepts `"0"`, `"30"`, `"90"` or `"all"`. Angles use radians, pitch ±1.48, zoom 0.1–5.
+Use exact names from inspect. Select distinct traces per chart with optional `axis` (default 0) and `hidden`. Use `independent` for incomparable scales. Set `color` to `auto` to clear an override. Path changes affect 3D and calibrated reprojection. `space` uses a returned space value, `mode` accepts `image`, `wire` or `off`, `depth` uses cm (5–100, step 5), `trail` accepts `"0"`, `"30"`, `"90"` or `"all"`. Angles use radians, pitch ±1.48, zoom 0.1–5.
 
-- A seek acknowledges the playhead. Camera decoding may finish later. Capture waits for matching image rows and reports `included` and `omitted`. Supported panels are `image`, `scene`, `scene2` and `signal` through `signal3`. A board composes supported pixels only. Reports, text, independent media and desktop content are excluded. Width 160–2048, height capped at 1600.
+- A seek acknowledges the playhead. Camera decoding may finish later. Capture waits for matching image rows and reports `included` and `omitted`. Capture any image, scene or chart ID. A board composes supported pixels only. Reports, text, independent media and desktop content are excluded. Width 160–2048, height capped at 1600.
 - Preview pauses automatic layout and viewport writes, including manual changes during preview. Undo through the first change or reopen to exit. A fresh navigation drops the old binding. Persist supported layout fields explicitly through an approved `layout` or `view-save` command. Display overrides and playback are temporary.
 - Keep requests under 256 KiB. Only one operation can be pending per tab. The 15 s deadline covers acknowledgement. Background tabs may be suspended. Capture data can be private. Keep it local unless sharing is authorized.
+
+## View instances
+
+- Inspect first. `repeatable` lists supported types. Use `scene`, `scene2`, `scene3`, … and likewise `signal` or `image`. Suffixes start at 2, can skip numbers and must be unique per type. Keep IDs when rearranging, since styles, cameras and charts bind to them. Older layouts work unchanged.
+- A patch replaces `tree`. Keep existing leaves unless removal was requested. Split a leaf to add a view. To duplicate, copy its settings to a fresh ID. To close, replace the parent split with its remaining child. Use balanced splits for large grids. The validation depth limit is 32. Each ID can occur once.
+- Use `camera` for `image` (one name or `*`), `images` for additional single-camera views. Bind each `signalN` under `charts`. Supply `ranges` separately on the live viewport. Use `styles` for visibility and appearance. All instances share one playhead.
+- The same tree, images, charts and styles work in `layout` and ViewSpec. Preserve the full configuration on saves. Live edits remain previews.
+
+Example patch for two cameras and a fourth graph, using illustrative names
+
+```json
+{
+  "tree":{"direction":"y","ratio":0.65,"first":{"direction":"x","ratio":0.5,"first":"image","second":"image2"},"second":"signal4"},
+  "camera":"head_main",
+  "images":{"image2":"left_hand_up"},
+  "charts":{"signal4":{"series":[{"signal":"reward"}]}}
+}
+```
 
 ## Component styles
 
@@ -46,12 +64,13 @@ Send `patch` with just the changed fields. Each entry merges into its target. An
 
 | Panel | Kind | Fields |
 | --- | --- | --- |
-| `scene` or `scene2` | `world` (omit name) | `up` auto/z/y/down, `axes`, `grid`, `origin` center/zero. For orbit use `yaw`, `pitch`, `zoom` on `scene2` world or top-level patch for `scene`. |
-| Either scene | `cloud` | `visible`, `color`, `size` 1–24, `opacity` 0–1 |
-| Either scene | `path`, `hand`, `skeleton` | `visible`, line `color`, marker `point`, `size` 1–24. Paths also accept `width` 1–10 and `trail`. |
-| Either scene | `camera` | `mode` and `depth` in cm |
-| `image` | `camera` | `overlay`, `skeleton`, `trail` |
-| `signal` through `signal3` | `trace` | `axis` defaults to 0, `color`, `width` 1–10. Use `charts` for scale and series, `ranges` for windows. |
+| Any 3D scene | `world` (omit name) | `up` auto/z/y/down, `axes`, `grid`, `origin` center/zero. For orbit use `yaw`, `pitch`, `zoom` on numbered scene worlds or top-level patch for `scene`. |
+| Any 3D scene | `cloud` | `visible`, `color`, `size` 1–24, `opacity` 0–1 |
+| Any 3D scene | `path`, `hand`, `skeleton` | `visible`, line `color`, marker `point`, `size` 1–24. Paths also accept `width` 1–10 and `trail`. |
+| Any 3D scene | `camera` | `mode` and `depth` in cm |
+| Any 3D scene | `layer` | `visible` for a robot, pose, mesh, 3D box or Gaussian stream. Match `components.layer`. |
+| Any image view | `camera` | `overlay`, `skeleton`, `trail` |
+| Any chart | `trace` | `axis` defaults to 0, `color`, `width` 1–10. Use `charts` for scale and series, `ranges` for windows. |
 
 Colors accept `#rrggbb` or `auto`. For example, given a cloud named `map`, compare two orientations without changing the source.
 

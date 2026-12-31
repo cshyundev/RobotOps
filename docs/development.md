@@ -64,6 +64,11 @@ The extension converts large numeric arrays to JSON. It is local to the checkout
 
 See [macOS](../macos/README.md) for application packaging. Build a wheel with `uv build --wheel`. The [agent guide](../AGENTS.md) describes release conventions.
 
+## View instances
+
+- Keep `workspace_schema.py` and `dock.ts` IDs compatible. Treat suffixes as opaque names. Allocate only mounted views. Undo should restore the exact prior bindings and leave the saved revision untouched.
+- Keep one renderer and one frame group per player. Use viewport dimensions in screen-space shaders. Release detached canvases. Test duplicate, close, restore and live capture with sparse IDs and mixed sources.
+
 ## Display and language
 
 - Settings owns interface language. `robotops/preferences.py` retains local fallback defaults for existing CLI clients. Component overrides belong in `ComponentStyle` and `frontend/src/preferences.ts`, keyed by panel, kind, name and axis. Keep live previews reversible and persist workspace edits only in owner layout revisions. Never mutate a release for display.

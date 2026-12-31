@@ -15,10 +15,10 @@ Start with `inspect`. Include `release` and `episode` in both writes.
 | Action | Request rules |
 | --- | --- |
 | `draft` | Set `previous=draft.revision`. Start from `draft.notes` if present, else `annotations`. Send the **entire** list. Inclusive row bounds, overlaps allowed. `[]` clears labels, `null` discards edits. |
-| `layout` | Send `name`, `tree` and `previous` (current named revision or 0 for new). Preserve camera, stream, chart bindings and [component styles](live-viewer.md#component-styles). `restore` reads an older layout. Save it as a new revision to apply it. `select` remembers a choice. |
+| `layout` | Send `name`, `tree` and `previous` (current named revision or 0 for new). Preserve `camera`, `images`, stream, chart bindings and [component styles](live-viewer.md#component-styles). `restore` reads an older layout. Save it as a new revision to apply it. `select` remembers a choice. |
 | `derive` | New dataset ID for the first derived release. Pin `parents`, optional `episodes` and exact `drafts` revisions. For subsequent versions include the prior release as a parent and current version as `previous`. See [retention and storage](releases.md). |
 
-Tree leaves appear at most once. Use `image`, `scene`, `scene2`, `signal`, `signal2`, `signal3`, `checks`, `notes`, `values` and `streams`. A chart holds 1–8 distinct raw channel and flattened axis pairs, at least one visible. Use `shared` for comparable units or `independent` for shapes. Legacy `signal` and `axis` must match the first primary series. Reward is a signal.
+Use unique [view IDs](live-viewer.md#view-instances) in the tree. Repeat `image`, `scene` and `signal` with numeric suffixes. Use `checks`, `notes`, `values` and `streams` once each. Each chart needs distinct raw channel and flattened axis pairs with at least one visible. Use `shared` for comparable units or `independent` for shapes. Legacy `signal` and `axis` must match the first primary series. Reward is a signal.
 
 ```json
 {"charts":{"signal":{"scale":"independent","series":[{"signal":"tracking_confidence","axis":0},{"signal":"gripper_width_m","axis":0}]}}}
