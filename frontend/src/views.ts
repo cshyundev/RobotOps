@@ -22,6 +22,7 @@ namespace Views {
     sources: Binding[];
     tree?: Dock.Tree | null;
     charts?: Signals.Settings;
+    images?: Images.Bindings;
     styles?: Components.Style[];
     camera?: string | null;
   };
@@ -244,10 +245,24 @@ namespace Views {
       );
     }
     if (status.textContent) tools.append(status);
-    function update(next: Dock.Tree) {
+    const storage =
+      "robotops.board:" + JSON.stringify([remoteMachine, id, episode.revision]);
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(storage) ?? "null");
+      if (Dock.valid(saved, available)) tree = saved;
+    } catch {
+      /* tab only */
+    }
+    function update(next: Dock.Tree, loading = false) {
       tree = next;
-      spec.tree = tree;
       Dock.mount(board, tree, cards, stash, update, follow, labels);
+      if (!loading && !Live.temporary()) {
+        try {
+          sessionStorage.setItem(storage, JSON.stringify(tree));
+        } catch {
+          /* tab only */
+        }
+      }
     }
     if (spec.camera && $("camera").value !== spec.camera) {
       $("camera").value = spec.camera;
@@ -255,8 +270,8 @@ namespace Views {
       if (scene && lenses.length) lensOptions();
       requestPhotos(i);
     }
-    Signals.restore(spec.charts || {});
-    update(tree);
+    Signals.fromTab(spec.charts || {});
+    update(tree, true);
     Live.attach({ tree: () => tree, update, available });
     graph();
     render();

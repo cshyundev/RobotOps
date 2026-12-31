@@ -1,7 +1,7 @@
 // Chart configuration is stored in source names. Capture timestamps use
 // relative seconds only for display, like the viewer's original signal picker.
 namespace Signals {
-  type Id = "signal" | "signal2" | "signal3";
+  export type Id = "signal" | `signal${number}`;
   export type Ranges = Partial<Record<Id, { first: number; last: number }>>;
   interface Series {
     signal: string;
@@ -14,7 +14,23 @@ namespace Signals {
   }
   export type Settings = Partial<Record<Id, Spec>>;
   const colors = appearance.traces;
-  const ids: Id[] = ["signal", "signal2", "signal3"];
+  export const palette = (index: number) => colors[index % colors.length];
+  let pending: Settings = {};
+  let windows: Ranges = {};
+  const columns = new Map<string, ReturnType<typeof column>>();
+  // A column can be bound to several views. Preserve the integer origin for exact rows.
+  function cachedColumn(s: Series, origin?: bigint) {
+    const id = JSON.stringify([s.signal, s.axis, origin?.toString()]);
+    const old = columns.get(id);
+    if (old) return old;
+    const result = column(s, origin);
+    columns.set(id, result);
+    return result;
+  }
+  function releaseColumns() {
+    const used = new Set([...charts.values()].flatMap((c) => c.columns()));
+    for (const [k, v] of columns) if (!used.has(v)) columns.delete(k);
+  }
   const charts = new Map<Id, Chart>();
   const display = (key: string) =>
     key.startsWith("capture_ts_ns.") ? key + " Δs" : key;
@@ -64,6 +80,14 @@ namespace Signals {
 
   class Chart {
     spec: Spec = { series: [], scale: "shared" };
+    dispose() {
+      if (this.cache) this.cache.width = this.cache.height = 0;
+      this.cache = null;
+      this.lines = [];
+    }
+    columns() {
+      return this.lines;
+    }
     private channel: HTMLSelectElement;
     private axis: HTMLSelectElement;
     private value: HTMLElement;
@@ -233,7 +257,8 @@ namespace Signals {
       const independent = spec.scale === "independent" || mixed;
       const origin =
         !independent && wide[0] ? BigInt(wide[0][0][first.axis]) : undefined;
-      this.lines = spec.series.map((s) => column(s, origin));
+      this.lines = spec.series.map((s) => cachedColumn(s, origin));
+      releaseColumns();
       if (this.id === "signal") plots = this.lines[0]?.data ?? [];
       const visible = this.lines.filter((_, j) => !spec.series[j].hidden);
       const lo = Math.min(...visible.map((x) => x.min)),
@@ -298,7 +323,7 @@ namespace Signals {
       return Components.get(this.id, "trace", s.signal, s.axis);
     }
     private color(j: number) {
-      return Components.color(this.style(j).color, colors[j]);
+      return Components.color(this.style(j).color, palette(j));
     }
     recolor() {
       this.cache = null;
@@ -307,8 +332,12 @@ namespace Signals {
         .forEach((b, j) => (b.style.color = this.color(Math.floor(j / 2))));
       this.draw();
     }
-    draw() {
-      if (!this.panel.closest(".ws-pane")) return;
+    draw(force = false) {
+      if (
+        !this.panel.closest(".ws-pane") ||
+        (!force && !Dock.inView(this.panel))
+      )
+        return;
       const [ctx, w, h] = canvas(this.plot);
       const lines = this.lines;
       if (!lines.length) {
@@ -344,14 +373,38 @@ namespace Signals {
           c.lineWidth = this.style(j).width ?? 1.5;
           c.beginPath();
           let on = false;
-          for (let k = first; k <= last; k++) {
-            const v = line.data[k];
-            if (v === null || !Number.isFinite(v)) {
-              on = false;
-              continue;
-            }
-            c[on ? "lineTo" : "moveTo"](x(k), y(v, j));
+          // Keep first, extrema and last samples per pixel in temporal order.
+          // Never draw across a missing sample.
+          const point = (k: number) => {
+            c[on ? "lineTo" : "moveTo"](x(k), y(line.data[k]!, j));
             on = true;
+          };
+          const step = Math.max(
+            1,
+            Math.floor((last - first + 1) / Math.max(1, w - 32)),
+          );
+          for (let k = first; k <= last; ) {
+            const end = Math.min(last + 1, k + step);
+            while (k < end) {
+              if (!Number.isFinite(line.data[k])) {
+                on = false;
+                k++;
+                continue;
+              }
+              const start = k;
+              let low = k,
+                high = k;
+              for (k++; k < end && Number.isFinite(line.data[k]); k++) {
+                if (line.data[k]! < line.data[low]!) low = k;
+                if (line.data[k]! > line.data[high]!) high = k;
+              }
+              point(start);
+              const a = Math.min(low, high),
+                b = Math.max(low, high);
+              if (a > start && a < k - 1) point(a);
+              if (b > a && b < k - 1) point(b);
+              if (k - 1 > start) point(k - 1);
+            }
           }
           c.stroke();
           if (j === primary) {
@@ -425,7 +478,7 @@ namespace Signals {
       status.textContent =
         chosen.length +
         " / " +
-        colors.length +
+        choices.length +
         ui(" selected · First trace is the reference");
       ok.disabled = chosen.length === 0;
     }
@@ -443,11 +496,6 @@ namespace Signals {
         box.checked = !!pick;
         box.onchange = () => {
           if (box.checked) {
-            if (chosen.length === colors.length) {
-              box.checked = false;
-              status.textContent = ui("Select up to 8 traces per chart.");
-              return;
-            }
             chosen.push(c);
           } else chosen = chosen.filter((x) => !same(x, c));
           if (selected.checked) populate();
@@ -498,34 +546,80 @@ namespace Signals {
     dialog.showModal();
   }
 
+  let template: HTMLElement;
   export function init() {
-    for (const id of ids) {
-      const panel =
-        id === "signal"
-          ? $("signalPanel")
-          : ($("signalPanel").cloneNode(true) as HTMLElement);
-      if (id !== "signal") {
-        panel.id = id + "Panel";
-        panel
-          .querySelectorAll("[id]")
-          .forEach((node) => node.removeAttribute("id"));
-      }
-      charts.set(id, new Chart(id, panel));
-    }
+    template = $("signalPanel").cloneNode(true) as HTMLElement;
+    template.querySelectorAll("[id]").forEach((n) => n.removeAttribute("id"));
+    charts.set("signal", new Chart("signal", $("signalPanel")));
   }
-  export function panels() {
-    return {
-      signal2: charts.get("signal2")!.panel,
-      signal3: charts.get("signal3")!.panel,
-    };
+  export function panel(id: Id) {
+    const known = charts.get(id);
+    if (known) return known.panel;
+    const node = template.cloneNode(true) as HTMLElement;
+    node.id = id + "Panel";
+    const chart = new Chart(id, node);
+    charts.set(id, chart);
+    chart.configure(keys, Dock.ordinal(id) % Math.max(1, keys.length));
+    if (pending[id]) chart.set(pending[id]!);
+    chart.range(windows[id]);
+    delete windows[id];
+    delete pending[id];
+    return node;
+  }
+  export function retain(ids: Dock.Panel[]) {
+    const keep = new Set(ids);
+    for (const [id, c] of charts) {
+      if (id === "signal" || keep.has(id)) continue;
+      if (c.spec.series.length) pending[id] = c.spec;
+      if (c.window) windows[id] = c.window;
+      c.dispose();
+      charts.delete(id);
+      c.panel.remove();
+    }
+    releaseColumns();
+  }
+  export function remove(id: Id) {
+    if (id !== "signal") {
+      charts.get(id)?.dispose();
+      charts.delete(id);
+    }
+    delete pending[id];
+    delete windows[id];
+    releaseColumns();
+  }
+  export function copy(id: Id, from?: Id) {
+    delete pending[id];
+    delete windows[id];
+    if (id === "signal") {
+      const c = charts.get("signal")!;
+      const src = from ? charts.get(from) : undefined;
+      if (src) c.set(structuredClone(src.spec));
+      else c.configure(keys, 0);
+      c.range(src?.window);
+      return;
+    }
+    if (!from) return;
+    const c = charts.get(from);
+    if (!c) return;
+    pending[id] = structuredClone(c.spec);
+    if (c.window) windows[id] = { ...c.window };
   }
   export function ranges(): Ranges {
-    return Object.fromEntries(
-      [...charts].filter(([, c]) => c.window).map(([id, c]) => [id, c.window]),
-    );
+    return {
+      ...windows,
+      ...Object.fromEntries(
+        [...charts]
+          .filter(([, c]) => c.window)
+          .map(([id, c]) => [id, c.window]),
+      ),
+    };
   }
   export function restoreRanges(values: Ranges = {}) {
-    charts.forEach((c, id) => c.range(values[id]));
+    windows = { ...values };
+    charts.forEach((c, id) => {
+      c.range(values[id]);
+      delete windows[id];
+    });
   }
   export function dimensions() {
     const ep = current();
@@ -534,54 +628,68 @@ namespace Signals {
     );
   }
   export function settings(): Settings {
-    return Object.fromEntries(
-      [...charts]
-        .filter(([, c]) => c.spec.series.length)
-        .map(([id, c]) => [id, c.spec]),
-    );
+    return {
+      ...pending,
+      ...Object.fromEntries(
+        [...charts]
+          .filter(([, c]) => c.spec.series.length)
+          .map(([id, c]) => [id, c.spec]),
+      ),
+    };
   }
-  const storageKey = () => "robotops.graphs:" + current().id;
+  const storageKey = () =>
+    "robotops.graphs:" +
+    (current().view_info
+      ? JSON.stringify([remoteMachine, current().id, current().revision])
+      : current().id);
+  export function fromTab(fallback: Settings) {
+    try {
+      const saved = sessionStorage.getItem(storageKey());
+      if (saved) {
+        restore(JSON.parse(saved));
+        return;
+      }
+    } catch {
+      /* stale tab settings */
+    }
+    restore(fallback);
+  }
+  export function saveTab() {
+    try {
+      sessionStorage.setItem(storageKey(), JSON.stringify(settings()));
+    } catch {
+      /* optional */
+    }
+  }
   function changed() {
     Preferences.sync();
     if (Live.temporary()) return;
-    if (location.pathname.endsWith("/workspace"))
+    if (current().workspace)
       document.dispatchEvent(new Event("signal-settings"));
-    else
-      try {
-        sessionStorage.setItem(storageKey(), JSON.stringify(settings()));
-      } catch {
-        /* tab only */
-      }
+    else saveTab();
   }
   let keys: string[] = [];
   export function load(sorted: string[]) {
+    retain([]);
+    pending = {};
+    columns.clear();
     keys = sorted;
     restoreRanges();
-    ids.forEach((id, index) => charts.get(id)!.configure(keys, index));
-    if (!location.pathname.endsWith("/workspace")) {
-      try {
-        const saved = sessionStorage.getItem(storageKey());
-        if (saved) restore(JSON.parse(saved));
-        return;
-      } catch {
-        restore({});
-      }
-    }
+    charts.get("signal")!.configure(keys, 0);
+    if (!location.pathname.endsWith("/workspace")) fromTab({});
   }
   export function restore(config: Settings, signal?: string | null, axis = 0) {
-    ids.forEach((id, index) => {
-      const chart = charts.get(id)!;
+    pending = { ...config };
+    charts.forEach((chart, id) => {
+      delete pending[id];
+      const index = Dock.ordinal(id);
       const spec =
         config[id] ??
         (id === "signal" && signal
           ? { series: [{ signal, axis }], scale: "shared" as const }
           : null);
-      if (!spec) chart.configure(keys, index);
-      else if (
-        !spec.series.length ||
-        spec.series.length > colors.length ||
-        spec.series.every((s) => s.hidden)
-      )
+      if (!spec) chart.configure(keys, index % Math.max(1, keys.length));
+      else if (!spec.series.length || spec.series.every((s) => s.hidden))
         throw Error(ui("Invalid signal settings"));
       else if (
         JSON.stringify(spec) !== JSON.stringify(chart.spec) ||
@@ -595,7 +703,7 @@ namespace Signals {
   export function recolor() {
     for (const c of charts.values()) c.recolor();
   }
-  export function draw() {
-    for (const c of charts.values()) c.draw();
+  export function draw(force = false) {
+    for (const c of charts.values()) c.draw(force);
   }
 }

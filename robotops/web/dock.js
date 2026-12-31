@@ -3,13 +3,34 @@
 // One movable panel tree for the standalone viewer and versioned workspaces.
 var Dock;
 (function (Dock) {
+    Dock.isScene = (id) => /^scene(?:[2-9]|[1-9][0-9]+)?$/.test(id);
+    Dock.isImage = (id) => /^image(?:[2-9]|[1-9][0-9]+)?$/.test(id);
+    Dock.isSignal = (id) => /^signal(?:[2-9]|[1-9][0-9]+)?$/.test(id);
+    function kind(id) {
+        return Dock.isScene(id)
+            ? "scene"
+            : Dock.isImage(id)
+                ? "image"
+                : Dock.isSignal(id)
+                    ? "signal"
+                    : id;
+    }
+    Dock.kind = kind;
+    function supports(ids, id) {
+        return ids.includes(kind(id));
+    }
+    Dock.supports = supports;
+    Dock.ordinal = (id) => Number(id.slice(kind(id).length) || 1) - 1;
+    function title(id) {
+        const base = kind(id);
+        return ((Dock.names[base] ?? base) +
+            (base === id ? "" : " " + id.slice(base.length)));
+    }
+    Dock.title = title;
     Dock.names = {
         image: ui("Camera"),
         scene: ui("3D scene"),
-        scene2: ui("3D scene") + " 2",
         signal: ui("Signals"),
-        signal2: ui("Signals 2"),
-        signal3: ui("Signals 3"),
         checks: ui("Validation"),
         notes: ui("Text annotations"),
         streams: ui("Streams"),
@@ -29,7 +50,7 @@ var Dock;
         if (!tree)
             return null;
         if (typeof tree === "string")
-            return panels.includes(tree) ? tree : null;
+            return supports(panels, tree) ? tree : null;
         const first = visibleTree(tree.first, panels);
         const second = visibleTree(tree.second, panels);
         return first && second ? { ...tree, first, second } : (first ?? second);
@@ -44,9 +65,9 @@ var Dock;
             ep.calibration?.items.length ||
             ep.streams?.some(Streams.spatial) ||
             Object.values(ep.paths).some((points) => points.some(Projection.finite)))
-            out.push("scene", "scene2");
+            out.push("scene");
         if (Object.keys(ep.signals).length)
-            out.push("signal", "signal2", "signal3", "values");
+            out.push("signal", "values");
         if (ep.streams?.length)
             out.push("streams");
         if (annotations)
@@ -57,7 +78,7 @@ var Dock;
     }
     Dock.available = available;
     function autoLayout(panels) {
-        const primary = panels.filter((p) => !["scene2", "signal2", "signal3", "values", "checks"].includes(p));
+        const primary = panels.filter((p) => kind(p) === p && !["values", "checks"].includes(p));
         if (!primary.length) {
             if (panels.includes("checks"))
                 return "checks";
@@ -81,12 +102,132 @@ var Dock;
         if (e) {
             graph();
             render();
+            Images.draw();
         }
     });
+    function inView(node) {
+        if (!node.clientWidth || !node.clientHeight)
+            return false;
+        const r = node.getBoundingClientRect();
+        const clip = document.getElementById("board")?.getBoundingClientRect();
+        return (r.bottom > Math.max(0, clip?.top ?? 0) &&
+            r.right > Math.max(0, clip?.left ?? 0) &&
+            r.left < Math.min(innerWidth, clip?.right ?? innerWidth) &&
+            r.top < Math.min(innerHeight, clip?.bottom ?? innerHeight));
+    }
+    Dock.inView = inView;
+    const extras = new Map();
+    function sync(ids) {
+        const keep = new Set(ids);
+        for (const [id, node] of extras)
+            if (!keep.has(id)) {
+                // Release backing stores immediately, including when undoing previews.
+                node.querySelectorAll("canvas").forEach((c) => {
+                    c.width = c.height = 0;
+                });
+                node.remove();
+                extras.delete(id);
+            }
+        Signals.retain(ids);
+        for (const id of ids) {
+            if (id === kind(id) || extras.has(id))
+                continue;
+            if (Dock.isScene(id))
+                extras.set(id, secondaryPanel(id));
+            if (Dock.isSignal(id))
+                extras.set(id, Signals.panel(id));
+            if (Dock.isImage(id) && id !== "image")
+                extras.set(id, Images.panel(id));
+        }
+        Images.sync(ids);
+    }
+    function clearPanels() {
+        for (const panel of extras.values())
+            panel.remove();
+        extras.clear();
+    }
+    Dock.clearPanels = clearPanels;
     function unmount() {
+        clearPanels();
+        Images.detach();
+        Signals.retain([]);
         resize.disconnect();
     }
     Dock.unmount = unmount;
+    function commands(bar, tree, t, commit) {
+        const button = el("button", "⋯", "view-actions");
+        button.title = button.ariaLabel = isKorean ? "뷰 구성" : "View options";
+        button.onclick = () => {
+            const menu = el("div", undefined, "view-menu");
+            menu.popover = "auto";
+            menu.addEventListener("toggle", () => {
+                if (!menu.matches(":popover-open"))
+                    menu.remove();
+            });
+            const option = (text, action) => {
+                const pick = el("button", text);
+                pick.onclick = () => {
+                    menu.hidePopover();
+                    action();
+                };
+                menu.append(pick);
+            };
+            const family = kind(t);
+            const used = new Set(Dock.leaves(tree));
+            function insert(id) {
+                const box = bar.parentElement;
+                const direction = box.clientWidth >= box.clientHeight * 1.2 ? "x" : "y";
+                commit(substitute(tree, t, Dock.split(t, id, direction)));
+            }
+            const add = (base, duplicate = false) => {
+                let k = 1, id = base;
+                while (used.has(id))
+                    id = (base + ++k);
+                Components.copy(id, duplicate ? t : undefined);
+                if (Dock.isSignal(id))
+                    Signals.copy(id, duplicate && Dock.isSignal(t) ? t : undefined);
+                if (Dock.isImage(id))
+                    Images.copy(id, duplicate && Dock.isImage(t) ? t : undefined);
+                insert(id);
+                if (!Live.temporary() && !current().workspace) {
+                    Components.save();
+                    Signals.saveTab();
+                }
+            };
+            if (family === "scene" || family === "image" || family === "signal")
+                option(isKorean ? "복제" : "Duplicate", () => add(family, true));
+            for (const base of Live.choices()) {
+                const text = (isKorean ? "추가 · " : "Add · ") + title(base);
+                if (base === "scene" || base === "signal" || base === "image")
+                    option(text, () => add(base));
+                else if (!used.has(base))
+                    option(text, () => insert(base));
+            }
+            if (used.size > 1)
+                option(isKorean ? "뷰 닫기" : "Close view", () => {
+                    Components.copy(t);
+                    if (Dock.isSignal(t))
+                        Signals.remove(t);
+                    if (Dock.isImage(t) && t !== "image")
+                        Images.remove(t);
+                    commit(substitute(tree, t, null));
+                    if (!Live.temporary() && !current().workspace) {
+                        Components.save();
+                        Signals.saveTab();
+                    }
+                });
+            if (!menu.childElementCount)
+                return;
+            document.body.append(menu);
+            menu.showPopover();
+            const rect = button.getBoundingClientRect();
+            menu.style.left = Math.max(4, rect.right - menu.offsetWidth) + "px";
+            menu.style.top =
+                Math.max(4, Math.min(innerHeight - menu.offsetHeight - 4, rect.bottom + 4)) + "px";
+            menu.querySelector("button")?.focus();
+        };
+        bar.append(button);
+    }
     function mount(root, tree, panels, stash, commit, follow = () => { }, labels = Dock.names) {
         let expanded = null;
         function dock(src, target, zone) {
@@ -108,7 +249,8 @@ var Dock;
         function paint() {
             resize.disconnect();
             const pieces = Dock.leaves(tree);
-            stash.append(...Object.values(panels));
+            sync(pieces);
+            stash.append(...Object.values(panels).filter((v) => !!v), ...extras.values());
             function build(t) {
                 if (typeof t === "string") {
                     const card = el("section", undefined, "ws-pane"), bar = el("div", undefined, "ws-handle");
@@ -123,16 +265,9 @@ var Dock;
                         if (pieces.length > 1 && !(ev.target instanceof HTMLButtonElement))
                             zoom.click();
                     };
-                    bar.append(el("strong", (pieces.length > 1 ? "⠿　" : "") + (labels[t] ?? t)), el("span", undefined, "space"));
-                    if ([
-                        "scene",
-                        "scene2",
-                        "image",
-                        "signal",
-                        "signal2",
-                        "signal3",
-                    ].includes(t) &&
-                        (t !== "image" || Components.options(t).length)) {
+                    bar.append(el("strong", (pieces.length > 1 ? "⠿　" : "") + (labels[t] ?? title(t))), el("span", undefined, "space"));
+                    if ((Dock.isScene(t) || Dock.isSignal(t) || Dock.isImage(t)) &&
+                        (!Dock.isImage(t) || Components.options(t).length)) {
                         const title = bar.querySelector("strong");
                         title.classList.add("panel-title");
                         title.title = ui("Display settings");
@@ -158,6 +293,8 @@ var Dock;
                     };
                     if (pieces.length > 1)
                         bar.append(zoom);
+                    if (e && !expanded)
+                        commands(bar, tree, t, commit);
                     bar.onpointerdown = (ev) => {
                         if (pieces.length === 1 ||
                             expanded ||
@@ -195,7 +332,7 @@ var Dock;
                             bar.onpointerup = null;
                         };
                     };
-                    card.append(bar, panels[t]);
+                    card.append(bar, extras.get(t) ?? panels[t]);
                     resize.observe(card);
                     return card;
                 }
@@ -250,6 +387,7 @@ var Dock;
             }
             root.replaceChildren(build(expanded ?? tree));
             follow();
+            Preferences.sync();
         }
         paint();
     }
@@ -258,39 +396,30 @@ var Dock;
 // A directly opened file has no release to write to. Keep its layout in this
 // browser tab only. Workspace layouts use the revisioned store instead.
 (function (Dock) {
-    const direct = [
-        "image",
-        "scene",
-        "scene2",
-        "signal",
-        "checks",
-        "signal2",
-        "signal3",
-    ];
-    function valid(value, seen = new Set(), depth = 0) {
+    const direct = ["image", "scene", "signal", "checks"];
+    function valid(value, allowed = direct, seen = new Set(), depth = 0) {
         if (typeof value === "string") {
-            if (!direct.includes(value) || seen.has(value))
+            if (!Dock.supports(allowed, value) || seen.has(value))
                 return false;
             seen.add(value);
             return true;
         }
-        if (!value || typeof value !== "object" || depth >= direct.length - 1)
+        if (!value || typeof value !== "object" || depth >= 32)
             return false;
         const b = value;
         return ((b.direction === "x" || b.direction === "y") &&
             typeof b.ratio === "number" &&
             b.ratio >= 0.05 &&
             b.ratio <= 0.95 &&
-            valid(b.first, seen, depth + 1) &&
-            valid(b.second, seen, depth + 1));
+            valid(b.first, allowed, seen, depth + 1) &&
+            valid(b.second, allowed, seen, depth + 1));
     }
+    Dock.valid = valid;
     function surface() {
         const panels = {
             image: $("imagePanel"),
             scene: $("three"),
-            scene2: secondaryPanel(),
             signal: $("signalPanel"),
-            ...Signals.panels(),
             checks: $("checksPanel"),
             notes: el("section", undefined, "panel notes"),
             streams: el("section", undefined, "panel streams"),
@@ -298,6 +427,20 @@ var Dock;
         };
         const board = el("div"), stash = el("div"), tools = el("div", undefined, "dock-tools");
         board.id = "board";
+        let queued = false;
+        board.onscroll = () => {
+            if (queued)
+                return;
+            queued = true;
+            requestAnimationFrame(() => {
+                queued = false;
+                if (e) {
+                    graph();
+                    render();
+                    Images.draw();
+                }
+            });
+        };
         stash.hidden = true;
         return {
             panels,
@@ -375,7 +518,9 @@ var Dock;
         }
         reset.onclick = () => update(presets.get(ui("Default layout")));
         layout.onchange = () => update(presets.get(layout.value));
-        update(tree, true);
+        // Repeated panels need the recording's camera names and signal schema.
+        // Mount only the base elements until recordingChanged receives that data.
+        update(presets.get(ui("Default layout")), true);
         Live.direct = {
             tree: () => tree,
             update,
@@ -384,6 +529,7 @@ var Dock;
             },
         };
         Dock.recordingChanged = (ep) => {
+            Dock.clearPanels();
             const present = Dock.available(ep);
             // The direct viewer also renders interval labels in its scene pane.
             if (ep.labels.length)

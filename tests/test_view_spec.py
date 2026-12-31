@@ -256,6 +256,33 @@ def test_result_viewer(sources, tmp_path, monkeypatch):
                 page.locator('#board [data-panel="file5"] pre').inner_text() == "Hello"
             )
             assert not page.locator(removed).count()
+            for src, new in (
+                ("scene", "scene2"),
+                ("scene2", "scene3"),
+                ("signal", "signal2"),
+                ("signal2", "signal3"),
+                ("signal3", "signal4"),
+            ):
+                page.click(f'[data-panel="{src}"] .view-actions')
+                page.get_by_role("button", name="Duplicate", exact=True).click()
+                page.wait_for_selector(f'[data-panel="{new}"] canvas')
+            assert (
+                page.evaluate(
+                    "new Set([...document.querySelectorAll('.scene-screen')].map(v=>sceneCameras.get(v))).size"
+                )
+                == 2
+            )
+            assert page.evaluate(
+                "document.querySelector('#scene3 canvas').getContext('2d')!==null"
+            )
+            page.click('[data-panel="scene3"] .view-actions')
+            page.get_by_role("button", name="Close view", exact=True).click()
+            assert not page.locator("#scene3").count()
+            assert page.locator('[data-panel="scene2"]').count() == 1
+            page.reload()
+            page.wait_for_selector('[data-panel="signal4"] canvas')
+            assert not page.locator("#scene3").count()
+            assert ws("view-get", dict(view="motion"))["spec"]["tree"] is None
             assert len(ws("view-get", dict(view="motion"))["spec"]["sources"]) == 5
             page.goto(url + "#viewer/files/1")
             page.wait_for_selector('#board [data-panel="file2"] table')

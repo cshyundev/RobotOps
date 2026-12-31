@@ -74,7 +74,7 @@ void main(){
         const indices = Uint32Array.from(rows, (_, j) => j), z = new Float32Array(rows.length);
         let last = "";
         return (camera, renderer) => {
-            renderer.getDrawingBufferSize(screen);
+            screen.copy(viewportSize).multiplyScalar(renderer.getPixelRatio());
             const m = camera.matrixWorldInverse.elements;
             const key = [m[2], m[6], m[10]].join();
             if (key === last)

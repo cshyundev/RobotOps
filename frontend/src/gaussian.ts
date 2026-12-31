@@ -83,7 +83,7 @@ void main(){
       z = new Float32Array(rows.length);
     let last = "";
     return (camera: THREE.Camera, renderer: THREE.WebGLRenderer) => {
-      renderer.getDrawingBufferSize(screen);
+      screen.copy(viewportSize).multiplyScalar(renderer.getPixelRatio());
       const m = camera.matrixWorldInverse.elements;
       const key = [m[2], m[6], m[10]].join();
       if (key === last) return;

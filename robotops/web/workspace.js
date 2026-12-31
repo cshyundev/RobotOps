@@ -877,6 +877,7 @@ var Workspace;
             signal: primary?.signal ?? null,
             axis: primary?.axis ?? 0,
             charts,
+            images: Images.settings(),
             styles: Components.settings(),
         };
     }
@@ -916,6 +917,7 @@ var Workspace;
                 signal: settings.signal ?? null,
                 axis: settings.axis,
                 charts: settings.charts ?? {},
+                images: settings.images ?? {},
                 styles: settings.styles ?? [],
                 stream: settings.stream ?? null,
                 reference: settings.reference ?? 0,
@@ -958,6 +960,7 @@ var Workspace;
         if (!apply)
             return;
         Preferences.collapse();
+        Images.restore(l.images);
         Components.patch(l.styles ?? [], true);
         track?.restore(l.stream, l.reference);
         const camera = l.camera || $("camera").options[0]?.value;
@@ -994,7 +997,7 @@ var Workspace;
             });
     }
     function paint() {
-        Dock.mount(board, active.tree, panels, stash, (tree) => void commit(tree), follow);
+        Dock.mount(board, active.tree, panels, stash, (tree) => void commit(tree, currentLayout()), follow);
     }
     async function viewer() {
         const r = release;

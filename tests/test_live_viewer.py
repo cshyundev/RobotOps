@@ -146,6 +146,13 @@ def test_live_controls(tmp_path, monkeypatch):
             tab = br.new_page()
             tab.goto(url + "#sample?frame=0")
             ready(tab)
+            for panel in ("signal", "image"):
+                tab.click(f"[data-panel={panel}] .view-actions")
+                tab.get_by_role("button", name="Duplicate", exact=True).click()
+            tab.reload()
+            ready(tab)
+            tab.wait_for_selector("#image2 .camera-pixels[data-frame]")
+            assert tab.locator("[data-panel=signal2] canvas").count() == 1
             other = tab.evaluate("Live.binding().viewer")
             assert len(live.execute("list")["items"]) == 2 and other != viewer
             with pytest.raises(ValueError, match="Choose one"):
@@ -178,6 +185,24 @@ def test_live_controls(tmp_path, monkeypatch):
             send("patch", styles=[trace])
             assert live.execute("inspect", viewer)["display"]["styles"] == [trace]
             assert live.execute("inspect", other)["display"]["styles"] == []
+            send("undo")
+            assert live.execute("inspect", viewer)["display"] == initial["display"]
+            split = dict(direction="x", ratio=0.5)
+            send(
+                "patch",
+                tree=dict(split, first="image8", second="signal15"),
+                images=dict(image8="wrist"),
+                charts=dict(signal15=dict(series=[dict(signal="grip", axis=1)])),
+                ranges=dict(signal15=dict(first=2, last=9)),
+            )
+            page.wait_for_selector("#image8 .camera-pixels[data-frame]")
+            assert page.evaluate(
+                "document.querySelector('#image8 .camera-pixels').getContext('2d').getImageData(0,0,1,1).data[0]"
+            ) == pytest.approx(170, abs=3)
+            assert page.evaluate("Signals.ranges().signal15.first") == 2
+            assert send("capture", panel="image8", width=320)["included"] == ["image8"]
+            with pytest.raises(ValueError, match="Unknown image camera"):
+                send("patch", images=dict(image8="missing"))
             send("undo")
             assert live.execute("inspect", viewer)["display"] == initial["display"]
             assert send("seek", time=0.5625)["frame"] == 4

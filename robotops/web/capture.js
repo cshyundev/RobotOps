@@ -10,8 +10,8 @@ var Capture;
             (q.panel === "board" || p.dataset.panel === q.panel));
         if (!panes.length)
             throw Error("Panel not visible");
-        const needsPhotos = panes.some((p) => p.dataset.panel === "image" ||
-            ((p.dataset.panel === "scene" || p.dataset.panel === "scene2") &&
+        const needsPhotos = panes.some((p) => Dock.isImage(p.dataset.panel) ||
+            (Dock.isScene(p.dataset.panel) &&
                 lenses.some((l) => lensMode(p.dataset.panel, l.spec.name) ===
                     "image")));
         while (needsPhotos &&
@@ -25,8 +25,9 @@ var Capture;
         check();
         if (needsPhotos && photos.some((p) => !p.im.naturalWidth || p.frame !== i))
             throw Error("Missing camera frame");
-        graph();
-        render();
+        Signals.draw(true);
+        Images.draw(true);
+        render(true);
         const area = (q.panel === "board" ? board : panes[0]).getBoundingClientRect();
         const canvas = el("canvas"), ctx = canvas.getContext("2d");
         const width = q.panel === "board" ? board.scrollWidth : area.width;
@@ -62,12 +63,15 @@ var Capture;
             ctx.fillRect(box.x, box.y, box.width, box.height);
             let drawn = false, label = key;
             if (key === "image") {
-                for (const photo of photos) {
+                for (const photo of photos.filter((p) => Images.primary(p.name))) {
                     drawn = draw(photo.im, true) || drawn;
                     if (!photo.canvas.hidden)
                         draw(photo.canvas, true);
                 }
-                label = photos.map((p) => p.name).join(" · ");
+                label = photos
+                    .filter((p) => Images.primary(p.name))
+                    .map((p) => p.name)
+                    .join(" · ");
                 const layer = Derived.layer();
                 const prediction = pane.querySelector("#derivedImage");
                 if (layer && prediction?.dataset.frame === String(i)) {
@@ -79,12 +83,19 @@ var Capture;
                     ctx.restore();
                 }
             }
-            else if ((key === "scene" || key === "scene2") && scene) {
+            else if (Dock.isImage(key)) {
+                drawn = draw(pane.querySelector(".camera-pixels"), true);
+                const overlay = pane.querySelector(".reproject");
+                if (!overlay.hidden)
+                    draw(overlay, true);
+                label = Images.settings()[key] ?? key;
+            }
+            else if (Dock.isScene(key) && scene) {
                 drawn = draw(pane.querySelector("canvas"));
                 label =
                     "3D · " +
                         Object.keys(current().paths)
-                            .filter((name) => (key === "scene2" || Live.visible(name)) &&
+                            .filter((name) => (key !== "scene" || Live.visible(name)) &&
                             Components.get(key, "path", name).visible !== false)
                             .join(" · ");
             }

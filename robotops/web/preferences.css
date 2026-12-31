@@ -11,12 +11,12 @@
   background: var(--panel);
   border-radius: 12px;
 }
-#scene2 {
+.scene-screen {
   background: radial-gradient(ellipse at 50% 40%, #273742, #131a20);
   touch-action: none;
   cursor: grab;
 }
-#scene2 canvas { position:absolute; inset:0; width:100%; height:100%; }
+.scene-screen canvas { position:absolute; inset:0; width:100%; height:100%; }
 #board .inspecting { border-color:#51bca9; }
 .panel-title, .component-label, #legend .component-label, #photos .component-label {
   cursor: pointer;
@@ -731,3 +731,14 @@ body.agent-open .ws-tools {
 .proposal a.chat-result:hover {
   background: #254342;
 }
+
+.ws-handle .view-actions { font-size: 17px; line-height: 1; padding: 0 6px; }
+.view-menu {
+  position: fixed; inset: auto; margin: 0; min-width: 150px;
+  background: #20282e; color: var(--fg); padding: 5px;
+  border: 1px solid #435159; border-radius: 10px; box-shadow: 0 8px 32px #0006;
+}
+.view-menu button {display: block; width: 100%; text-align: left; background: transparent; border: 0; padding: 8px 10px;}
+.view-menu button:hover,.view-menu button:focus-visible {background:#34454b; color:var(--mint);}
+.image-screen canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.image-screen .component-label {position:absolute; bottom:8px; left:8px;background:#101418c9;padding:4px;}

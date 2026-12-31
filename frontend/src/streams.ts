@@ -17,6 +17,8 @@ namespace Streams {
     extent?: number[][];
     triangles?: number;
   }
+  export const isLayer = (s: Stream) =>
+    ["gaussians", "mesh", "pose", "bbox3d"].includes(s.type);
   export const spatial = (s: Stream) =>
     ["skeleton", "pose", "bbox3d", "point_cloud", "mesh", "gaussians"].includes(
       s.type,
@@ -90,7 +92,7 @@ namespace Streams {
   }
   export function attach(
     streams: Stream[],
-    parent: THREE.Object3D,
+    root: THREE.Object3D,
     bounds: THREE.Box3,
   ) {
     const updates: Array<
@@ -101,6 +103,17 @@ namespace Streams {
       const r = points(s, 0);
       const tag = el("span", "● " + s.name);
       $("legend").append(tag);
+      let parent = root;
+      if (isLayer(s)) {
+        const name = "stream:" + s.name;
+        parent = new THREE.Group();
+        root.add(parent);
+        Components.selectable(tag, { panel: "scene", kind: "layer", name });
+        styleScene.push((panel) => {
+          parent.visible =
+            Components.get(panel, "layer", name).visible !== false;
+        });
+      }
       if (s.type === "pose") {
         const axes = new THREE.AxesHelper(1);
         parent.add(axes);
@@ -203,7 +216,9 @@ namespace Streams {
         " " + r.length.toLocaleString() + " / " + s.shape[0].toLocaleString();
       if (s.type === "gaussians") {
         const update = Gaussian.create(r, parent);
-        updates.push((_, camera, renderer) => update(camera, renderer));
+        updates.push((_, camera, renderer) => {
+          if (parent.visible) update(camera, renderer);
+        });
         continue;
       }
       const geo = new THREE.BufferGeometry().setFromPoints(

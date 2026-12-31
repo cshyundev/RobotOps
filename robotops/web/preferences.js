@@ -20,6 +20,12 @@ var Components;
     Components.cloudStream = (s) => "stream:" + s.name;
     function available(ep) {
         return {
+            layer: [
+                ...(ep.robot ? ["robot"] : []),
+                ...(ep.streams ?? [])
+                    .filter(Streams.isLayer)
+                    .map((s) => "stream:" + s.name),
+            ],
             cloud: [
                 ...clouds(ep).map((v) => v.name),
                 ...(ep.streams ?? [])
@@ -38,13 +44,13 @@ var Components;
         const ep = current(), names = available(ep);
         for (const s of items) {
             const name = s.name ?? "";
-            if (!panels.includes(s.panel) ||
+            if (!Dock.supports(panels, s.panel) ||
                 !(s.kind === "world" ||
                     (s.kind === "trace"
                         ? (Signals.dimensions()[name] ?? 0) > (s.axis ?? 0)
                         : s.kind === "path"
                             ? Object.hasOwn(ep.paths, name)
-                            : s.kind === "camera" && s.panel === "image"
+                            : s.kind === "camera" && Dock.isImage(s.panel)
                                 ? ep.cameras.includes(name)
                                 : names[s.kind].includes(name))))
                 throw Error("Unknown component in this view");
@@ -67,6 +73,31 @@ var Components;
         next.forEach((v, k) => styles.set(k, v));
     }
     Components.patch = patch;
+    function copy(target, from) {
+        const next = Components.settings().filter((s) => s.panel !== target);
+        if (from) {
+            for (const s of Components.settings())
+                if (s.panel === from) {
+                    const item = { ...s, panel: target };
+                    if (target === "scene") {
+                        delete item.yaw;
+                        delete item.pitch;
+                        delete item.zoom;
+                    }
+                    next.push(item);
+                }
+            if (from === "scene" && target !== "scene") {
+                let world = next.find((s) => s.panel === target && s.kind === "world");
+                if (!world) {
+                    world = { panel: target, kind: "world" };
+                    next.push(world);
+                }
+                Object.assign(world, { yaw, pitch, zoom });
+            }
+        }
+        patch(next, true);
+    }
+    Components.copy = copy;
     const storage = () => "robotops.styles:" +
         JSON.stringify([remoteMachine, current().id, current().revision]);
     function load(ep) {
@@ -94,6 +125,7 @@ var Components;
             document.dispatchEvent(new Event("signal-settings"));
         else
             try {
+                Images.saveTab();
                 sessionStorage.setItem(storage(), JSON.stringify(Components.settings()));
             }
             catch {
@@ -110,22 +142,25 @@ var Components;
         if (!e)
             return [];
         const ep = current(), names = available(ep);
-        if (panel === "image")
+        if (Dock.isImage(panel))
             return photos
-                .filter((p) => canOverlay(ep, p.name))
+                .filter((p) => (panel === "image"
+                ? Images.primary(p.name)
+                : Images.settings()[panel] === p.name) && canOverlay(ep, p.name))
                 .map((p) => ({ panel, kind: "camera", name: p.name }));
-        if (panel === "scene" || panel === "scene2") {
+        if (Dock.isScene(panel)) {
             const layer = (kind, list) => list.map((name) => ({ panel, kind, name }));
             return [
                 { panel, kind: "world" },
                 ...layer("cloud", names.cloud),
+                ...layer("layer", names.layer),
                 ...layer("path", Object.keys(ep.paths)),
                 ...layer("hand", names.hand),
                 ...layer("skeleton", names.skeleton),
                 ...layer("camera", names.camera),
             ];
         }
-        if (panel === "signal" || panel === "signal2" || panel === "signal3")
+        if (Dock.isSignal(panel))
             return (Signals.settings()[panel]?.series ?? []).map((s) => ({
                 panel,
                 kind: "trace",
@@ -228,6 +263,7 @@ var Preferences;
     const kinds = {
         world: ui("World coordinates"),
         cloud: ui("Point cloud"),
+        layer: tr("Layer", "레이어"),
         path: tr("Trajectory", "궤적"),
         hand: tr("Hand skeleton", "손 골격"),
         skeleton: tr("Skeleton", "골격"),
@@ -269,7 +305,7 @@ var Preferences;
         const bar = el("div", undefined, "pref-head"), close = el("button", "×");
         close.ariaLabel = ui("Close");
         close.onclick = collapse;
-        bar.append(el("strong", Dock.names[panel]), close);
+        bar.append(el("strong", Dock.title(panel)), close);
         const group = el("div", undefined, "pref-group"), picker = el("select");
         picker.id = "componentPick";
         picker.ariaLabel = tr("Component", "구성 요소");
@@ -356,22 +392,25 @@ var Preferences;
             group.append(el("p", ui("Display only. Source coordinates and camera calibration stay unchanged.")));
         }
         else if (kind === "camera") {
-            if (panel === "image") {
+            if (Dock.isImage(panel)) {
                 check("overlay", ui("Reproject"), $("overlayOn").checked);
                 check("skeleton", tr("Skeleton", "골격"), $("skeletonOn").checked);
                 trail($("trail").value);
             }
             else {
-                choice("mode", ui("Camera frustum"), panel === "scene2" ? "image" : $("lensMode").value, {
+                choice("mode", ui("Camera frustum"), panel !== "scene" ? "image" : $("lensMode").value, {
                     image: ui("Image + outline"),
                     wire: ui("Outline only"),
                     off: ui("Off"),
                 });
-                range("depth", tr("Depth (cm)", "깊이 (cm)"), panel === "scene2" ? 35 : +$("lensDepth").value, 5, 100, 5);
+                range("depth", tr("Depth (cm)", "깊이 (cm)"), panel !== "scene" ? 35 : +$("lensDepth").value, 5, 100, 5);
             }
         }
+        else if (kind === "layer") {
+            check("visible", tr("Visible", "표시"), true);
+        }
         else if (kind === "trace") {
-            color("color", tr("Color", "색상"), appearance.traces[index]);
+            color("color", tr("Color", "색상"), Signals.palette(index));
             range("width", tr("Line width", "선 굵기"), 1.5, 1, 10, 0.5);
         }
         else {

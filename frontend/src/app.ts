@@ -176,6 +176,7 @@ async function choose(
       );
     if (obj.audit_warning) $("error").textContent = obj.audit_warning;
     e = obj;
+    Images.load(obj);
     Components.load(obj);
     n = e.t.length;
     i = 0;
@@ -257,6 +258,12 @@ async function choose(
           : ui("3D paths · No geometry");
         if (!localLens) $("sceneTitle").textContent = world.name;
       }
+      const robot = new THREE.Group();
+      world.add(robot);
+      styleScene.push((panel) => {
+        robot.visible =
+          Components.get(panel, "layer", "robot").visible !== false;
+      });
       for (const part of d.parts) {
         const g = new THREE.BufferGeometry();
         g.setAttribute("position", new THREE.Float32BufferAttribute(part.v, 3));
@@ -275,7 +282,7 @@ async function choose(
           }),
         );
         m.matrixAutoUpdate = false;
-        world.add(m);
+        robot.add(m);
         meshes.push([m, d.matrix[part.link]]);
       }
       render();
@@ -300,10 +307,7 @@ function cameras() {
   const ep = current();
 
   cancelPhotos();
-  const names =
-    $("camera").value === "*"
-      ? ep.cameras
-      : [$("camera").value].filter(Boolean);
+  const names = ep.cameras.filter(Images.primary);
   $("cameraStatus").textContent = "";
   delete $("photos").dataset.frame;
   $("photos").className = "screen" + (names.length > 1 ? " multi" : "");
@@ -318,7 +322,7 @@ function cameras() {
   const compactCols = count === 2 ? 1 : 2;
   style.setProperty("--compactCols", String(compactCols));
   style.setProperty("--compactRows", String(Math.ceil(count / compactCols)));
-  photos = names.map((name) => {
+  photos = Images.names().map((name) => {
     let box = el("div"),
       im = el("img"),
       lab = el("span", name);
@@ -329,7 +333,7 @@ function cameras() {
     if (canOverlay(ep, name))
       Components.selectable(lab, { panel: "image", kind: "camera", name });
     box.append(im, canvas, lab);
-    $("photos").append(box);
+    if (Images.primary(name)) $("photos").append(box);
     return {
       name,
       im,
@@ -592,7 +596,9 @@ function warnLens(notes: string[]) {
 function lensOptions() {
   const ep = current();
 
-  const names = new Set(photos.map((p) => p.name));
+  const names = new Set(
+    photos.filter((p) => Images.primary(p.name)).map((p) => p.name),
+  );
   const active = lenses.filter((l) => names.has(l.spec.name));
   const spaces = [];
   const located = active.some((l) => l.spec.poses);
@@ -645,12 +651,12 @@ function setSpace() {
 function lensMode(panel: Components.Scene, name: string) {
   return (
     Components.get(panel, "camera", name).mode ??
-    (panel === "scene2" ? "image" : $("lensMode").value)
+    (panel !== "scene" ? "image" : $("lensMode").value)
   );
 }
 function drawLenses(panel: Components.Scene) {
   if (!lenses.length || !scene) return;
-  const secondary = panel === "scene2",
+  const secondary = panel !== "scene",
     local = secondary ? null : localLens;
   const texts = [],
     unplaced = [];
@@ -668,7 +674,13 @@ function drawLenses(panel: Components.Scene) {
     const depth =
       (style.depth ?? (secondary ? 35 : +$("lensDepth").value)) / 100;
     if (l.obj) l.obj.group.visible = false;
-    if (!p || mode === "off" || (local && l !== local)) continue;
+    if (
+      !p ||
+      (!secondary && !Images.primary(spec.name)) ||
+      mode === "off" ||
+      (local && l !== local)
+    )
+      continue;
     const pose = local ? Frustum.localMatrix : Frustum.at(spec.poses, i);
     const K = Frustum.at(spec.K, i);
     if (!local && !spec.poses) {
@@ -811,7 +823,7 @@ function makeHands() {
     styleScene.push((panel) => {
       const style = Components.get(panel, "hand", hand.root);
       points.visible = lines.visible =
-        (panel === "scene2" || Live.visible(hand.root)) &&
+        (panel !== "scene" || Live.visible(hand.root)) &&
         style.visible !== false;
       lines.material.color.set(
         Components.color(style.color, lineColor(hand.root, panel)),
@@ -851,9 +863,13 @@ function moveHands() {
     buf.needsUpdate = true;
   }
 }
-function drawProjection(photo: Photo, lens?: Lens) {
+function drawProjection(
+  photo: Photo,
+  lens?: Lens,
+  panel: Dock.ImageId = "image",
+) {
   const ep = current();
-  const projectionStyle = Components.get("image", "camera", photo.name);
+  const projectionStyle = Components.get(panel, "camera", photo.name);
   const { canvas, im, frame } = photo;
   canvas.hidden = true;
   delete canvas.dataset.frame;
@@ -1010,6 +1026,7 @@ function canOverlay(ep: Episode, name: string) {
 }
 function redrawProjections() {
   if (!e) return;
+  Images.draw();
   const items = e.calibration.items;
   const hasPoints = !!(e.robot || Object.keys(e.paths).length);
   const show =
@@ -1033,6 +1050,7 @@ function redrawProjections() {
   $("trail").disabled = !enabled;
   const skipped = [];
   for (const p of photos) {
+    if (!Images.primary(p.name)) continue;
     const active =
       enabled &&
       (Components.get("image", "camera", p.name).overlay ??
@@ -1094,7 +1112,7 @@ function leaveRecording() {
     scene.clear();
     scene = null;
     gl.renderLists.dispose();
-    secondRenderer?.renderLists.dispose();
+
     gl.domElement.style.display = "none";
   }
   $("photos").replaceChildren();
@@ -1231,7 +1249,7 @@ function sceneInit() {
       const style = Components.get(panel, "path", name);
       const trail = style.trail ?? "all";
       strip.visible =
-        (panel === "scene2" || Live.visible(name)) &&
+        (panel !== "scene" || Live.visible(name)) &&
         style.visible !== false &&
         trail !== "0" &&
         ends.length > 0;
@@ -1301,7 +1319,7 @@ function sceneInit() {
   const axes = new THREE.AxesHelper(radius * 0.38);
   axes.position.copy(worldFocus);
   world.add(g, axes);
-  secondCamera = cam.clone();
+
   styleScene.push((panel) => {
     const props = Components.get(panel, "world");
     axes.visible = props.axes ?? appearance.axes;
@@ -1325,8 +1343,8 @@ function reset() {
 }
 // Each pass has its own canvas, projection, orbit and component bindings.
 // Geometry, decoded frames, overlays and the timeline share the source.
-let secondRenderer: THREE.WebGLRenderer | undefined;
-let secondCamera: THREE.PerspectiveCamera;
+const sceneCameras = new WeakMap<HTMLElement, THREE.PerspectiveCamera>();
+const viewportSize = new THREE.Vector2();
 let secondaryDrag: Vec2 | null = null;
 
 // Picking happens only on clicks. Use a CPU line proxy for the extruded path,
@@ -1344,12 +1362,11 @@ function pickLayer(screen: HTMLElement, panel: Components.Scene) {
     )
       return;
     start = undefined;
-    const secondary = panel === "scene2",
-      camera = secondary ? secondCamera : cam;
+    const secondary = panel !== "scene",
+      camera = secondary ? sceneCameras.get(screen)! : cam;
     const rect = screen.getBoundingClientRect(),
       ray = new THREE.Raycaster();
-    if (secondary && secondRenderer)
-      drawScene(panel, screen, secondRenderer, secondCamera);
+    if (secondary) drawScene(panel, screen, gl, camera);
     let hit: Components.Target | undefined;
     let distance = Infinity;
     try {
@@ -1401,18 +1418,20 @@ function pickLayer(screen: HTMLElement, panel: Components.Scene) {
   });
 }
 
-function secondaryPanel() {
+function secondaryPanel(id: Dock.Scene) {
   const panel = el("section", undefined, "panel"),
     screen = el("div", undefined, "screen");
-  screen.id = "scene2";
-  pickLayer(screen, "scene2");
+  screen.id = id;
+  screen.classList.add("scene-screen");
+  screen.append(el("canvas"));
+  pickLayer(screen, id);
   const bar = el("div", undefined, "bar"),
     reset = el("button", ui("Reset view"));
-  bar.append(el("span", ui("3D scene") + " 2", "space"), reset);
+  bar.append(el("span", "", "space"), reset);
   panel.append(bar, screen);
-  const orbit = () => Components.get("scene2", "world");
+  const orbit = () => Components.get(id, "world");
   function move(values: Partial<Components.Style>) {
-    Components.patch([{ panel: "scene2", kind: "world", ...values }]);
+    Components.patch([{ panel: id, kind: "world", ...values }]);
     render();
   }
   reset.onclick = () => {
@@ -1470,27 +1489,60 @@ function secondaryPanel() {
   };
   return panel;
 }
-function render() {
+// A single WebGL context owns the uploaded buffers, including point clouds.
+// Render secondary viewports first and copy only their pixels. The original
+// canvas shows the primary viewport directly without a readback or second GL.
+function render(force = false) {
   if (!scene || !e) return;
+  const primary = $("scene");
+  const visible = (screen: HTMLElement) =>
+    screen.clientWidth > 0 &&
+    screen.clientHeight > 0 &&
+    (force || Dock.inView(screen));
+  const extra = [
+    ...document.querySelectorAll<HTMLElement>("#board .scene-screen"),
+  ].filter(visible);
+  const main = visible(primary);
+  if (!main && !extra.length) return;
   moveHands();
   for (const [m, v] of meshes) {
     m.matrix.set(...v[i], 0, 0, 0, 1);
     m.matrixWorldNeedsUpdate = true;
   }
-  const second = document.getElementById("scene2");
-  if (second?.clientWidth && second.clientHeight) {
-    if (!secondRenderer) {
-      secondRenderer = new THREE.WebGLRenderer({
-        alpha: true,
-        antialias: true,
-      });
-      secondRenderer.setPixelRatio(Math.min(2, devicePixelRatio));
-    }
-    if (!second.contains(secondRenderer.domElement))
-      second.append(secondRenderer.domElement);
-    drawScene("scene2", second, secondRenderer, secondCamera);
+  const w = Math.max(
+      main ? primary.clientWidth : 0,
+      ...extra.map((v) => v.clientWidth),
+    ),
+    h = Math.max(
+      main ? primary.clientHeight : 0,
+      ...extra.map((v) => v.clientHeight),
+    );
+  const scale = gl.getPixelRatio();
+  if (
+    gl.domElement.width !== Math.floor(w * scale) ||
+    gl.domElement.height !== Math.floor(h * scale)
+  ) {
+    gl.setSize(w, h, true);
   }
-  drawScene("scene", $("scene"), gl, cam);
+  for (const screen of extra) {
+    let camera = sceneCameras.get(screen);
+    if (!camera) {
+      camera = cam.clone();
+      sceneCameras.set(screen, camera);
+    }
+    drawScene(screen.id as Dock.Scene, screen, gl, camera);
+    const out = screen.querySelector("canvas")!;
+    const ww = Math.floor(screen.clientWidth * scale),
+      hh = Math.floor(screen.clientHeight * scale);
+    if (out.width !== ww || out.height !== hh) {
+      out.width = ww;
+      out.height = hh;
+    }
+    const ctx = out.getContext("2d")!;
+    ctx.globalCompositeOperation = "copy";
+    ctx.drawImage(gl.domElement, 0, 0, ww, hh, 0, 0, ww, hh);
+  }
+  if (main) drawScene("scene", primary, gl, cam);
 }
 function drawScene(
   panel: Components.Scene,
@@ -1499,7 +1551,7 @@ function drawScene(
   camera: THREE.PerspectiveCamera,
 ) {
   if (!scene || !e) return;
-  const secondary = panel === "scene2",
+  const secondary = panel !== "scene",
     settings = Components.get(panel, "world");
   world.visible = secondary || !localLens;
   for (const apply of styleScene) apply(panel);
@@ -1507,11 +1559,13 @@ function drawScene(
   const w = screen.clientWidth,
     h = screen.clientHeight;
   if (!w || !h) return;
-  if (
-    renderer.domElement.width !== Math.floor(w * renderer.getPixelRatio()) ||
-    renderer.domElement.height !== Math.floor(h * renderer.getPixelRatio())
-  )
-    renderer.setSize(w, h, false);
+  viewportSize.set(w, h);
+  renderer.setViewport(
+    0,
+    renderer.domElement.height / renderer.getPixelRatio() - h,
+    w,
+    h,
+  );
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
   const a = secondary ? (settings.yaw ?? -0.78) : yaw;
@@ -1543,7 +1597,7 @@ function drawScene(
     const point = v[i];
     m.visible =
       !!point &&
-      (panel === "scene2" || Live.visible(name)) &&
+      (panel !== "scene" || Live.visible(name)) &&
       Components.get(panel, "path", name).visible !== false;
     if (point) m.position.copy(point);
   }
@@ -1614,8 +1668,8 @@ function pathStrip(segments: THREE.Vector3[], ends: number[]) {
   });
   const strip = new THREE.Mesh(geo, material);
   strip.frustumCulled = false;
-  strip.onBeforeRender = (renderer) => {
-    renderer.getSize(uniforms.resolution.value);
+  strip.onBeforeRender = () => {
+    uniforms.resolution.value.copy(viewportSize);
   };
   return { strip, uniforms, geo };
 }
@@ -2079,4 +2133,163 @@ function startDirect() {
         String(err),
       ),
     );
+}
+
+// Each extra image view subscribes to the same frame group as the primary
+// player. Decode once per camera/row. Only the overlay belongs to the view.
+namespace Images {
+  export type Bindings = Partial<Record<Dock.ExtraImage, string>>;
+  type Item = {
+    select: HTMLSelectElement;
+    pixels: HTMLCanvasElement;
+    overlay: HTMLCanvasElement;
+    label: HTMLSpanElement;
+    last?: HTMLImageElement;
+  };
+  const panels = new Map<Dock.ExtraImage, Item>();
+  let bindings: Bindings = {};
+  export const settings = () => ({ ...bindings });
+  export function detach() {
+    panels.clear();
+    bindings = {};
+  }
+  export function load(ep: Episode) {
+    detach();
+    if (ep.workspace) return;
+    bindings = { ...ep.view_info?.spec.images };
+    try {
+      const text = sessionStorage.getItem(storage());
+      if (text) bindings = JSON.parse(text);
+    } catch {
+      /* tab only */
+    }
+  }
+  function storage() {
+    return (
+      "robotops.images:" +
+      JSON.stringify([remoteMachine, current().id, current().revision])
+    );
+  }
+  export function saveTab() {
+    try {
+      sessionStorage.setItem(storage(), JSON.stringify(bindings));
+    } catch {
+      /* optional */
+    }
+  }
+  export function restore(value: Bindings = {}) {
+    bindings = { ...value };
+    refresh();
+  }
+  export function remove(id: Dock.ExtraImage) {
+    delete bindings[id];
+  }
+  export function copy(id: Dock.ImageId, from?: Dock.ImageId) {
+    const list = current().cameras;
+    if (!list.length) return;
+    const value =
+      from === "image" ? $("camera").value : from ? bindings[from] : undefined;
+    const choice =
+      value && value !== "*" ? value : list[Dock.ordinal(id) % list.length];
+    if (id === "image") {
+      $("camera").value = choice;
+      cameras();
+      if (scene && lenses.length) lensOptions();
+      requestPhotos(i);
+    } else bindings[id] = choice;
+  }
+  export function panel(id: Dock.ExtraImage) {
+    const card = el("section", undefined, "panel"),
+      bar = el("div", undefined, "bar"),
+      screen = el("div", undefined, "screen image-screen"),
+      select = el("select"),
+      pixels = el("canvas"),
+      overlay = el("canvas"),
+      label = el("span");
+    screen.id = id;
+    pixels.className = "camera-pixels";
+    overlay.className = "reproject";
+    select.ariaLabel = Dock.title(id);
+    for (const name of current().cameras) select.add(new Option(name, name));
+    bar.append(select);
+    screen.append(pixels, overlay, label);
+    card.append(bar, screen);
+    panels.set(id, { select, pixels, overlay, label });
+    select.onchange = () => {
+      bindings[id] = select.value;
+      refresh();
+      Preferences.sync();
+      Components.save();
+    };
+    return card;
+  }
+  export function sync(ids: Dock.Panel[]) {
+    for (const id of panels.keys()) if (!ids.includes(id)) panels.delete(id);
+    refresh();
+  }
+  export function primary(name: string) {
+    return $("camera").value === "*" || $("camera").value === name;
+  }
+  export function names() {
+    const set = new Set(current().cameras.filter(primary));
+    for (const id of panels.keys()) if (bindings[id]) set.add(bindings[id]!);
+    return [...set];
+  }
+  function refresh() {
+    if (!e || !e.cameras.length) return;
+    for (const [id, v] of panels) {
+      if (!e.cameras.includes(bindings[id] ?? "")) copy(id);
+      v.select.value = bindings[id]!;
+    }
+    const wanted = names();
+    if (
+      wanted.length !== photos.length ||
+      wanted.some((name, j) => name !== photos[j].name)
+    ) {
+      cameras();
+      requestPhotos(i);
+    } else draw();
+  }
+  export function draw(force = false) {
+    if (!e) return;
+    for (const [id, v] of panels) {
+      const name = bindings[id]!;
+      const p = photos.find((p) => p.name === name);
+      const { pixels, overlay, label } = v;
+      if (!force && !Dock.inView(pixels.parentElement!)) continue;
+      const valid = p?.im.naturalWidth && p.frame !== undefined;
+      if (!valid || !p) {
+        pixels.hidden = true;
+        overlay.hidden = true;
+        label.textContent = name;
+        continue;
+      }
+      pixels.hidden = false;
+      if (v.last !== p.im) {
+        v.last = p.im;
+        if (pixels.width !== p.im.naturalWidth)
+          pixels.width = p.im.naturalWidth;
+        if (pixels.height !== p.im.naturalHeight)
+          pixels.height = p.im.naturalHeight;
+        const ctx = pixels.getContext("2d")!;
+        ctx.globalCompositeOperation = "copy";
+        ctx.drawImage(p.im, 0, 0);
+        pixels.dataset.frame = String(p.frame);
+      }
+      overlay.hidden = true;
+      delete overlay.dataset.frame;
+      const can = canOverlay(e, name);
+      const enabled =
+        Components.get(id, "camera", name).overlay ?? $("overlayOn").checked;
+      const reason =
+        can && enabled
+          ? drawProjection(
+              { ...p, canvas: overlay },
+              e.calibration.items.find((c) => c.name === name),
+              id,
+            )
+          : "";
+      label.textContent = p.caption + (reason ? " · " + reason : "");
+    }
+  }
 }

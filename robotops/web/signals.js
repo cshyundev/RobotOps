@@ -5,7 +5,26 @@
 var Signals;
 (function (Signals) {
     const colors = appearance.traces;
-    const ids = ["signal", "signal2", "signal3"];
+    Signals.palette = (index) => colors[index % colors.length];
+    let pending = {};
+    let windows = {};
+    const columns = new Map();
+    // A column can be bound to several views. Preserve the integer origin for exact rows.
+    function cachedColumn(s, origin) {
+        const id = JSON.stringify([s.signal, s.axis, origin?.toString()]);
+        const old = columns.get(id);
+        if (old)
+            return old;
+        const result = column(s, origin);
+        columns.set(id, result);
+        return result;
+    }
+    function releaseColumns() {
+        const used = new Set([...charts.values()].flatMap((c) => c.columns()));
+        for (const [k, v] of columns)
+            if (!used.has(v))
+                columns.delete(k);
+    }
     const charts = new Map();
     const display = (key) => key.startsWith("capture_ts_ns.") ? key + " Δs" : key;
     const source = (key) => key.replace(/^(capture_ts_ns\..*) Δs$/, "$1");
@@ -55,6 +74,15 @@ var Signals;
         id;
         panel;
         spec = { series: [], scale: "shared" };
+        dispose() {
+            if (this.cache)
+                this.cache.width = this.cache.height = 0;
+            this.cache = null;
+            this.lines = [];
+        }
+        columns() {
+            return this.lines;
+        }
         channel;
         axis;
         value;
@@ -202,7 +230,8 @@ var Signals;
             const mixed = wide.some(Boolean) && !wide.every(Boolean);
             const independent = spec.scale === "independent" || mixed;
             const origin = !independent && wide[0] ? BigInt(wide[0][0][first.axis]) : undefined;
-            this.lines = spec.series.map((s) => column(s, origin));
+            this.lines = spec.series.map((s) => cachedColumn(s, origin));
+            releaseColumns();
             if (this.id === "signal")
                 plots = this.lines[0]?.data ?? [];
             const visible = this.lines.filter((_, j) => !spec.series[j].hidden);
@@ -256,7 +285,7 @@ var Signals;
             return Components.get(this.id, "trace", s.signal, s.axis);
         }
         color(j) {
-            return Components.color(this.style(j).color, colors[j]);
+            return Components.color(this.style(j).color, Signals.palette(j));
         }
         recolor() {
             this.cache = null;
@@ -265,8 +294,9 @@ var Signals;
                 .forEach((b, j) => (b.style.color = this.color(Math.floor(j / 2))));
             this.draw();
         }
-        draw() {
-            if (!this.panel.closest(".ws-pane"))
+        draw(force = false) {
+            if (!this.panel.closest(".ws-pane") ||
+                (!force && !Dock.inView(this.panel)))
                 return;
             const [ctx, w, h] = canvas(this.plot);
             const lines = this.lines;
@@ -300,14 +330,38 @@ var Signals;
                     c.lineWidth = this.style(j).width ?? 1.5;
                     c.beginPath();
                     let on = false;
-                    for (let k = first; k <= last; k++) {
-                        const v = line.data[k];
-                        if (v === null || !Number.isFinite(v)) {
-                            on = false;
-                            continue;
-                        }
-                        c[on ? "lineTo" : "moveTo"](x(k), y(v, j));
+                    // Keep first, extrema and last samples per pixel in temporal order.
+                    // Never draw across a missing sample.
+                    const point = (k) => {
+                        c[on ? "lineTo" : "moveTo"](x(k), y(line.data[k], j));
                         on = true;
+                    };
+                    const step = Math.max(1, Math.floor((last - first + 1) / Math.max(1, w - 32)));
+                    for (let k = first; k <= last;) {
+                        const end = Math.min(last + 1, k + step);
+                        while (k < end) {
+                            if (!Number.isFinite(line.data[k])) {
+                                on = false;
+                                k++;
+                                continue;
+                            }
+                            const start = k;
+                            let low = k, high = k;
+                            for (k++; k < end && Number.isFinite(line.data[k]); k++) {
+                                if (line.data[k] < line.data[low])
+                                    low = k;
+                                if (line.data[k] > line.data[high])
+                                    high = k;
+                            }
+                            point(start);
+                            const a = Math.min(low, high), b = Math.max(low, high);
+                            if (a > start && a < k - 1)
+                                point(a);
+                            if (b > a && b < k - 1)
+                                point(b);
+                            if (k - 1 > start)
+                                point(k - 1);
+                        }
                     }
                     c.stroke();
                     if (j === primary) {
@@ -370,7 +424,7 @@ var Signals;
             status.textContent =
                 chosen.length +
                     " / " +
-                    colors.length +
+                    choices.length +
                     ui(" selected · First trace is the reference");
             ok.disabled = chosen.length === 0;
         }
@@ -386,11 +440,6 @@ var Signals;
                 box.checked = !!pick;
                 box.onchange = () => {
                     if (box.checked) {
-                        if (chosen.length === colors.length) {
-                            box.checked = false;
-                            status.textContent = ui("Select up to 8 traces per chart.");
-                            return;
-                        }
                         chosen.push(c);
                     }
                     else
@@ -434,34 +483,94 @@ var Signals;
         populate();
         dialog.showModal();
     }
+    let template;
     function init() {
-        for (const id of ids) {
-            const panel = id === "signal"
-                ? $("signalPanel")
-                : $("signalPanel").cloneNode(true);
-            if (id !== "signal") {
-                panel.id = id + "Panel";
-                panel
-                    .querySelectorAll("[id]")
-                    .forEach((node) => node.removeAttribute("id"));
-            }
-            charts.set(id, new Chart(id, panel));
-        }
+        template = $("signalPanel").cloneNode(true);
+        template.querySelectorAll("[id]").forEach((n) => n.removeAttribute("id"));
+        charts.set("signal", new Chart("signal", $("signalPanel")));
     }
     Signals.init = init;
-    function panels() {
-        return {
-            signal2: charts.get("signal2").panel,
-            signal3: charts.get("signal3").panel,
-        };
+    function panel(id) {
+        const known = charts.get(id);
+        if (known)
+            return known.panel;
+        const node = template.cloneNode(true);
+        node.id = id + "Panel";
+        const chart = new Chart(id, node);
+        charts.set(id, chart);
+        chart.configure(keys, Dock.ordinal(id) % Math.max(1, keys.length));
+        if (pending[id])
+            chart.set(pending[id]);
+        chart.range(windows[id]);
+        delete windows[id];
+        delete pending[id];
+        return node;
     }
-    Signals.panels = panels;
+    Signals.panel = panel;
+    function retain(ids) {
+        const keep = new Set(ids);
+        for (const [id, c] of charts) {
+            if (id === "signal" || keep.has(id))
+                continue;
+            if (c.spec.series.length)
+                pending[id] = c.spec;
+            if (c.window)
+                windows[id] = c.window;
+            c.dispose();
+            charts.delete(id);
+            c.panel.remove();
+        }
+        releaseColumns();
+    }
+    Signals.retain = retain;
+    function remove(id) {
+        if (id !== "signal") {
+            charts.get(id)?.dispose();
+            charts.delete(id);
+        }
+        delete pending[id];
+        delete windows[id];
+        releaseColumns();
+    }
+    Signals.remove = remove;
+    function copy(id, from) {
+        delete pending[id];
+        delete windows[id];
+        if (id === "signal") {
+            const c = charts.get("signal");
+            const src = from ? charts.get(from) : undefined;
+            if (src)
+                c.set(structuredClone(src.spec));
+            else
+                c.configure(keys, 0);
+            c.range(src?.window);
+            return;
+        }
+        if (!from)
+            return;
+        const c = charts.get(from);
+        if (!c)
+            return;
+        pending[id] = structuredClone(c.spec);
+        if (c.window)
+            windows[id] = { ...c.window };
+    }
+    Signals.copy = copy;
     function ranges() {
-        return Object.fromEntries([...charts].filter(([, c]) => c.window).map(([id, c]) => [id, c.window]));
+        return {
+            ...windows,
+            ...Object.fromEntries([...charts]
+                .filter(([, c]) => c.window)
+                .map(([id, c]) => [id, c.window])),
+        };
     }
     Signals.ranges = ranges;
     function restoreRanges(values = {}) {
-        charts.forEach((c, id) => c.range(values[id]));
+        windows = { ...values };
+        charts.forEach((c, id) => {
+            c.range(values[id]);
+            delete windows[id];
+        });
     }
     Signals.restoreRanges = restoreRanges;
     function dimensions() {
@@ -470,56 +579,74 @@ var Signals;
     }
     Signals.dimensions = dimensions;
     function settings() {
-        return Object.fromEntries([...charts]
-            .filter(([, c]) => c.spec.series.length)
-            .map(([id, c]) => [id, c.spec]));
+        return {
+            ...pending,
+            ...Object.fromEntries([...charts]
+                .filter(([, c]) => c.spec.series.length)
+                .map(([id, c]) => [id, c.spec])),
+        };
     }
     Signals.settings = settings;
-    const storageKey = () => "robotops.graphs:" + current().id;
+    const storageKey = () => "robotops.graphs:" +
+        (current().view_info
+            ? JSON.stringify([remoteMachine, current().id, current().revision])
+            : current().id);
+    function fromTab(fallback) {
+        try {
+            const saved = sessionStorage.getItem(storageKey());
+            if (saved) {
+                restore(JSON.parse(saved));
+                return;
+            }
+        }
+        catch {
+            /* stale tab settings */
+        }
+        restore(fallback);
+    }
+    Signals.fromTab = fromTab;
+    function saveTab() {
+        try {
+            sessionStorage.setItem(storageKey(), JSON.stringify(settings()));
+        }
+        catch {
+            /* optional */
+        }
+    }
+    Signals.saveTab = saveTab;
     function changed() {
         Preferences.sync();
         if (Live.temporary())
             return;
-        if (location.pathname.endsWith("/workspace"))
+        if (current().workspace)
             document.dispatchEvent(new Event("signal-settings"));
         else
-            try {
-                sessionStorage.setItem(storageKey(), JSON.stringify(settings()));
-            }
-            catch {
-                /* tab only */
-            }
+            saveTab();
     }
     let keys = [];
     function load(sorted) {
+        retain([]);
+        pending = {};
+        columns.clear();
         keys = sorted;
         restoreRanges();
-        ids.forEach((id, index) => charts.get(id).configure(keys, index));
-        if (!location.pathname.endsWith("/workspace")) {
-            try {
-                const saved = sessionStorage.getItem(storageKey());
-                if (saved)
-                    restore(JSON.parse(saved));
-                return;
-            }
-            catch {
-                restore({});
-            }
-        }
+        charts.get("signal").configure(keys, 0);
+        if (!location.pathname.endsWith("/workspace"))
+            fromTab({});
     }
     Signals.load = load;
     function restore(config, signal, axis = 0) {
-        ids.forEach((id, index) => {
-            const chart = charts.get(id);
+        pending = { ...config };
+        charts.forEach((chart, id) => {
+            delete pending[id];
+            const index = Dock.ordinal(id);
             const spec = config[id] ??
                 (id === "signal" && signal
                     ? { series: [{ signal, axis }], scale: "shared" }
                     : null);
             if (!spec)
-                chart.configure(keys, index);
-            else if (!spec.series.length ||
-                spec.series.length > colors.length ||
-                spec.series.every((s) => s.hidden))
+                chart.configure(keys, index % Math.max(1, keys.length));
+            else if (!spec.series.length || spec.series.every((s) => s.hidden))
                 throw Error(ui("Invalid signal settings"));
             else if (JSON.stringify(spec) !== JSON.stringify(chart.spec) ||
                 chart.panel.querySelector("select").options.length !== keys.length) {
@@ -534,9 +661,9 @@ var Signals;
             c.recolor();
     }
     Signals.recolor = recolor;
-    function draw() {
+    function draw(force = false) {
         for (const c of charts.values())
-            c.draw();
+            c.draw(force);
     }
     Signals.draw = draw;
 })(Signals || (Signals = {}));

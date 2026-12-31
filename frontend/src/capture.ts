@@ -12,8 +12,8 @@ namespace Capture {
     if (!panes.length) throw Error("Panel not visible");
     const needsPhotos = panes.some(
       (p) =>
-        p.dataset.panel === "image" ||
-        ((p.dataset.panel === "scene" || p.dataset.panel === "scene2") &&
+        Dock.isImage(p.dataset.panel!) ||
+        (Dock.isScene(p.dataset.panel!) &&
           lenses.some(
             (l) =>
               lensMode(p.dataset.panel as Components.Scene, l.spec.name) ===
@@ -32,8 +32,9 @@ namespace Capture {
     check();
     if (needsPhotos && photos.some((p) => !p.im.naturalWidth || p.frame !== i))
       throw Error("Missing camera frame");
-    graph();
-    render();
+    Signals.draw(true);
+    Images.draw(true);
+    render(true);
     const area = (
       q.panel === "board" ? board : panes[0]
     ).getBoundingClientRect();
@@ -85,11 +86,14 @@ namespace Capture {
       let drawn = false,
         label = key;
       if (key === "image") {
-        for (const photo of photos) {
+        for (const photo of photos.filter((p) => Images.primary(p.name))) {
           drawn = draw(photo.im, true) || drawn;
           if (!photo.canvas.hidden) draw(photo.canvas, true);
         }
-        label = photos.map((p) => p.name).join(" · ");
+        label = photos
+          .filter((p) => Images.primary(p.name))
+          .map((p) => p.name)
+          .join(" · ");
         const layer = Derived.layer();
         const prediction =
           pane.querySelector<HTMLImageElement>("#derivedImage");
@@ -101,14 +105,22 @@ namespace Capture {
             label += " · " + layer.info.operator.title;
           ctx.restore();
         }
-      } else if ((key === "scene" || key === "scene2") && scene) {
+      } else if (Dock.isImage(key)) {
+        drawn = draw(
+          pane.querySelector<HTMLCanvasElement>(".camera-pixels")!,
+          true,
+        );
+        const overlay = pane.querySelector<HTMLCanvasElement>(".reproject")!;
+        if (!overlay.hidden) draw(overlay, true);
+        label = Images.settings()[key as Dock.ExtraImage] ?? key;
+      } else if (Dock.isScene(key) && scene) {
         drawn = draw(pane.querySelector<HTMLCanvasElement>("canvas")!);
         label =
           "3D · " +
           Object.keys(current().paths)
             .filter(
               (name) =>
-                (key === "scene2" || Live.visible(name)) &&
+                (key !== "scene" || Live.visible(name)) &&
                 Components.get(key, "path", name).visible !== false,
             )
             .join(" · ");

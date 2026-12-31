@@ -11,6 +11,7 @@ namespace Workspace {
     camera?: string | null;
     signal?: string | null;
     charts?: Signals.Settings;
+    images?: Images.Bindings;
     styles?: Components.Style[];
     stream?: string | null;
     reference?: number;
@@ -1238,6 +1239,7 @@ namespace Workspace {
       signal: primary?.signal ?? null,
       axis: primary?.axis ?? 0,
       charts,
+      images: Images.settings(),
       styles: Components.settings(),
     };
   }
@@ -1281,6 +1283,7 @@ namespace Workspace {
         signal: settings.signal ?? null,
         axis: settings.axis,
         charts: settings.charts ?? {},
+        images: settings.images ?? {},
         styles: settings.styles ?? [],
         stream: settings.stream ?? null,
         reference: settings.reference ?? 0,
@@ -1318,6 +1321,7 @@ namespace Workspace {
     if (rebuild) paint();
     if (!apply) return;
     Preferences.collapse();
+    Images.restore(l.images);
     Components.patch(l.styles ?? [], true);
     track?.restore(l.stream, l.reference);
     const camera = l.camera || $("camera").options[0]?.value;
@@ -1383,7 +1387,7 @@ namespace Workspace {
       active.tree,
       panels,
       stash,
-      (tree) => void commit(tree),
+      (tree) => void commit(tree, currentLayout()),
       follow,
     );
   }

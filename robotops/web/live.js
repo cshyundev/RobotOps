@@ -4,6 +4,7 @@
 var Live;
 (function (Live) {
     let surface;
+    Live.choices = () => surface?.available ?? [];
     const workspace = location.pathname.endsWith("/workspace");
     const layers = new Map();
     Live.visible = (name) => layers.get(name)?.visible !== false;
@@ -41,6 +42,7 @@ var Live;
             space: $("lensSpace").value,
             ...controls(),
             layers: Object.fromEntries(layers),
+            images: Images.settings(),
             styles: Components.settings(),
         };
     }
@@ -109,7 +111,10 @@ var Live;
                 : null,
             time_bounds: ep.clock === "index" || !clockOK ? null : [ep.t[0], ep.t[n - 1]],
             display: settings(),
-            available: surface.available,
+            available: [
+                ...new Set([...surface.available, ...Dock.leaves(surface.tree())]),
+            ],
+            repeatable: surface.available.filter((id) => Dock.isImage(id) || Dock.isSignal(id) || Dock.isScene(id)),
             layout: surface.layout?.(),
             can_apply: workspace,
             signals: Signals.dimensions(),
@@ -125,6 +130,7 @@ var Live;
             spec: ep.view_info
                 ? {
                     ...ep.view_info.spec,
+                    images: Images.settings(),
                     styles: Components.settings(),
                     tree: surface.tree(),
                     charts: Signals.settings(),
@@ -198,22 +204,25 @@ var Live;
         if (d.tree) {
             const ids = Dock.leaves(d.tree);
             if (new Set(ids).size !== ids.length ||
-                ids.some((id) => !surface.available.includes(id)))
+                ids.some((id) => !Dock.supports(surface.available, id)))
                 throw Error("Duplicate or unavailable panel");
         }
         if (d.camera !== undefined &&
             ![...$("camera").options].some((o) => o.value === d.camera))
             throw Error("Unknown camera");
+        if (d.images &&
+            Object.values(d.images).some((name) => !name || !current().cameras.includes(name)))
+            throw Error("Unknown image camera");
         if (d.charts) {
             const dimensions = Signals.dimensions();
             for (const chart of Object.values(d.charts))
-                for (const item of chart.series)
+                for (const item of chart?.series ?? [])
                     if (!Object.hasOwn(dimensions, item.signal) ||
                         item.axis >= dimensions[item.signal])
                         throw Error("Unknown signal or axis");
         }
         for (const r of Object.values(d.ranges ?? {}))
-            if (r.last >= n)
+            if (r && r.last >= n)
                 throw Error("Chart range outside recording");
         for (const key of Object.keys(d.layers ?? {}))
             if (!Object.hasOwn(current().paths, key))
@@ -226,8 +235,16 @@ var Live;
             throw Error("Unknown frustum space");
     }
     function display(d, restore = false) {
+        // Remove temporary panels first. Otherwise they repopulate their bindings
+        // while the previous snapshot is being restored.
+        if (restore &&
+            d.tree &&
+            JSON.stringify(d.tree) !== JSON.stringify(surface.tree()))
+            surface.update(d.tree);
         if (d.styles)
             Components.patch(d.styles, restore);
+        if (d.images)
+            Images.restore(restore ? d.images : { ...Images.settings(), ...d.images });
         if (restore)
             layers.clear();
         for (const [name, value] of Object.entries(d.layers ?? {})) {
@@ -259,8 +276,7 @@ var Live;
         yaw = d.yaw ?? yaw;
         pitch = d.pitch ?? pitch;
         zoom = d.zoom ?? zoom;
-        if (d.tree &&
-            (!restore || JSON.stringify(d.tree) !== JSON.stringify(surface.tree())))
+        if (!restore && d.tree)
             surface.update(d.tree);
         Components.refresh();
         Preferences.sync();
@@ -569,6 +585,7 @@ var Live;
             return;
         const first = stack[0];
         if (first) {
+            Images.restore(first.display.images);
             Components.patch(first.display.styles, true);
             toggles(first.display);
             configure(first.playback.speed, first.playback.loop);
