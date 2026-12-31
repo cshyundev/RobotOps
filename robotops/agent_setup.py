@@ -15,6 +15,9 @@ START = "<!-- robotops:start -->"
 END = "<!-- robotops:end -->"
 BLOCK = f"""{START}
 ## RobotOps
+Start with `robotctl project context --path .` or MCP `workspace_query` project-context by title.
+Resolve ambiguity by name or folder. Never ask for internal IDs or Git URLs.
+Only on request create with `robotctl project create --path .` or `--name NAME`.
 Local `robotctl workspace ACTION --file -` or stdio MCP `workspace_query` with
 `{{"action":"ACTION","request":{{}}}}`. Use CLI settings if the owner is unclear,
 list for missing IDs, schema for unknown fields. Avoid repeated full reads.

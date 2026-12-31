@@ -13,6 +13,7 @@ POSITIONALS = {
     "assistant": [],
     "artifact": [],
     "workspace": [],
+    "project": [],
     "release": [],
     "notifications": [],
     "machine": [],
@@ -127,6 +128,10 @@ def _scope_options(p, name):
         options(p)
     if name == "assistant":
         from .assistant import options
+
+        options(p)
+    if name == "project":
+        from .cli_project import options
 
         options(p)
     if name == "agent":

@@ -73,6 +73,12 @@ def handle_post(handler, dynamic):
         if action.startswith("local/"):
             if machine is not None:
                 return handler.send({}, code=403)
+            if action.startswith("local/project-"):
+                return handler.send(
+                    handler.server.project_selections.execute(
+                        action.removeprefix("local/project-"), body
+                    )
+                )
             if action == "local/folder-submit":
                 return handler.send(handler.server.folder_reviews.submit(body))
             from .local_settings import execute

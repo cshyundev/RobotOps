@@ -21,8 +21,10 @@ class ViewerServer(ThreadingHTTPServer):
         self.peer = peer
         if not peer:
             from .folder_picker import Reviews
+            from .project_picker import Selections
 
             self.folder_reviews = Reviews()
+            self.project_selections = Selections()
         self.prefix = "/" if peer else "/s/" + secrets.token_hex(32) + "/"
         super().__init__(("127.0.0.1", port), handler)
 

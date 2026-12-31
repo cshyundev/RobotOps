@@ -622,7 +622,25 @@ class Store:
         return self.write("recent", q.release, q.model_dump(), update=True)
 
     def project(self, q):
-        return self.write("project", q.project, q.model_dump())
+        from secrets import token_hex
+
+        key = q.project or "prj_" + token_hex(10)
+        return self.write("project", key, dict(q.model_dump(), project=key))
+
+    def project_list(self, q):
+        from .projects import summary
+
+        return [summary(p) for p in self.all("project")]
+
+    def project_context(self, q):
+        from .projects import context, select
+
+        return context(self, select(self, q.project), q.limit)
+
+    def project_update(self, q):
+        from .projects import update
+
+        return update(self, q)
 
     def link(self, q):
         self.get("project", q.project)
@@ -839,6 +857,7 @@ def _dispatch(action, q, web):
         action
         in {
             "project",
+            "project-update",
             "select",
             "link",
             "run",

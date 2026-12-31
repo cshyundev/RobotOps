@@ -195,6 +195,10 @@ def _dispatch(a, parser, commands):
                 },
             )
         )
+    elif c == "project":
+        from .cli_project import execute
+
+        show(execute(a))
     elif c == "agent":
         from .agent_setup import execute
 

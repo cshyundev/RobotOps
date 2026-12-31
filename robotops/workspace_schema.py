@@ -363,10 +363,29 @@ class Preference(Selection):
 
 
 class Project(Request):
-    project: Id
+    project: Id | None = None
     title: Title
     repositories: list[Title] = Field(default_factory=list, max_length=64)
     goal: str = Field(default="", max_length=4096)
+
+
+class ProjectContext(Request):
+    """Compact registered evidence by project key or unambiguous title."""
+
+    project: Title
+    limit: int = Field(default=5, ge=1, le=20)
+
+
+class ProjectUpdate(Request):
+    project: Id
+    action: Literal["rename", "archive", "restore"]
+    title: Title | None = None
+
+    @model_validator(mode="after")
+    def check_title(self):
+        if (self.action == "rename") != (self.title is not None):
+            raise ValueError("Only rename takes a title")
+        return self
 
 
 class Link(Release):
@@ -678,6 +697,9 @@ ACTIONS = {
     "select": Preference,
     "settings": Overview,
     "project": Project,
+    "project-list": Overview,
+    "project-context": ProjectContext,
+    "project-update": ProjectUpdate,
     "link": Link,
     "run": Run,
     "lineage": Lineage,
@@ -692,6 +714,8 @@ READ = frozenset(
         *OPERATOR_READ,
         *VIEW_READ,
         "list",
+        "project-list",
+        "project-context",
         "viewer-state",
         "usage-summary",
         "usage-history",
@@ -726,6 +750,7 @@ WEB = (
         "select",
         "settings",
         "project",
+        "project-update",
         "link",
         "run",
     }

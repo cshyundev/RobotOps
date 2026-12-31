@@ -89,7 +89,11 @@ def inventory():
         # Store descriptors and lineage only, never arrays, HTML, job logs or file contents.
         return dict(
             project=[
-                dict(project=p["project"], title=p["title"])
+                {
+                    field: p[field]
+                    for field in ("project", "title", "archived")
+                    if field in p
+                }
                 for p in overview["project"]
             ],
             dataset=overview["dataset"],

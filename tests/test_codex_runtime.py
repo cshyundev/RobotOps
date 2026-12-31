@@ -88,6 +88,16 @@ def test_scoped_tools(chat):
     assert all("owner" not in row for row in page["items"])
 
 
+def test_exact_project_title_returns_local_evidence_only(chat):
+    project = workspace.execute(
+        "project", dict(title="Arm", repositories=["private metadata"])
+    )
+    assert "context" not in json.loads(chat.call("search", dict(kind="project")))
+    reply = json.loads(chat.call("search", dict(kind="project", query="arm")))
+    assert reply["context"]["project"] == project["project"]
+    assert "private metadata" not in str(reply)
+
+
 def test_direct_folder_review_and_registration(chat):
     folder = Path.home() / "Datasets" / "Trial"
     folder.mkdir(parents=True)

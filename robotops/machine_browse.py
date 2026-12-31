@@ -29,10 +29,12 @@ def _local(store, kind):
     return dict(dataset=store.all("dataset"), release=list(heads.values()))
 
 
-def _rows(doc, kind, sources):
+def _rows(doc, kind, sources, archived=False):
     if kind == "project":
         counts = Counter(run["project"] for run in doc["run"])
         for p in doc["project"]:
+            if p.get("archived", False) != archived:
+                continue
             yield dict(
                 id=p["project"],
                 title=p["title"],
@@ -68,6 +70,7 @@ def browse(q, connected):
         machines = []
         items = []
         total = 0
+        has_archived = False
         profiles = [
             dict(machine="local", owner=local, enabled=True),
             *store.all("machine"),
@@ -98,7 +101,9 @@ def browse(q, connected):
                 scope["synced"] = doc["synced"]
             else:
                 doc = _local(store, q.kind)
-            for row in _rows(doc, q.kind, q.sources):
+            if q.kind == "project" and (not q.machine or name == q.machine):
+                has_archived |= any(p.get("archived", False) for p in doc["project"])
+            for row in _rows(doc, q.kind, q.sources, q.archived):
                 scope["count"] += 1
                 terms = [
                     name,
@@ -115,6 +120,9 @@ def browse(q, connected):
                 if q.offset <= total < q.offset + q.limit:
                     items.append(dict(machine=name, owner=owner, cached=remote, **row))
                 total += 1
-        return dict(kind=q.kind, machines=machines, total=total, items=items)
+        result = dict(kind=q.kind, machines=machines, total=total, items=items)
+        if has_archived:
+            result["has_archived"] = True
+        return result
 
     return workspace.transact(read)

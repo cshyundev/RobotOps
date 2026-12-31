@@ -33,6 +33,7 @@ GROUPS = {
         "preferences": "Change language or legacy display defaults. Use viewer patch for components",
     },
     "Data management": {
+        "project": "Create, find and manage projects by working folder or name",
         "artifact": "Manage central artifacts and provenance",
         "loader": "Register and validate versioned dataset adapters",
         "viewer": "Inspect and temporarily control an open local Viewer",
@@ -96,6 +97,7 @@ NOTES = {
     "assistant": "robotctl assistant list --provider codex · robotctl assistant select --provider codex --model ID --effort LEVEL · robotctl assistant propose --file - · robotctl assistant reset",
     "usage": "robotctl usage summary --days 7 · robotctl usage history --limit 5 · robotctl usage import --format openai --file events.jsonl · robotctl usage configure --tracking off",
     "machine": 'robotctl machine schema · robotctl machine list · robotctl machine browse --json \'{"kind":"dataset"}\' · robotctl machine inventory',
+    "project": "robotctl project create --path . · robotctl project create --name SLAM · robotctl project context · robotctl project attach --path ../tools",
     "artifact": "robotctl artifact schema · robotctl artifact search · robotctl artifact gc --dry-run",
     "release": "robotctl release create --file recipe.json --ttl 7d · robotctl release cleanup --dry-run · robotctl release delete-plan train@r1",
     "workspace": "robotctl workspace operators · robotctl workspace op-plan --file - · robotctl workspace schema · robotctl workspace list · robotctl workspace viewer-state · robotctl workspace tasks · robotctl workspace cancel-task --file task.json · robotctl workspace register --file dataset.json",

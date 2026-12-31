@@ -13,8 +13,12 @@ from . import workspace
 _picker = Lock()
 
 
-def _choose():
-    prompt = "Select a dataset folder to register and index in RobotOps"
+def _choose(*, project=False):
+    prompt = (
+        "Choose a working folder to link to a RobotOps project"
+        if project
+        else "Select a dataset folder to register and index in RobotOps"
+    )
     if sys.platform == "darwin":
         command = [
             "/usr/bin/osascript",
@@ -33,7 +37,7 @@ def _choose():
         result = subprocess.run(command, capture_output=True, timeout=180, check=False)
     except (OSError, subprocess.TimeoutExpired):
         raise ValueError(
-            "Folder picker unavailable. Use workspace register on the source machine."
+            "Folder picker unavailable. Use the CLI on the source machine."
         ) from None
     if result.returncode:
         if b"(-128)" in result.stderr or (result.returncode == 1 and not result.stderr):
@@ -41,7 +45,7 @@ def _choose():
         raise ValueError("Could not open a folder on the local desktop.")
     value = result.stdout.decode().removesuffix("\n")
     if not value or any(ord(c) < 32 for c in value):
-        raise ValueError("Select a single dataset folder")
+        raise ValueError("Select a single folder")
     return Path(value)
 
 
@@ -96,13 +100,17 @@ def _selection(folder):
     return dict(dataset=f"{slug}-{suffix}", title=folder.name[:160], path=str(folder))
 
 
-def register():
+def choose(*, project=False):
     if not _picker.acquire(blocking=False):
         raise ValueError("A folder registration is already in progress")
     try:
-        folder = _choose()
+        return _choose(project=True) if project else _choose()
     finally:
         _picker.release()
+
+
+def register():
+    folder = choose()
     return workspace.execute("register", _selection(folder)) if folder else None
 
 

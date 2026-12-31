@@ -51,11 +51,14 @@ class Browse(Request):
     machine: Id | None = None
     query: str = Field(default="", max_length=256)
     sources: bool = False
+    archived: bool = False
     offset: Row = 0
     limit: int = Field(default=50, ge=1, le=200)
 
     @model_validator(mode="after")
     def sources_only(self):
+        if self.archived and self.kind != "project":
+            raise ValueError("archived requires project")
         if self.sources and self.kind != "dataset":
             raise ValueError("sources requires dataset")
         return self
