@@ -5,7 +5,7 @@ RobotOps runs with the OS permissions of the person launching it. Use a dedicate
 ## Upgrade from 0.36
 
 1. Check the active home, running workers and queued jobs on each side. Let old workers finish with their recorded code. Keep that checkout available for pending jobs. Changing the source can invalidate a queued job's source fingerprint.
-2. Close old viewers and disconnect peers. Upgrade both the client and peer to 0.53.0 before reconnecting. Protocol 2 requires matching versions. Check both with `robotctl --version`. Keep the original home, profiles and evidence. Existing v1 receipt files can be verified in place.
+2. Close old viewers and disconnect peers. Upgrade both the client and peer to 0.54.0 before reconnecting. Protocol 2 requires matching versions. Check both with `robotctl --version`. Keep the original home, profiles and evidence. Existing v1 receipt files can be verified in place.
 3. Reopen the viewer with its newly printed URL. Old bookmarks and bare paths no longer work. If an address is disclosed, stop the owning viewer and start a new one. Do not forward the browser port, put it behind a public proxy or paste the session URL into chat, logs or tickets.
 4. For optional metadata publication, follow [job lineage](lineage.md). Supply the matching destination and token only to the publishing command. A token exposed outside that process should be revoked at the registry.
 

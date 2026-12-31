@@ -249,6 +249,44 @@ def test_chart_layout_contract(ws):
     assert item["charts"]["signal"]["scale"] == "shared"
 
 
+def test_dynamic_layout_round_trip_and_invalid_ids(ws):
+    from robotops.workspace_schema import Chart
+
+    _, eid = ws
+    form = dict(release="cup@r1", episode=eid, name="Analysis")
+    original = execute("layout", dict(form, previous=0, tree="signal"))
+    tree = "signal"
+    for index in range(2, 14):
+        tree = dict(direction="x", ratio=0.5, first=tree, second=f"signal{index}")
+    charts = {"signal13": dict(series=[dict(signal="reward")])}
+    saved = execute("layout", dict(form, previous=1, tree=tree, charts=charts))
+    assert (
+        saved["tree"] == tree
+        and saved["charts"]["signal13"]["series"][0]["signal"] == "reward"
+    )
+    assert execute("restore", dict(form, revision=1)) == original
+    for bad in [
+        "signal0",
+        "signal1",
+        "scene01",
+        "scene-1",
+        "image2.foo",
+        "__proto__",
+        "signal2\n",
+    ]:
+        with pytest.raises(ValueError):
+            execute("layout", dict(form, previous=2, tree=bad))
+    with pytest.raises(ValueError, match="Unknown image camera"):
+        execute(
+            "layout",
+            dict(form, previous=2, tree="image8", images={"image8": "missing"}),
+        )
+    assert (
+        len(Chart(series=[dict(signal="joint", axis=n) for n in range(19)]).series)
+        == 19
+    )
+
+
 def test_warm_interactive_reads_preserve_strict_verification(ws, monkeypatch):
     from robotops import data
 

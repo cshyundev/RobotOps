@@ -58,6 +58,12 @@ def _layout_fields(ep):
     )
     targets = {
         "cloud": clouds,
+        "layer": ({"robot"} if ep.robot else set())
+        | {
+            "stream:" + k
+            for k, v in streams.items()
+            if v.spec.type in ("gaussians", "mesh", "pose", "bbox3d")
+        },
         "path": frozenset(ep.paths),
         "hand": {
             name
@@ -569,13 +575,16 @@ class Store:
         if q.signal is not None:
             traces.add((q.signal, q.axis))
         if (
-            q.styles
+            q.images
+            or q.styles
             or traces
             or q.camera is not None
             or q.stream is not None
             or q.reference
         ):
             length, cameras, streams, axes, targets = self.layout_fields(q)
+            if not cameras.issuperset(q.images.values()):
+                raise ValueError("Unknown image camera")
             check_styles(q.styles, cameras, axes, targets)
             if (
                 q.stream is not None and q.stream not in streams

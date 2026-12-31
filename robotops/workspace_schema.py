@@ -17,18 +17,41 @@ Id = Annotated[str, Field(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$")]
 Ref = Annotated[str, Field(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}@r[1-9][0-9]*$")]
 Title = Annotated[str, Field(min_length=1, max_length=160, pattern=r"\S")]
 Row = Annotated[int, Field(ge=0)]
-Panel = Literal[
-    "image",
-    "scene",
-    "scene2",
-    "signal",
-    "signal2",
-    "signal3",
-    "checks",
-    "notes",
-    "values",
-    "streams",
+# Existing unnumbered IDs denote the first view of each type. The suffix is
+# an identity, never a count or an array index. Sparse IDs need no placeholders.
+_SUFFIX = r"(?:[2-9]|[1-9][0-9]+)"
+ViewId = Annotated[
+    str, Field(pattern=rf"^(?:scene|signal|image){_SUFFIX}?$", max_length=64)
 ]
+ChartId = Annotated[str, Field(pattern=rf"^signal{_SUFFIX}?$", max_length=64)]
+ExtraImage = Annotated[str, Field(pattern=rf"^image{_SUFFIX}$", max_length=64)]
+ImageBindings = dict[ExtraImage, str]
+Panel = ViewId | Literal["checks", "notes", "values", "streams"]
+
+
+def panel_kind(panel):
+    return (
+        panel.rstrip("0123456789")
+        if panel.startswith(("scene", "image", "signal"))
+        else panel
+    )
+
+
+def check_tree(node, depth=0, seen=None):
+    if node is None:
+        return
+    if seen is None:
+        seen = set()
+    if isinstance(node, str):
+        if node in seen:
+            raise ValueError("Duplicate panel. A panel may appear once per view")
+        seen.add(node)
+    else:
+        # Bound recursion on untrusted payloads, independent of panel count.
+        if depth >= 32:
+            raise ValueError("Too many splits")
+        check_tree(node.first, depth + 1, seen)
+        check_tree(node.second, depth + 1, seen)
 
 
 class Request(BaseModel):
@@ -104,9 +127,7 @@ class Viewport(Request):
     overlay: bool = True
     skeleton: bool = True
     notes: Literal["all", "subtask", "caption"] = "all"
-    ranges: dict[Literal["signal", "signal2", "signal3"], PlotRange] = Field(
-        default_factory=dict
-    )
+    ranges: dict[ChartId, PlotRange] = Field(default_factory=dict)
 
 
 class RememberView(Request):
@@ -207,7 +228,7 @@ class Trace(Request):
 
 
 class Chart(Request):
-    series: list[Trace] = Field(min_length=1, max_length=8)
+    series: list[Trace] = Field(min_length=1)
     scale: Literal["shared", "independent"] = "shared"
 
     @model_validator(mode="after")
@@ -225,8 +246,10 @@ RGB = Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")]
 class ComponentStyle(Request):
     """One sparse override on a named component in one panel."""
 
-    panel: Literal["scene", "scene2", "image", "signal", "signal2", "signal3"]
-    kind: Literal["world", "cloud", "path", "skeleton", "hand", "camera", "trace"]
+    panel: ViewId
+    kind: Literal[
+        "world", "cloud", "path", "skeleton", "hand", "camera", "trace", "layer"
+    ]
     name: str = Field(default="", max_length=512)
     axis: Row = 0
     visible: bool | None = None
@@ -255,10 +278,10 @@ class ComponentStyle(Request):
 
     @model_validator(mode="after")
     def compatible(self):
-        spatial = self.panel in ("scene", "scene2")
+        spatial = panel_kind(self.panel) == "scene"
         allowed = {
             "world": {"up", "grid", "axes", "origin"}
-            | ({"yaw", "pitch", "zoom"} if self.panel == "scene2" else set()),
+            | ({"yaw", "pitch", "zoom"} if self.panel != "scene" else set()),
             "cloud": {"visible", "size", "color", "opacity"},
             "path": {"visible", "color", "point", "size", "width", "trail"},
             "hand": {"visible", "color", "point", "size"},
@@ -267,10 +290,11 @@ class ComponentStyle(Request):
             if spatial
             else {"overlay", "skeleton", "trail"},
             "trace": {"color", "width"},
+            "layer": {"visible"},
         }[self.kind]
         if (
             (self.panel.startswith("signal") != (self.kind == "trace"))
-            or (self.panel == "image" and self.kind != "camera")
+            or (panel_kind(self.panel) == "image" and self.kind != "camera")
             or ((self.kind == "world") != (self.name == ""))
             or (self.axis and self.kind != "trace")
         ):
@@ -305,10 +329,9 @@ class Layout(Selection):
     stream: str | None = None
     reference: Row = 0
     tree: Split | Panel
+    images: ImageBindings = Field(default_factory=dict)
     styles: Styles = Field(default_factory=list)
-    charts: dict[Literal["signal", "signal2", "signal3"], Chart] = Field(
-        default_factory=dict
-    )
+    charts: dict[ChartId, Chart] = Field(default_factory=dict)
     signal: str | None = None
     camera: str | None = None
     axis: Row = 0
@@ -324,20 +347,7 @@ class Layout(Selection):
             ):
                 raise ValueError("Primary signal and chart disagree")
             self.signal, self.axis = primary.signal, primary.axis
-        leaves = set()
-
-        def walk(node, depth):
-            if isinstance(node, str):
-                if node in leaves:
-                    raise ValueError("A panel may appear once per view")
-                leaves.add(node)
-            else:
-                if depth >= 7:
-                    raise ValueError("Too many splits")
-                walk(node.first, depth + 1)
-                walk(node.second, depth + 1)
-
-        walk(self.tree, 0)
+        check_tree(self.tree)
         return self
 
 
@@ -537,31 +547,16 @@ class ViewSpec(Request):
     version: Literal[1] = 1
     sources: list[Binding] = Field(min_length=1, max_length=8)
     tree: Branch | Leaf | None = None
+    images: ImageBindings = Field(default_factory=dict)
     styles: Styles = Field(default_factory=list)
-    charts: dict[Literal["signal", "signal2", "signal3"], Chart] = Field(
-        default_factory=dict
-    )
+    charts: dict[ChartId, Chart] = Field(default_factory=dict)
     camera: str | None = None
 
     @model_validator(mode="after")
     def distinct(self):
         if len({s.alias for s in self.sources}) != len(self.sources):
             raise ValueError("Use unique source aliases")
-        seen = set()
-
-        def visit(t, depth):
-            if isinstance(t, str):
-                if t in seen:
-                    raise ValueError("Duplicate panel")
-                seen.add(t)
-            else:
-                if depth >= 12:
-                    raise ValueError("Too many splits")
-                visit(t.first, depth + 1)
-                visit(t.second, depth + 1)
-
-        if self.tree is not None:
-            visit(self.tree, 0)
+        check_tree(self.tree)
         return self
 
 

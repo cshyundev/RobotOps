@@ -7,6 +7,8 @@ from pydantic import Field, model_validator
 from .workspace_schema import (
     Branch,
     Chart,
+    ChartId,
+    ImageBindings,
     Leaf,
     PlotRange,
     Request,
@@ -14,6 +16,7 @@ from .workspace_schema import (
     Styles,
     TaskId,
     ViewSpec,
+    check_tree,
 )
 
 Action = Literal[
@@ -29,7 +32,6 @@ Action = Literal[
     "undo",
     "capture",
 ]
-ChartId = Literal["signal", "signal2", "signal3"]
 
 
 class Seek(Request):
@@ -69,6 +71,7 @@ class Layer(Request):
 
 
 class Patch(Request):
+    images: ImageBindings | None = None
     styles: Styles | None = None
     tree: Branch | Leaf | None = None
     camera: str | None = None
@@ -84,6 +87,11 @@ class Patch(Request):
     overlay: bool | None = None
     skeleton: bool | None = None
     trail: Literal["0", "30", "90", "all"] | None = None
+
+    @model_validator(mode="after")
+    def verify_tree(self):
+        check_tree(self.tree)
+        return self
 
 
 class Capture(Request):

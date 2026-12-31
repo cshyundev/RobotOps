@@ -10,7 +10,7 @@ from collections import OrderedDict
 
 from . import view_sources, workspace
 from .workspace_inputs import digest
-from .workspace_schema import GetView, ViewSpec
+from .workspace_schema import GetView, ViewSpec, panel_kind
 
 _drafts = OrderedDict()
 _lock = threading.Lock()
@@ -38,18 +38,22 @@ def _check(store, spec):
 
     def check(node):
         if isinstance(node, str):
-            if node not in panels:
+            if panel_kind(node) not in panels:
                 raise ValueError("Unavailable view panel: " + node)
+            if node not in panels:
+                panels.append(node)
         else:
             check(node.first)
             check(node.second)
 
     if spec.tree:
         check(spec.tree)
+    if not cameras.issuperset(spec.images.values()):
+        raise ValueError("Unknown image camera")
     if spec.camera not in (None, "*") and spec.camera not in cameras:
         raise ValueError("Unknown camera")
     workspace.check_styles(spec.styles, cameras, axes, targets)
-    if any(s.panel not in panels for s in spec.styles):
+    if any(panel_kind(s.panel) not in panels for s in spec.styles):
         raise ValueError("Unavailable panel for style")
     for chart in spec.charts.values():
         for trace in chart.series:
@@ -61,6 +65,7 @@ def _check(store, spec):
         dict(
             **meta,
             available=panels,
+            repeatable=[p for p in ("scene", "signal", "image") if p in panels],
             frames=frames,
             cameras=sorted(cameras),
             signals=axes,
