@@ -1,6 +1,21 @@
 # Workspace writes
 
-Use `robotctl workspace ACTION --file -` on the owner. MCP `workspace_edit` allows `draft`, `layout` and `derive` only, via `{"action":"ACTION","request":{...}}`. Check authorization, [live inputs](agent-workflows.md) and current revisions. On conflict reread and reconcile. Never silently replace a newer revision.
+Use `robotctl workspace ACTION --file -` on the owner. MCP `workspace_edit` allows `project` (title only), `draft`, `layout`, `view-save` and `derive`, via `{"action":"ACTION","request":{...}}`. Check authorization, [live inputs](agent-workflows.md) and current revisions. On conflict reread and reconcile. Never silently replace a newer revision.
+
+## Projects
+
+[Resolve](agent-workflows.md#find-a-project) first. Run these on the owner after a request. Working folders can overlap. Never merge projects by name.
+
+| Intent | `robotctl project` arguments |
+| --- | --- |
+| Create | `create --path .` (optional `--name`) or `create --name "Arm tracking"`. MCP `workspace_edit` accepts `{"action":"project","request":{"title":"Arm tracking"}}`. |
+| Connect another folder | `attach --path ../tools` from a connected folder, or add `--project "Arm tracking"` |
+| Move a reference | `relink --previous OLD --path NEW --project "Arm tracking"` |
+| Disconnect | `detach --path DIR --project "Arm tracking"` |
+| Rename | `rename --name "Hand tracking" --project "Arm tracking"` |
+| Hide or restore | `archive --project NAME`, `list --archived`, `restore --project NAME` |
+
+These actions preserve files, recorded runs, reports and snapshots. Connection does not take a code snapshot or install agent instructions. Remote project creation takes a title on the selected owner. Connect remote folders via that host’s CLI.
 
 ## Register
 
@@ -26,7 +41,7 @@ Use unique [view IDs](live-viewer.md#view-instances) in the tree. Repeat `image`
 
 ## Record results
 
-1. `project` accepts a stable ID, title, optional repositories and goal. `link` pins an exact release. Replacing a pin requires its previous value.
+1. Use the returned project key. Legacy `workspace project` still accepts explicit keys. `link` pins an exact release. Replacing a pin requires its previous value.
 2. `run` records existing work against verified pins. Include settings, code revision, [artifacts and snapshots](artifacts.md) and measured results. Check [job evidence](lineage.md) separately. A link alone cannot establish which bytes were used.
 3. `report` registers standalone UTF-8 HTML up to 16 MiB with an existing project and run IDs. Inline assets, escape text, document method, scope, evidence and exclusions. Use a fresh ID for revisions. View untrusted HTML only in the sandbox.
 

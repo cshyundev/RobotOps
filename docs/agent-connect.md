@@ -12,6 +12,6 @@
 ./robotctl agent init --root /path/to/project --client all --dry-run
 ```
 
-Choose `codex` (AGENTS.md), `claude` (CLAUDE.md), `copilot` (.github/copilot-instructions.md) or `cursor` (.cursor/rules/robotops.mdc). For approved installation or refresh, omit `--dry-run`. Only the managed block changes in existing files. Client settings and permissions stay unchanged. Use `python3 examples/agent_context.py --project PROJECT_ID` for a private handoff without edits.
+Choose `codex` (AGENTS.md), `claude` (CLAUDE.md), `copilot` (.github/copilot-instructions.md) or `cursor` (.cursor/rules/robotops.mdc). For approved installation or refresh, omit `--dry-run`. Only the managed block changes in existing files. Client settings and permissions stay unchanged. Use `python3 examples/agent_context.py --path DIR` for a private handoff without edits.
 
 Continue with [one recording](agent-workflows.md#read-one-recording).

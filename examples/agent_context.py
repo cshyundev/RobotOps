@@ -8,7 +8,11 @@ from pathlib import Path
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--project", help="Confirm and scope to an existing project ID")
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument("--project", help="Existing project name or key")
+    scope.add_argument(
+        "--path", help="Connected working folder. Defaults to the current directory"
+    )
     parser.add_argument(
         "--mcp", action="store_true", help="Print a stdio server descriptor"
     )
@@ -31,18 +35,23 @@ def main():
     if args.mcp:
         print(json.dumps(dict(command=str(cli), args=["mcp"], env=env), indent=2))
         return
-    if args.project:
-        ids = {p["project"] for p in workspace("list")["project"]}
-        if args.project not in ids:
-            parser.error("Unknown project. Check robotctl workspace list.")
-    scope = (
-        f"Use project ID {args.project}."
-        if args.project
-        else "Select the requested project by stable ID."
+    selector = (
+        ["--project", args.project] if args.project else ["--path", args.path or "."]
     )
+    context = json.loads(
+        subprocess.check_output([cli, "project", "context", *selector], text=True)
+    )
+    if context.get("project") and not context.get("archived"):
+        instruction = f"Scope results to project key `{context['project']}`."
+    elif args.path or args.project:
+        parser.error(
+            "Check the working folder or project name with robotctl project resolve."
+        )
+    else:
+        instruction = "Resolve by working folder or name. Ask which project if ambiguous. Never ask for an internal ID or Git URL."
     print(f"""# RobotOps local research context
 
-{scope} Run `{cli}` from this checkout or another repository.
+{instruction} Run `{cli}` from this checkout or another repository.
 Follow `{root / "docs/artifacts.md"}`. Match the local environment below.
 
 ```json
